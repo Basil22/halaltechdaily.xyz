@@ -255,21 +255,15 @@ def send_newsletter(subject, html_content):
 ADMIN_USER = "basil"
 ADMIN_PASS = "halaltech2026"
 
-def check_auth(auth):
-    if not auth:
-        return False
-    import base64
-    try:
-        decoded = base64.b64decode(auth[6:]).decode()
-        user, pwd = decoded.split(":", 1)
-        return user == ADMIN_USER and pwd == ADMIN_PASS
-    except Exception:
-        return False
-
 def unauthorized():
-    return ("<html><body style='background:#0a0a0a;color:#f87171;font-family:sans-serif;"
-            "display:flex;align-items:center;justify-content:center;height:100vh;'>"
-            "<div><h1>401 - Unauthorized</h1><p>Invalid credentials.</p></div></body></html>"), 401
+    from flask import Response
+    return Response(
+        '<html><body style="background:#0a0a0a;color:#f87171;font-family:sans-serif;'
+        'display:flex;align-items:center;justify-content:center;height:100vh;">'
+        '<div><h1>401 - Unauthorized</h1><p>Invalid credentials.</p></div></body></html>',
+        401,
+        {'WWW-Authenticate': 'Basic realm="Halal Tech Daily Admin"'}
+    )
 
 ADMIN_PAGE = """
 <!DOCTYPE html>
@@ -351,7 +345,7 @@ ADMIN_PAGE = """
 @app.route("/admin")
 def admin():
     auth = request.authorization
-    if not check_auth(auth):
+    if not auth or auth.username != ADMIN_USER or auth.password != ADMIN_PASS:
         return unauthorized()
 
     conn = get_db()
