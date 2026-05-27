@@ -1,0 +1,256 @@
+from flask import Flask, request, jsonify, render_template_string
+import sqlite3
+import hashlib
+import time
+import requests
+import json
+import os
+
+app = Flask(__name__)
+
+RESEND_API_KEY = "re_51hMG1dn_BCzEWEr9SKLNQNVF7HbfroqB"
+FROM_EMAIL = "newsletter@halaltechdaily.xyz"
+DOMAIN = "halaltechdaily.xyz"
+
+# --- Database setup ---
+DB_PATH = "/home/ec2-user/newsletter/subscribers.db"
+
+def get_db():
+    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+def init_db():
+    conn = get_db()
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS subscribers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email TEXT UNIQUE NOT NULL,
+            name TEXT,
+            token TEXT NOT NULL,
+            confirmed INTEGER DEFAULT 0,
+            created_at INTEGER NOT NULL,
+            confirmed_at INTEGER
+        )
+    """)
+    conn.commit()
+    conn.close()
+
+init_db()
+
+# --- Email via Resend ---
+def send_email(to, subject, html):
+    resp = requests.post(
+        "https://api.resend.com/emails",
+        headers={"Authorization": f"Bearer {RESEND_API_KEY}", "Content-Type": "application/json"},
+        json={"from": f"Halal Tech Daily <{FROM_EMAIL}>", "to": [to], "subject": subject, "html": html}
+    )
+    print(f"Resend response: {resp.status_code} {resp.text}")
+    return resp.ok
+
+# --- Landing page ---
+LANDING_PAGE = """
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Halal Tech Daily — Daily Tech News</title>
+<style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0a0a0a; color: #e0e0e0; min-height: 100vh; display: flex; align-items: center; justify-content: center; }
+    .container { max-width: 500px; width: 90%; padding: 40px 30px; background: #141414; border-radius: 12px; border: 1px solid #222; }
+    h1 { font-size: 28px; margin-bottom: 10px; color: #fff; }
+    .subtitle { color: #888; margin-bottom: 30px; font-size: 15px; line-height: 1.5; }
+    .form-group { margin-bottom: 16px; }
+    label { display: block; color: #aaa; font-size: 13px; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px; }
+    input[type="email"] { width: 100%; padding: 12px 16px; background: #1a1a1a; border: 1px solid #333; border-radius: 8px; color: #fff; font-size: 15px; outline: none; }
+    input[type="email"]:focus { border-color: #4ade80; }
+    button { width: 100%; padding: 14px; background: #4ade80; color: #000; border: none; border-radius: 8px; font-size: 16px; font-weight: 600; cursor: pointer; margin-top: 6px; }
+    button:hover { background: #22c55e; }
+    .message { margin-top: 16px; padding: 12px; border-radius: 8px; font-size: 14px; display: none; }
+    .success { background: #052e16; color: #4ade80; border: 1px solid #166534; }
+    .error { background: #2e0505; color: #f87171; border: 1px solid #651616; }
+    .sources { margin-top: 30px; padding-top: 20px; border-top: 1px solid #222; }
+    .sources h3 { font-size: 13px; color: #666; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 10px; }
+    .sources ul { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; }
+    .sources li { background: #1a1a1a; padding: 4px 10px; border-radius: 4px; font-size: 12px; color: #888; }
+</style>
+</head>
+<body>
+<div class="container">
+    <h1>☀️ Halal Tech Daily</h1>
+    <p class="subtitle">Daily tech news without the noise. No crypto shilling, no gambling, no clickbait. Just honest tech coverage — curated every morning at 6 AM IST.</p>
+
+    <form id="signupForm">
+        <div class="form-group">
+            <label for="email">Your email</label>
+            <input type="email" id="email" name="email" placeholder="you@example.com" required>
+        </div>
+        <button type="submit">Subscribe — it's free</button>
+    </form>
+
+    <div id="msg" class="message"></div>
+
+    <div class="sources">
+        <h3>Sources we follow</h3>
+        <ul>
+            <li>Hacker News</li>
+            <li>TechCrunch</li>
+            <li>Ars Technica</li>
+            <li>Lobste.rs</li>
+            <li>Entrackr</li>
+            <li>Inc42</li>
+        </ul>
+    </div>
+</div>
+
+<script>
+document.getElementById('signupForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const email = document.getElementById('email').value;
+    const msg = document.getElementById('msg');
+    try {
+        const resp = await fetch('/api/subscribe', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({email})
+        });
+        const data = await resp.json();
+        msg.style.display = 'block';
+        msg.className = 'message ' + (resp.ok ? 'success' : 'error');
+        msg.textContent = data.message;
+    } catch (err) {
+        msg.style.display = 'block';
+        msg.className = 'message error';
+        msg.textContent = 'Something went wrong. Please try again.';
+    }
+});
+</script>
+</body>
+</html>
+"""
+
+@app.route("/")
+def home():
+    return render_template_string(LANDING_PAGE)
+
+@app.route("/api/subscribe", methods=["POST"])
+def subscribe():
+    data = request.json
+    if not data or not data.get("email"):
+        return jsonify({"message": "Email is required"}), 400
+
+    email = data["email"].strip().lower()
+    token = hashlib.sha256(f"{email}{time.time()}{os.urandom(8).hex()}".encode()).hexdigest()
+
+    conn = get_db()
+    # Check if already subscribed
+    existing = conn.execute("SELECT confirmed FROM subscribers WHERE email = ?", (email,)).fetchone()
+    if existing:
+        conn.close()
+        if existing["confirmed"]:
+            return jsonify({"message": "You're already subscribed! Check your email for issues."}), 200
+        else:
+            # Resend confirmation
+            send_email(email, "Confirm your Halal Tech Daily subscription",
+                f"<p>Hey! You requested to subscribe to Halal Tech Daily. Click the link below to confirm:</p>"
+                f"<p><a href='http://{DOMAIN}/confirm?token={token}'>Confirm Subscription</a></p>"
+                f"<p>If you didn't request this, ignore this email.</p>")
+            return jsonify({"message": "Confirmation email resent! Please check your inbox."}), 200
+
+    # New subscriber
+    conn.execute("INSERT INTO subscribers (email, token, confirmed, created_at) VALUES (?, ?, 0, ?)",
+                 (email, token, int(time.time())))
+    conn.commit()
+    conn.close()
+
+    # Send confirmation email
+    send_email(email, "Confirm your Halal Tech Daily subscription",
+        f"<p>Hey! You requested to subscribe to Halal Tech Daily. Click the link below to confirm:</p>"
+        f"<p><a href='https://{DOMAIN}/confirm?token={token}'>Confirm Subscription</a></p>"
+        f"<p>If you didn't request this, ignore this email.</p>")
+
+    return jsonify({"message": "Check your email to confirm your subscription!"}), 201
+
+@app.route("/confirm")
+def confirm():
+    token = request.args.get("token", "")
+    if not token:
+        return "Invalid link.", 400
+
+    conn = get_db()
+    row = conn.execute("UPDATE subscribers SET confirmed = 1, confirmed_at = ? WHERE token = ? AND confirmed = 0",
+                       (int(time.time()), token)).rowcount
+    conn.commit()
+    conn.close()
+
+    if row:
+        return render_template_string("""
+            <html><body style="background:#0a0a0a;color:#4ade80;font-family:sans-serif;
+            display:flex;align-items:center;justify-content:center;height:100vh;text-align:center">
+            <div><h1>✅ You're in!</h1><p style="color:#888">Your first issue drops tomorrow morning.</p></div></body></html>
+        """)
+    return "Invalid or expired link.", 400
+
+@app.route("/unsubscribe")
+def unsubscribe():
+    email = request.args.get("email", "")
+    token = request.args.get("token", "")
+    if not email:
+        return render_template_string("""
+            <html><body style="background:#0a0a0a;color:#e0e0e0;font-family:sans-serif;
+            display:flex;align-items:center;justify-content:center;height:100vh;text-align:center">
+            <div><h1 style="color:#f87171">Unsubscribe</h1>
+            <form method="POST" action="/api/unsubscribe">
+                <input type="email" name="email" placeholder="Your email" required
+                       style="padding:12px;background:#1a1a1a;border:1px solid #333;border-radius:8px;color:#fff;width:250px;margin:10px 0">
+                <br><button type="submit" style="padding:12px 24px;background:#f87171;color:#000;border:none;border-radius:8px;cursor:pointer">Unsubscribe</button>
+            </form></div></body></html>
+        """)
+
+@app.route("/api/unsubscribe", methods=["POST"])
+def api_unsubscribe():
+    email = (request.form.get("email") or request.json.get("email", "") if request.json else "").strip().lower()
+    if not email:
+        return jsonify({"message": "Email required"}), 400
+    conn = get_db()
+    conn.execute("DELETE FROM subscribers WHERE email = ?", (email,))
+    conn.commit()
+    conn.close()
+    return render_template_string("""
+        <html><body style="background:#0a0a0a;color:#4ade80;font-family:sans-serif;
+        display:flex;align-items:center;justify-content:center;height:100vh;text-align:center">
+        <div><h1>✅ Unsubscribed</h1><p style="color:#888">You've been removed from Halal Tech Daily.</p></div></body></html>
+    """)
+
+@app.route("/api/subscribers/count")
+def subscriber_count():
+    conn = get_db()
+    count = conn.execute("SELECT COUNT(*) as c FROM subscribers WHERE confirmed = 1").fetchone()["c"]
+    conn.close()
+    return jsonify({"confirmed": count})
+
+# --- Admin: send newsletter (called by cron) ---
+def get_confirmed_subscribers():
+    conn = get_db()
+    rows = conn.execute("SELECT email FROM subscribers WHERE confirmed = 1").fetchall()
+    conn.close()
+    return [r["email"] for r in rows]
+
+def send_newsletter(subject, html_content):
+    subscribers = get_confirmed_subscribers()
+    if not subscribers:
+        print("No subscribers yet.")
+        return 0
+
+    sent = 0
+    for email in subscribers:
+        if send_email(email, subject, html_content):
+            sent += 1
+    print(f"Sent to {sent}/{len(subscribers)} subscribers.")
+    return sent
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=8080)
