@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+*.pyo
+.env
+subscribers.db
+subscribers.db-*
+*.log
+.pytest_cache/
+venv/
+.venv/

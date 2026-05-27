@@ -1,0 +1,16 @@
+[Unit]
+Description=Halal Tech Daily Newsletter
+After=network.target
+
+[Service]
+WorkingDirectory=/home/ec2-user/newsletter
+ExecStart=/usr/local/lib/hermes-agent/venv/bin/gunicorn --bind 127.0.0.1:8080 --workers 2 app:app
+Restart=always
+RestartSec=5
+StartLimitIntervalSec=300
+StartLimitBurst=5
+User=ec2-user
+Environment=PATH=/usr/local/lib/hermes-agent/venv/bin:/usr/local/bin:/usr/bin
+
+[Install]
+WantedBy=multi-user.target
