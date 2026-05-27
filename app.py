@@ -5,12 +5,15 @@ import time
 import requests
 import json
 import os
+from dotenv import load_dotenv
+
+load_dotenv()
 
 app = Flask(__name__)
 
-RESEND_API_KEY = "re_51hMG1dn_BCzEWEr9SKLNQNVF7HbfroqB"
-FROM_EMAIL = "newsletter@halaltechdaily.xyz"
-DOMAIN = "halaltechdaily.xyz"
+RESEND_API_KEY = os.environ["RESEND_API_KEY"]
+FROM_EMAIL = os.environ["FROM_EMAIL"]
+DOMAIN = os.environ["DOMAIN"]
 
 # --- Database setup ---
 DB_PATH = "/home/ec2-user/newsletter/subscribers.db"
@@ -258,7 +261,8 @@ def send_newsletter(subject, html_content):
 
 # --- Admin page ---
 ADMIN_USER = "basil"
-ADMIN_PASS = "halaltech2026"
+ADMIN_USER = os.environ["ADMIN_USER"]
+ADMIN_PASS = os.environ["ADMIN_PASS"]
 
 def unauthorized():
     from flask import Response
