@@ -12,7 +12,7 @@ Halal Tech Daily is hosted entirely on a single AWS EC2 instance. The website (`
 **Key facts:**
 - **Server:** AWS EC2 t3.micro (2 vCPU, 1 GB RAM)
 - **OS:** Amazon Linux 2023
-- **Public IP:** 98.82.231.253 (Elastic IP)
+- **Public IP:** <EC2 Elastic IP>
 - **Domain:** `halaltechdaily.xyz` (GoDaddy)
 - **SSL:** Let's Encrypt via Certbot
 - **Cost:** ~$8-10/month (EC2) + Rs.99/year (domain)
@@ -70,7 +70,7 @@ Halal Tech Daily is hosted entirely on a single AWS EC2 instance. The website (`
 ## 3. Request Flow (Website Visit)
 
 1. User visits `https://halaltechdaily.xyz`
-2. DNS resolves to EC2 public IP (98.82.231.253)
+2. DNS resolves to EC2 public IP
 3. Request hits **Nginx** on port 443 (HTTPS)
 4. Nginx terminates SSL (Let's Encrypt certificate)
 5. Nginx proxies to **Gunicorn** on `127.0.0.1:8080`
@@ -149,11 +149,11 @@ subscribers (
 **Location:** `/home/ec2-user/newsletter/.env` (gitignored)
 
 ```
-RESEND_API_KEY=re_51hMG1dn_...
+RESEND_API_KEY=<your-resend-api-key>
 FROM_EMAIL=newsletter@halaltechdaily.xyz
 DOMAIN=halaltechdaily.xyz
-ADMIN_USER=basil
-ADMIN_PASS=halaltech2026
+ADMIN_USER=<admin-username>
+ADMIN_PASS=<admin-password>
 ```
 
 Both `app.py` and `pipeline.py` load these via `python-dotenv`.
@@ -166,7 +166,7 @@ Both `app.py` and `pipeline.py` load these via `python-dotenv`.
 
 | Record | Type | Value |
 |--------|------|-------|
-| `@` | A | 98.82.231.253 |
+| `@` | A | <EC2 Elastic IP> |
 | `www` | CNAME | halaltechdaily.xyz |
 
 ---
