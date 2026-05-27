@@ -244,13 +244,142 @@ def send_newsletter(subject, html_content):
     if not subscribers:
         print("No subscribers yet.")
         return 0
-
     sent = 0
     for email in subscribers:
         if send_email(email, subject, html_content):
             sent += 1
     print(f"Sent to {sent}/{len(subscribers)} subscribers.")
     return sent
+
+# --- Admin page ---
+ADMIN_USER = "basil"
+ADMIN_PASS = "halaltech2026"
+
+def check_auth(auth):
+    if not auth:
+        return False
+    import base64
+    try:
+        decoded = base64.b64decode(auth[6:]).decode()
+        user, pwd = decoded.split(":", 1)
+        return user == ADMIN_USER and pwd == ADMIN_PASS
+    except Exception:
+        return False
+
+def unauthorized():
+    return ("<html><body style='background:#0a0a0a;color:#f87171;font-family:sans-serif;"
+            "display:flex;align-items:center;justify-content:center;height:100vh;'>"
+            "<div><h1>401 - Unauthorized</h1><p>Invalid credentials.</p></div></body></html>"), 401
+
+ADMIN_PAGE = """
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Admin - Halal Tech Daily</title>
+<style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0a0a0a; color: #e0e0e0; padding: 30px; }
+    .container { max-width: 900px; margin: 0 auto; }
+    h1 { color: #4ade80; font-size: 24px; margin-bottom: 5px; }
+    .subtitle { color: #666; font-size: 13px; margin-bottom: 30px; }
+    .stats { display: flex; gap: 20px; margin-bottom: 30px; }
+    .stat-box { background: #141414; border: 1px solid #222; border-radius: 8px; padding: 20px; flex: 1; text-align: center; }
+    .stat-box .number { font-size: 36px; font-weight: 700; color: #4ade80; }
+    .stat-box .label { font-size: 12px; color: #888; text-transform: uppercase; letter-spacing: 1px; margin-top: 5px; }
+    h2 { color: #fff; font-size: 16px; margin: 30px 0 15px; padding-bottom: 8px; border-bottom: 1px solid #222; }
+    table { width: 100%; border-collapse: collapse; }
+    th { text-align: left; color: #888; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; padding: 10px 12px; border-bottom: 1px solid #333; }
+    td { padding: 10px 12px; border-bottom: 1px solid #1a1a1a; font-size: 13px; }
+    tr:hover td { background: #141414; }
+    .badge { padding: 3px 8px; border-radius: 4px; font-size: 11px; font-weight: 600; }
+    .confirmed { background: #052e16; color: #4ade80; }
+    .pending { background: #2e2a05; color: #fbbf24; }
+    .schema { background: #141414; border: 1px solid #222; border-radius: 8px; padding: 15px; font-family: 'Courier New', monospace; font-size: 12px; color: #888; white-space: pre; }
+    .logout { float: right; color: #f87171; text-decoration: none; font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="container">
+    <a href="/" class="logout">Logout</a>
+    <h1>Admin Dashboard</h1>
+    <p class="subtitle">Halal Tech Daily - Subscriber Management</p>
+
+    <div class="stats">
+        <div class="stat-box">
+            <div class="number">{{ confirmed }}</div>
+            <div class="label">Confirmed</div>
+        </div>
+        <div class="stat-box">
+            <div class="number">{{ pending }}</div>
+            <div class="label">Pending</div>
+        </div>
+        <div class="stat-box">
+            <div class="number">{{ total }}</div>
+            <div class="label">Total</div>
+        </div>
+    </div>
+
+    <h2>Subscribers</h2>
+    <table>
+        <tr>
+            <th>ID</th>
+            <th>Email</th>
+            <th>Status</th>
+            <th>Signed Up</th>
+            <th>Confirmed</th>
+        </tr>
+        {{ rows }}
+    </table>
+
+    <h2>Database Schema</h2>
+    <div class="schema">CREATE TABLE subscribers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    email TEXT UNIQUE NOT NULL,
+    name TEXT,
+    token TEXT NOT NULL,
+    confirmed INTEGER DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    confirmed_at INTEGER
+);</div>
+</div>
+</body>
+</html>
+"""
+
+@app.route("/admin")
+def admin():
+    auth = request.authorization
+    if not check_auth(auth):
+        return unauthorized()
+
+    conn = get_db()
+    rows = conn.execute("""
+        SELECT id, email, confirmed, created_at, confirmed_at 
+        FROM subscribers ORDER BY id DESC
+    """).fetchall()
+
+    confirmed = sum(1 for r in rows if r["confirmed"] == 1)
+    pending = sum(1 for r in rows if r["confirmed"] == 0)
+    total = len(rows)
+
+    row_html = ""
+    from datetime import datetime
+    for r in rows:
+        status = '<span class="badge confirmed">Confirmed</span>' if r["confirmed"] else '<span class="badge pending">Pending</span>'
+        created = datetime.fromtimestamp(r["created_at"]).strftime("%Y-%m-%d %H:%M") if r["created_at"] else "-"
+        confirmed_at = datetime.fromtimestamp(r["confirmed_at"]).strftime("%Y-%m-%d %H:%M") if r["confirmed_at"] else "-"
+        row_html += f"<tr><td>{r['id']}</td><td>{r['email']}</td><td>{status}</td><td>{created}</td><td>{confirmed_at}</td></tr>"
+
+    page = ADMIN_PAGE
+    page = page.replace("{{ confirmed }}", str(confirmed))
+    page = page.replace("{{ pending }}", str(pending))
+    page = page.replace("{{ total }}", str(total))
+    page = page.replace("{{ rows }}", row_html)
+
+    conn.close()
+    return render_template_string(page)
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=8080)
