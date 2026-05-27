@@ -112,9 +112,17 @@ IST = timezone(timedelta(hours=5, minutes=30))
 
 # --- Halal content filter ---
 HARAM_TITLE_KEYWORDS = [
-    "crypto", "bitcoin", "nft", "gambling", "betting", "casino",
-    "porn", "xxx", "onlyfans", "memecoin", "shitcoin", "airdrop",
+    # Crypto & speculation
+    "crypto", "bitcoin", "nft", "memecoin", "shitcoin", "airdrop",
     "token sale", "ico", "yield farming",
+    # Gambling
+    "gambling", "betting", "casino", "sportsbook", "bet365", "draftkings",
+    "fanduel", "lottery", "slot machine",
+    # Adult content
+    "porn", "xxx", "onlyfans",
+    # Movies & TV shows
+    "movie review", "tv show", "netflix", "disney+", "hbo", "prime video",
+    "streaming series", "season premier", "trailer", "box office",
 ]
 
 def is_halal_friendly(title, summary=""):
@@ -274,7 +282,7 @@ def build_email(articles, date_str):
         <!-- Header -->
         <tr><td style="padding:36px 40px 14px; text-align:center; background:#0f0f0f; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
             <h1 style="color:#4ade80; font-size:28px; font-weight:700; margin:0; letter-spacing:-0.5px;">☀️ Halal Tech Daily</h1>
-            <p style="color:#666; font-size:13px; margin-top:8px;">{date_str} &middot; Tech news without the haram stuff</p>
+            <p style="color:#666; font-size:13px; margin-top:8px;">{date_str} &middot; No crypto, no gambling, no noise</p>
         </td></tr>
 
         <!-- Divider -->
