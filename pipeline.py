@@ -16,6 +16,94 @@ from collections import defaultdict, deque
 from datetime import datetime, timezone, timedelta
 from email.utils import formatdate
 
+# --- Daily Hadith Collection ---
+# General hadiths about knowledge, wisdom, and good character — fits tech audience
+HADITHS = [
+    {
+        "text": "The seeking of knowledge is obligatory upon every Muslim.",
+        "source": "Ibn Majah",
+        "ref": "Sunan Ibn Majah 224",
+    },
+    {
+        "text": "Whoever takes a path in search of knowledge, Allah will make easy for them a path to Paradise.",
+        "source": "At-Tirmidhi",
+        "ref": "Jami` at-Tirmidhi 2646",
+    },
+    {
+        "text": "The best of you are those who learn and teach the Quran.",
+        "source": "Al-Bukhari",
+        "ref": "Sahih al-Bukhari 5027",
+    },
+    {
+        "text": "Whoever goes out seeking knowledge is in the cause of Allah until they return.",
+        "source": "At-Tirmidhi",
+        "ref": "Jami` at-Tirmidhi 2646",
+    },
+    {
+        "text": "Ask Allah for beneficial knowledge, and seek refuge from knowledge that does not benefit.",
+        "source": "An-Nasa'i",
+        "ref": "Sunan an-Nasa'i 5538",
+    },
+    {
+        "text": "The world is cursed, and cursed is what is in it — except the remembrance of Allah, what isgood adjacent to Him, and the scholar and the student.",
+        "source": "At-Tirmidhi",
+        "ref": "Jami` at-Tirmidhi 2322",
+    },
+    {
+        "text": "The believer is not stung from the same hole twice.",
+        "source": "Al-Bukhari & Muslim",
+        "ref": "Sahih al-Bukhari 6133, Sahih Muslim 2998",
+    },
+    {
+        "text": "The strongest among you is the one who controls his anger.",
+        "source": "Al-Bukhari",
+        "ref": "Sahih al-Bukhari 6114",
+    },
+    {
+        "text": "Even the smallest deed done consistently is beloved to Allah.",
+        "source": "Al-Bukhari & Muslim",
+        "ref": "Sahih al-Bukhari 6464, Sahih Muslim 783",
+    },
+    {
+        "text": "Leave that which makes you doubt for that which does not make you doubt.",
+        "source": "At-Tirmidhi",
+        "ref": "Jami` at-Tirmidhi 2518",
+    },
+    {
+        "text": "Verily, Allah is beautiful and loves beauty.",
+        "source": "Muslim",
+        "ref": "Sahih Muslim 91",
+    },
+    {
+        "text": "Make things easy and do not make them difficult. Give glad tidings and do not repel people.",
+        "source": "Al-Bukhari & Muslim",
+        "ref": "Sahih al-Bukhari 69, Sahih Muslim 1734",
+    },
+    {
+        "text": "The most beloved of deeds to Allah are those that are most consistent, even if they are small.",
+        "source": "Al-Bukhari & Muslim",
+        "ref": "Sahih al-Bukhari 6464, Sahih Muslim 782",
+    },
+    {
+        "text": "Whoever relieves a believer of a hardship in this world, Allah will relieve him of a hardship on the Day of Judgment.",
+        "source": "Muslim",
+        "ref": "Sahih Muslim 2699",
+    },
+    {
+        "text": "The wise person is the one who holds himself accountable and works for what comes after death.",
+        "source": "At-Tirmidhi",
+        "ref": "Jami` at-Tirmidhi 2459",
+    },
+]
+
+
+def get_daily_hadith():
+    """Return a hadith based on the current day of year (rotates daily)."""
+    day_of_year = datetime.now(IST).timetuple().tm_yday
+    idx = day_of_year % len(HADITHS)
+    return HADITHS[idx]
+
+
 # --- Config ---
 RESEND_API_KEY = "re_51hMG1dn_BCzEWEr9SKLNQNVF7HbfroqB"
 FROM_EMAIL = "newsletter@halaltechdaily.xyz"
@@ -117,6 +205,7 @@ def categorize(title):
 # --- Build HTML email ---
 def build_email(articles, date_str):
     # Group by category; separate Muslim tech articles for spotlight section
+    hadith = get_daily_hadith()
     categories = defaultdict(list)
     muslim_tech_articles = []
     for article in articles:
@@ -205,7 +294,7 @@ def build_email(articles, date_str):
         <tr><td style="padding:0 40px 20px;">
             <div style="background:#0f1f0f; border-left:3px solid #4ade80; padding:16px 20px; border-radius:6px;">
                 <p style="color:#888; font-size:12px; margin:0; line-height:1.7;">
-                    🌙 <em>"The seeking of knowledge is obligatory upon every Muslim."</em> &mdash; Ibn Majah<br><br>
+                    🌙 <em>"{hadith['text']}"</em> &mdash; {hadith['source']} ({hadith['ref']})<br><br>
                     Curated through an ethical lens. No gambling, no crypto shilling, no clickbait. Building the ummah&rsquo;s future, one newsletter at a time.
                 </p>
             </div>
