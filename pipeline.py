@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
 Halal Tech Daily — Content Aggregation & Newsletter Sender
-Fetches from HN, TechCrunch, Ars Technica, Lobste.rs, Entrackr, Inc42
+Fetches from HN, TechCrunch, Ars Technica, Lobste.rs, Inc42, The Verge, Wired,
+Rest of World, Muslim Tech Wire, Fintechnews Middle East.
 Filters for halal-friendly content, summarizes, formats HTML email, sends via Resend.
 """
 
@@ -11,6 +12,7 @@ import time
 import re
 import os
 import sqlite3
+from collections import defaultdict, deque
 from datetime import datetime, timezone, timedelta
 from email.utils import formatdate
 
@@ -20,26 +22,7 @@ FROM_EMAIL = "newsletter@halaltechdaily.xyz"
 DB_PATH = "/home/ec2-user/newsletter/subscribers.db"
 IST = timezone(timedelta(hours=5, minutes=30))
 
-# --- Halal content filter — exclude these topics ---
-HARAM_KEYWORDS = [
-    # Gambling & betting
-    "gambling", "betting", "casino", "poker", "sportsbook", "wager", "bet365",
-    "draftkings", "fanduel", "gamble", "lottery", "slot machine",
-    # Crypto shilling / speculation
-    "crypto", "cryptocurrency", "bitcoin", "ethereum", "altcoin", "defi",
-    "nft", "token sale", "ico", "airdrop", "memecoin", "shitcoin",
-    "crypto exchange", "binance", "coinbase", "crypto trading",
-    # Adult content
-    "porn", "xxx", "adult content", "nsfw", "onlyfans",
-    # Alcohol
-    "alcohol", "beer", "wine", "liquor", "brewery", "distillery",
-    # Interest-based finance (riba)
-    "high-yield savings", "yield farming", "lending protocol",
-    "interest rate", "bonds", "fixed income",
-    # Weapons
-    "firearms", "guns", "ammunition", "weapon",
-]
-
+# --- Halal content filter ---
 HARAM_TITLE_KEYWORDS = [
     "crypto", "bitcoin", "nft", "gambling", "betting", "casino",
     "porn", "xxx", "onlyfans", "memecoin", "shitcoin", "airdrop",
@@ -47,39 +30,34 @@ HARAM_TITLE_KEYWORDS = [
 ]
 
 def is_halal_friendly(title, summary=""):
-    """Check if article is halal-friendly."""
     text = (title + " " + summary).lower()
-    for keyword in HARAM_TITLE_KEYWORDS:
-        if keyword in text:
+    for kw in HARAM_TITLE_KEYWORDS:
+        if kw in text:
             return False
     return True
 
 # --- Source: Hacker News ---
-def fetch_hn(limit=15):
-    """Fetch top stories from Hacker News."""
+def fetch_hn(limit=20):
     try:
         resp = requests.get("https://hacker-news.firebaseio.com/v0/topstories.json", timeout=10)
         ids = resp.json()[:limit]
         stories = []
-        for story_id in ids:
+        for sid in ids:
             try:
                 item = requests.get(
-                    f"https://hacker-news.firebaseio.com/v0/item/{story_id}.json",
-                    timeout=5
+                    f"https://hacker-news.firebaseio.com/v0/item/{sid}.json", timeout=5
                 ).json()
                 if item and item.get("title") and item.get("url"):
-                    title = item["title"]
-                    if is_halal_friendly(title):
+                    if is_halal_friendly(item["title"]):
                         stories.append({
-                            "title": title,
+                            "title": item["title"],
                             "url": item["url"],
                             "score": item.get("score", 0),
                             "source": "Hacker News",
-                            "comments_url": f"https://news.ycombinator.com/item?id={story_id}"
                         })
             except Exception:
                 continue
-            time.sleep(0.1)  # Rate limit
+            time.sleep(0.1)
         return stories
     except Exception as e:
         print(f"HN fetch error: {e}")
@@ -87,7 +65,6 @@ def fetch_hn(limit=15):
 
 # --- Source: RSS feeds ---
 def fetch_rss(url, source_name, limit=10):
-    """Fetch articles from an RSS feed using feedparser (robust parsing)."""
     try:
         import feedparser
         headers = {
@@ -103,126 +80,179 @@ def fetch_rss(url, source_name, limit=10):
             summary_raw = entry.get("summary", "") or entry.get("description", "")
             summary = re.sub(r'<[^>]+>', '', summary_raw).strip()[:200]
             if title and link and is_halal_friendly(title, summary):
-                articles.append({
-                    "title": title,
-                    "url": link,
-                    "summary": summary,
-                    "source": source_name
-                })
+                articles.append({"title": title, "url": link, "summary": summary, "source": source_name})
         return articles
     except Exception as e:
         print(f"RSS fetch error ({source_name}): {e}")
         return []
 
-# --- Summarize articles ---
+# --- Summarize ---
 def summarize_article(article):
-    """Generate a 1-2 line summary for an article."""
-    title = article["title"]
-    source = article.get("source", "")
     summary = article.get("summary", "")
-
     if summary:
-        # Clean up existing summary
         clean = summary[:150].strip()
-        if len(summary) > 150:
-            clean += "..."
-        return clean
-
-    # For HN stories without summaries, use title-based context
+        return clean + "..." if len(summary) > 150 else clean
+    source = article.get("source", "")
     return f"Discussion on {source}"
 
 # --- Categorize ---
 def categorize(title):
-    """Categorize an article."""
     t = title.lower()
-    if any(w in t for w in ["ai", "machine learning", "llm", "gpt", "neural", "deep learning", "model", "openai", "anthropic", "gemini"]):
-        return "🤖 AI & ML"
-    if any(w in t for w in ["startup", "funding", "raised", "series", "vc", "investor", "valuation", "unicorn"]):
-        return "🚀 Startups"
-    if any(w in t for w in ["india", "indian", "bengaluru", "mumbai", "delhi", "desi"]):
-        return "🇮🇳 India Tech"
-    if any(w in t for w in ["python", "javascript", "rust", "go ", "golang", "react", "angular", "docker", "kubernetes", "api", "framework", "library", "open source", "github"]):
-        return "🛠️ Dev Tools"
-    if any(w in t for w in ["security", "hack", "breach", "vulnerability", "exploit", "ransomware", "cyber"]):
+    if any(w in t for w in ["ai", "machine learning", "llm", "gpt", "neural", "deep learning", "model", "openai", "anthropic", "gemini", "agent"]):
+        return "🤖 AI & Agents"
+    if any(w in t for w in ["startup", "funding", "raised", "series", "vc", "investor", "valuation", "unicorn", "acquired", "ipo"]):
+        return "🚀 Startups & Funding"
+    if any(w in t for w in ["india", "indian", "bengaluru", "mumbai", "delhi", "desi", "uae", "dubai", "gcc", "saudi", "malaysia", "indonesia"]):
+        return "🌍 MENA & Asia Tech"
+    if any(w in t for w in ["python", "javascript", "rust", "go ", "golang", "react", "angular", "docker", "kubernetes", "api", "framework", "library", "open source", "github", "database", "sql"]):
+        return "🛠️ Dev Tools & Engineering"
+    if any(w in t for w in ["security", "hack", "breach", "vulnerability", "exploit", "ransomware", "cyber", "encryption"]):
         return "🔒 Security"
     if any(w in t for w in ["apple", "google", "microsoft", "meta", "amazon", "tesla", "nvidia", "samsung"]):
         return "🏢 Big Tech"
-    return "📰 General"
+    if any(w in t for w in ["cloud", "aws", "azure", "gcp", "serverless", "infra", "devops"]):
+        return "☁️ Cloud & Infrastructure"
+    return "📰 General Tech"
 
 # --- Build HTML email ---
 def build_email(articles, date_str):
-    """Build the HTML newsletter email."""
-    # Group by category
-    categories = {}
+    # Group by category; separate Muslim tech articles for spotlight section
+    categories = defaultdict(list)
+    muslim_tech_articles = []
     for article in articles:
-        cat = categorize(article["title"])
-        if cat not in categories:
-            categories[cat] = []
-        categories[cat].append(article)
+        src = article.get("source", "")
+        if src in ("Muslim Tech Wire", "Fintechnews ME"):
+            muslim_tech_articles.append(article)
+        categories[categorize(article["title"])].append(article)
 
-    # Build HTML
     sections_html = ""
+    article_num = 0
     for cat, cat_articles in categories.items():
         articles_html = ""
-        for a in cat_articles[:5]:  # Max 5 per category
+        for a in cat_articles[:5]:
+            article_num += 1
             summary = summarize_article(a)
+            source = a.get("source", "")
             articles_html += f"""
             <tr>
-                <td style="padding: 12px 0; border-bottom: 1px solid #222;">
-                    <a href="{a['url']}" style="color: #4ade80; text-decoration: none; font-size: 15px; font-weight: 600;">{a['title']}</a>
-                    <p style="color: #888; font-size: 13px; margin-top: 4px;">{summary}</p>
-                    <span style="color: #555; font-size: 11px;">{a.get('source', '')}</span>
+                <td style="padding: 16px 0; border-bottom: 1px solid #1a1a1a;">
+                    <table width="100%" cellpadding="0" cellspacing="0">
+                        <tr><td style="padding-bottom: 6px;">
+                            <span style="color: #4ade80; font-size: 12px; font-weight: 600; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">{article_num}.</span>
+                            <a href="{a['url']}" style="color: #f0f0f0; text-decoration: none; font-size: 16px; font-weight: 600; line-height: 1.5; font-family: Georgia, 'Times New Roman', serif;">{a['title']}</a>
+                        </td></tr>
+                        <tr><td style="color: #999; font-size: 14px; line-height: 1.6; padding-bottom: 8px; font-family: Georgia, 'Times New Roman', serif;">{summary}</td></tr>
+                        <tr><td style="color: #555; font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.5px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">{source}</td></tr>
+                    </table>
                 </td>
             </tr>"""
-
         sections_html += f"""
-        <tr><td style="padding: 20px 0 10px 0;">
-            <h2 style="color: #fff; font-size: 18px; margin: 0;">{cat}</h2>
-        </td></tr>
-        {articles_html}"""
+        <tr><td style="padding: 24px 0 8px 0;">
+            <h2 style="color: #4ade80; font-size: 14px; font-weight: 700; margin: 0; text-transform: uppercase; letter-spacing: 1px; border-bottom: 2px solid #4ade80; display: inline-block; padding-bottom: 4px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">{cat}</h2>
+        </td></tr>{articles_html}"""
 
-    html = f"""
-    <!DOCTYPE html>
-    <html>
-    <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width"></head>
-    <body style="margin: 0; padding: 0; background: #0a0a0a; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
-    <table width="100%" cellpadding="0" cellspacing="0" style="max-width: 600px; margin: 0 auto; background: #141414;">
+    # Muslim Tech Spotlight
+    spotlight_html = ""
+    if muslim_tech_articles:
+        spotlight_items = ""
+        for a in muslim_tech_articles[:4]:
+            summary = summarize_article(a)
+            source = a.get("source", "")
+            spotlight_items += f"""
+            <tr><td style="padding: 14px 0; border-bottom: 1px solid #1a1a1a;">
+                <a href="{a['url']}" style="color: #f0f0f0; text-decoration: none; font-size: 15px; font-weight: 600; line-height: 1.5; font-family: Georgia, 'Times New Roman', serif;">{a['title']}</a>
+                <p style="color: #888; font-size: 13px; margin-top: 4px; line-height: 1.5; font-family: Georgia, 'Times New Roman', serif;">{summary}</p>
+                <span style="color: #555; font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.5px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">{source}</span>
+            </td></tr>"""
+        spotlight_html = f"""
+        <tr><td style="padding: 28px 0 8px 0;">
+            <h2 style="color: #fbbf24; font-size: 14px; font-weight: 700; margin: 0; text-transform: uppercase; letter-spacing: 1px; border-bottom: 2px solid #fbbf24; display: inline-block; padding-bottom: 4px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">🌙 Muslim Tech Spotlight</h2>
+            <p style="color: #666; font-size: 12px; margin-top: 4px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">News from the Muslim tech ecosystem</p>
+        </td></tr>{spotlight_items}"""
+
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+</head>
+<body style="margin:0; padding:0; background:#0d0d0d; font-family:Georgia,'Times New Roman',serif; -webkit-font-smoothing:antialiased; color:#e0e0e0;">
+<table width="100%" cellpadding="0" cellspacing="0" style="background:#0d0d0d;">
+    <tr><td align="center" style="padding:24px 12px;">
+    <table width="600" cellpadding="0" cellspacing="0" style="background:#111; border-radius:10px; overflow:hidden;">
+
         <!-- Header -->
-        <tr><td style="padding: 30px 30px 10px; text-align: center;">
-            <h1 style="color: #4ade80; font-size: 24px; margin: 0;">☀️ Halal Tech Daily</h1>
-            <p style="color: #666; font-size: 13px; margin-top: 4px;">{date_str} · No crypto, no gambling, no noise</p>
+        <tr><td style="padding:36px 40px 14px; text-align:center; background:#0f0f0f; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+            <h1 style="color:#4ade80; font-size:28px; font-weight:700; margin:0; letter-spacing:-0.5px;">☀️ Halal Tech Daily</h1>
+            <p style="color:#666; font-size:13px; margin-top:8px;">{date_str} &middot; Tech news without the haram stuff</p>
         </td></tr>
+
+        <!-- Divider -->
+        <tr><td style="padding:0 40px;"><div style="height:1px; background:linear-gradient(to right, transparent, #333, transparent);"></div></td></tr>
 
         <!-- Articles -->
-        <tr><td style="padding: 10px 30px;">
-            <table width="100%" cellpadding="0" cellspacing="0">
-                {sections_html}
-            </table>
+        <tr><td style="padding:8px 40px 20px;">
+            <table width="100%" cellpadding="0" cellspacing="0">{sections_html}</table>
+        </td></tr>
+
+        <!-- Muslim Tech Spotlight -->
+        <tr><td style="padding:0 40px 20px;">
+            <table width="100%" cellpadding="0" cellspacing="0">{spotlight_html}</table>
+        </td></tr>
+
+        <!-- Hadith -->
+        <tr><td style="padding:0 40px 20px;">
+            <div style="background:#0f1f0f; border-left:3px solid #4ade80; padding:16px 20px; border-radius:6px;">
+                <p style="color:#888; font-size:12px; margin:0; line-height:1.7;">
+                    🌙 <em>"The seeking of knowledge is obligatory upon every Muslim."</em> &mdash; Ibn Majah<br><br>
+                    Curated through an ethical lens. No gambling, no crypto shilling, no clickbait. Building the ummah&rsquo;s future, one newsletter at a time.
+                </p>
+            </div>
         </td></tr>
 
         <!-- Footer -->
-        <tr><td style="padding: 30px; text-align: center; border-top: 1px solid #222; margin-top: 20px;">
-            <p style="color: #555; font-size: 12px;">
-                You're receiving this because you subscribed at <a href="https://halaltechdaily.xyz" style="color: #4ade80;">halaltechdaily.xyz</a><br>
-                <a href="https://halaltechdaily.xyz/unsubscribe" style="color: #666;">Unsubscribe</a>
+        <tr><td style="padding:20px 40px; text-align:center; border-top:1px solid #1a1a1a; background:#0f0f0f; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+            <p style="color:#555; font-size:12px; line-height:1.8; margin:0;">
+                You subscribed at <a href="https://halaltechdaily.xyz" style="color:#4ade80; text-decoration:none;">halaltechdaily.xyz</a><br>
+                <a href="https://halaltechdaily.xyz/unsubscribe" style="color:#666; text-decoration:none;">Unsubscribe</a> &middot;
+                <a href="https://halaltechdaily.xyz" style="color:#666; text-decoration:none;">Visit Site</a>
             </p>
         </td></tr>
+
     </table>
-    </body>
-    </html>"""
-    return html
+    </td></tr>
+</table>
+</body>
+</html>"""
 
 # --- Send via Resend ---
 def send_email(to, subject, html):
+    import re as _re
+    plain_text = _re.sub(r'<[^>]+>', '', html)
+    plain_text = _re.sub(r'\n{3,}', '\n\n', plain_text).strip()
+
     resp = requests.post(
         "https://api.resend.com/emails",
         headers={"Authorization": f"Bearer {RESEND_API_KEY}", "Content-Type": "application/json"},
-        json={"from": f"Halal Tech Daily <{FROM_EMAIL}>", "to": [to], "subject": subject, "html": html}
+        json={
+            "from": f"Halal Tech Daily <{FROM_EMAIL}>",
+            "to": [to],
+            "subject": subject,
+            "html": html,
+            "text": plain_text,
+            "headers": {
+                "List-Unsubscribe": "<https://halaltechdaily.xyz/unsubscribe>",
+                "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+                "Precedence": "bulk",
+                "X-Entity-Ref-ID": f"htd-{datetime.now(IST).strftime('%Y%m%d')}",
+            },
+        },
     )
     if resp.ok:
         print(f"  ✓ Sent to {to}")
     else:
-        print(f"  ✗ Failed to send to {to}: {resp.status_code} {resp.text}")
+        print(f"  ✗ Failed to {to}: {resp.status_code} {resp.text}")
     return resp.ok
 
 # --- Get subscribers ---
@@ -239,91 +269,82 @@ def get_subscribers():
 def run_pipeline():
     now = datetime.now(IST)
     date_str = now.strftime("%A, %B %d, %Y")
-    print(f"\n{'='*60}")
-    print(f"Halal Tech Daily — {date_str}")
-    print(f"{'='*60}")
-
-    # 1. Fetch from all sources
-    print("\n📡 Fetching articles...")
+    print(f"\n{'='*60}\nHalal Tech Daily — {date_str}\n{'='*60}")
 
     all_articles = []
+    sources = [
+        ("Hacker News", lambda: fetch_hn(limit=20)),
+        ("TechCrunch", lambda: fetch_rss("https://techcrunch.com/feed/", "TechCrunch", 8)),
+        ("Ars Technica", lambda: fetch_rss("https://feeds.arstechnica.com/arstechnica/index", "Ars Technica", 8)),
+        ("Lobste.rs", lambda: fetch_rss("https://lobste.rs/rss", "Lobste.rs", 8)),
+        ("Inc42", lambda: fetch_rss("https://inc42.com/feed/", "Inc42", 6)),
+        ("The Verge", lambda: fetch_rss("https://www.theverge.com/rss/index.xml", "The Verge", 6)),
+        ("Wired", lambda: fetch_rss("https://www.wired.com/feed/rss", "Wired", 6)),
+        ("Rest of World", lambda: fetch_rss("https://restofworld.org/feed/", "Rest of World", 4)),
+        ("Muslim Tech Wire", lambda: fetch_rss("https://www.muslimtechwire.com/rss.xml", "Muslim Tech Wire", 4)),
+        ("Fintechnews ME", lambda: fetch_rss("https://fintechnews.ae/feed/", "Fintechnews ME", 4)),
+    ]
 
-    print("  → Hacker News...")
-    hn_articles = fetch_hn(limit=20)
-    all_articles.extend(hn_articles)
-    print(f"    Got {len(hn_articles)} articles")
+    for name, fetcher in sources:
+        print(f"  → {name}...")
+        articles = fetcher()
+        all_articles.extend(articles)
+        print(f"    Got {len(articles)} articles")
 
-    print("  → TechCrunch...")
-    tc_articles = fetch_rss("https://techcrunch.com/feed/", "TechCrunch", limit=10)
-    all_articles.extend(tc_articles)
-    print(f"    Got {len(tc_articles)} articles")
-
-    print("  → Ars Technica...")
-    ars_articles = fetch_rss("https://feeds.arstechnica.com/arstechnica/index", "Ars Technica", limit=10)
-    all_articles.extend(ars_articles)
-    print(f"    Got {len(ars_articles)} articles")
-
-    print("  → Lobste.rs...")
-    lob_articles = fetch_rss("https://lobste.rs/rss", "Lobste.rs", limit=10)
-    all_articles.extend(lob_articles)
-    print(f"    Got {len(lob_articles)} articles")
-
-    print("  → Entrackr...")
-    ent_articles = fetch_rss("https://entrackr.com/feed/", "Entrackr", limit=8)
-    all_articles.extend(ent_articles)
-    print(f"    Got {len(ent_articles)} articles")
-
-    print("  → Inc42...")
-    inc_articles = fetch_rss("https://inc42.com/feed/", "Inc42", limit=8)
-    all_articles.extend(inc_articles)
-    print(f"    Got {len(inc_articles)} articles")
-
-    # 2. Deduplicate by URL
-    seen_urls = set()
-    unique_articles = []
+    # Deduplicate
+    seen = set()
+    unique = []
     for a in all_articles:
         url = a["url"].rstrip("/")
-        if url not in seen_urls:
-            seen_urls.add(url)
-            unique_articles.append(a)
+        if url not in seen:
+            seen.add(url)
+            unique.append(a)
 
-    # 3. Sort by score (HN) or keep order
-    unique_articles.sort(key=lambda x: x.get("score", 0), reverse=True)
+    # Round-robin across sources
+    source_queues = defaultdict(deque)
+    for a in unique:
+        source_queues[a.get("source", "Unknown")].append(a)
 
-    # 4. Take top 20
-    top_articles = unique_articles[:20]
+    ordered = []
+    src_names = [s[0] for s in sources]
+    while len(ordered) < 20:
+        added = False
+        for src in src_names:
+            if source_queues[src] and len(ordered) < 20:
+                ordered.append(source_queues[src].popleft())
+                added = True
+        if not added:
+            break
 
-    print(f"\n📊 Total unique halal-friendly articles: {len(top_articles)}")
+    top_articles = ordered[:20]
+    print(f"\n📊 Selected {len(top_articles)} articles from {len(unique)} unique")
 
     if not top_articles:
-        print("No articles found. Skipping send.")
+        print("No articles found. Skipping.")
         return
 
-    # 5. Build email
     print("\n✉️  Building email...")
     html = build_email(top_articles, date_str)
     subject = f"☀️ Halal Tech Daily — {date_str}"
 
-    # 6. Send to subscribers
     subscribers = get_subscribers()
     print(f"\n📬 Sending to {len(subscribers)} subscriber(s)...")
 
     if not subscribers:
-        print("No subscribers yet. Email built but not sent.")
-        # Save the HTML for preview
         preview_path = "/home/ec2-user/newsletter/preview.html"
         with open(preview_path, "w") as f:
             f.write(html)
-        print(f"Preview saved to {preview_path}")
+        print(f"No subscribers. Preview saved to {preview_path}")
         return
 
     sent = 0
     for email in subscribers:
         if send_email(email, subject, html):
             sent += 1
-        time.sleep(0.3)  # Rate limit
+        time.sleep(0.3)
 
     print(f"\n✅ Done! Sent to {sent}/{len(subscribers)} subscribers.")
+
 
 if __name__ == "__main__":
     run_pipeline()
