@@ -260,7 +260,6 @@ def send_newsletter(subject, html_content):
     return sent
 
 # --- Admin page ---
-ADMIN_USER = "basil"
 ADMIN_USER = os.environ["ADMIN_USER"]
 ADMIN_PASS = os.environ["ADMIN_PASS"]
 
