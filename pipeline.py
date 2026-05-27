@@ -15,6 +15,9 @@ import sqlite3
 from collections import defaultdict, deque
 from datetime import datetime, timezone, timedelta
 from email.utils import formatdate
+from dotenv import load_dotenv
+
+load_dotenv()
 
 # --- Daily Hadith Collection ---
 # General hadiths about knowledge, wisdom, and good character — fits tech audience
@@ -105,8 +108,8 @@ def get_daily_hadith():
 
 
 # --- Config ---
-RESEND_API_KEY = "re_51hMG1dn_BCzEWEr9SKLNQNVF7HbfroqB"
-FROM_EMAIL = "newsletter@halaltechdaily.xyz"
+RESEND_API_KEY = os.environ["RESEND_API_KEY"]
+FROM_EMAIL = os.environ["FROM_EMAIL"]
 DB_PATH = "/home/ec2-user/newsletter/subscribers.db"
 IST = timezone(timedelta(hours=5, minutes=30))
 
