@@ -235,17 +235,17 @@ def build_email(articles, date_str):
                 <td style="padding: 16px 0; border-bottom: 1px solid #1a1a1a;">
                     <table width="100%" cellpadding="0" cellspacing="0">
                         <tr><td style="padding-bottom: 6px;">
-                            <span style="color: #4ade80; font-size: 12px; font-weight: 600; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">{article_num}.</span>
+                            <span style="color: #4ade80; font-size: 12px; font-weight: 600; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">{article_num}.</span>
                             <a href="{a['url']}" style="color: #f0f0f0; text-decoration: none; font-size: 16px; font-weight: 600; line-height: 1.5; font-family: Georgia, 'Times New Roman', serif;">{a['title']}</a>
                         </td></tr>
                         <tr><td style="color: #999; font-size: 14px; line-height: 1.6; padding-bottom: 8px; font-family: Georgia, 'Times New Roman', serif;">{summary}</td></tr>
-                        <tr><td style="color: #555; font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.5px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">{source}</td></tr>
+                        <tr><td style="color: #555; font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.5px; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">{source}</td></tr>
                     </table>
                 </td>
             </tr>"""
         sections_html += f"""
         <tr><td style="padding: 24px 0 8px 0;">
-            <h2 style="color: #4ade80; font-size: 14px; font-weight: 700; margin: 0; text-transform: uppercase; letter-spacing: 1px; border-bottom: 2px solid #4ade80; display: inline-block; padding-bottom: 4px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">{cat}</h2>
+            <h2 style="color: #4ade80; font-size: 14px; font-weight: 700; margin: 0; text-transform: uppercase; letter-spacing: 1px; border-bottom: 2px solid #4ade80; display: inline-block; padding-bottom: 4px; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">{cat}</h2>
         </td></tr>{articles_html}"""
 
     # Muslim Tech Spotlight
@@ -259,12 +259,12 @@ def build_email(articles, date_str):
             <tr><td style="padding: 14px 0; border-bottom: 1px solid #1a1a1a;">
                 <a href="{a['url']}" style="color: #f0f0f0; text-decoration: none; font-size: 15px; font-weight: 600; line-height: 1.5; font-family: Georgia, 'Times New Roman', serif;">{a['title']}</a>
                 <p style="color: #888; font-size: 13px; margin-top: 4px; line-height: 1.5; font-family: Georgia, 'Times New Roman', serif;">{summary}</p>
-                <span style="color: #555; font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.5px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">{source}</span>
+                <span style="color: #555; font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.5px; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">{source}</span>
             </td></tr>"""
         spotlight_html = f"""
         <tr><td style="padding: 28px 0 8px 0;">
-            <h2 style="color: #fbbf24; font-size: 14px; font-weight: 700; margin: 0; text-transform: uppercase; letter-spacing: 1px; border-bottom: 2px solid #fbbf24; display: inline-block; padding-bottom: 4px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">🌙 Muslim Tech Spotlight</h2>
-            <p style="color: #666; font-size: 12px; margin-top: 4px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">News from the Muslim tech ecosystem</p>
+            <h2 style="color: #fbbf24; font-size: 14px; font-weight: 700; margin: 0; text-transform: uppercase; letter-spacing: 1px; border-bottom: 2px solid #fbbf24; display: inline-block; padding-bottom: 4px; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">🌙 Muslim Tech Spotlight</h2>
+            <p style="color: #666; font-size: 12px; margin-top: 4px; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">News from the Muslim tech ecosystem</p>
         </td></tr>{spotlight_items}"""
 
     return f"""<!DOCTYPE html>
