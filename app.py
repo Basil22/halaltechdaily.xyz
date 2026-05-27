@@ -58,11 +58,12 @@ LANDING_PAGE = """
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Halal Tech Daily — Daily Tech News</title>
 <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
     * { margin: 0; padding: 0; box-sizing: border-box; }
-    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0a0a0a; color: #e0e0e0; min-height: 100vh; display: flex; align-items: center; justify-content: center; }
-    .container { max-width: 500px; width: 90%; padding: 40px 30px; background: #141414; border-radius: 12px; border: 1px solid #222; }
-    h1 { font-size: 28px; margin-bottom: 10px; color: #fff; }
-    .subtitle { color: #888; margin-bottom: 30px; font-size: 15px; line-height: 1.5; }
+    body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0a0a0a; color: #e0e0e0; min-height: 100vh; display: flex; align-items: center; justify-content: center; }
+    .container { max-width: 520px; width: 90%; padding: 44px 36px; background: #111; border-radius: 14px; border: 1px solid #1a1a1a; }
+    h1 { font-size: 30px; margin-bottom: 12px; color: #fff; font-family: 'Inter', sans-serif; font-weight: 700; }
+    .subtitle { color: #888; margin-bottom: 32px; font-size: 15px; line-height: 1.6; font-family: 'Inter', sans-serif; }
     .form-group { margin-bottom: 16px; }
     label { display: block; color: #aaa; font-size: 13px; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px; }
     input[type="email"] { width: 100%; padding: 12px 16px; background: #1a1a1a; border: 1px solid #333; border-radius: 8px; color: #fff; font-size: 15px; outline: none; }
@@ -81,7 +82,7 @@ LANDING_PAGE = """
 <body>
 <div class="container">
     <h1>☀️ Halal Tech Daily</h1>
-    <p class="subtitle">Daily tech news without the noise. No crypto shilling, no gambling, no clickbait. Just honest tech coverage — curated every morning at 6 AM IST.</p>
+    <p class="subtitle">Daily tech news without the noise. No crypto shilling, no gambling, no clickbait. Just honest tech coverage — curated every morning at 8:30 AM IST.</p>
 
     <form id="signupForm">
         <div class="form-group">
@@ -100,8 +101,12 @@ LANDING_PAGE = """
             <li>TechCrunch</li>
             <li>Ars Technica</li>
             <li>Lobste.rs</li>
-            <li>Entrackr</li>
             <li>Inc42</li>
+            <li>The Verge</li>
+            <li>Wired</li>
+            <li>Rest of World</li>
+            <li>Muslim Tech Wire</li>
+            <li>Fintechnews ME</li>
         </ul>
     </div>
 </div>
