@@ -83,6 +83,67 @@ def summarize_article(article):
     return f"Discussion on {article.get('source', '')}"
 
 
+def why_this_matters(title, category):
+    """Generate a one-liner explaining why this article matters to the Halal Tech Daily audience."""
+    t = title.lower()
+
+    if "🤖" in category:
+        if any(w in t for w in ["openai", "anthropic", "google", "gemini", "microsoft"]):
+            return "The big AI players are reshaping how we build — here's what it means for developers."
+        if "agent" in t:
+            return "AI agents are the next frontier in automation — every builder should be paying attention."
+        if any(w in t for w in ["llm", "gpt", "model", "language model"]):
+            return "New model capabilities = new possibilities for your projects and products."
+        if "open source" in t or "open-source" in t:
+            return "Open source AI is leveling the playing field — this matters for everyone building."
+        return "AI is moving fast — stay informed on what's shaping the tools we use."
+
+    if "🚀" in category:
+        if any(w in t for w in ["muslim", "islamic", "halal", "ummah", "mosque"]):
+            return "Muslim founders making moves — this is our story too."
+        if any(w in t for w in ["india", "indian", "desi", "bengaluru", "mumbai"]):
+            return "The Indian tech ecosystem is booming — opportunities for all of us."
+        if any(w in t for w in ["uae", "dubai", "gcc", "saudi", "qatar", "kuwait", "mena"]):
+            return "MENA tech is on the rise — these are opportunities for Muslim builders everywhere."
+        if any(w in t for w in ["funding", "raised", "series", "valuation", "unicorn", "ipo"]):
+            return "More funding flowing into the ecosystem means more opportunities for builders."
+        if "acquired" in t or "acquisition" in t:
+            return "M&A activity signals where the industry is heading — worth knowing."
+        return "Startup news that shapes the landscape we all build in."
+
+    if "🌍" in category:
+        return "Tech growth in Muslim-majority regions creates opportunities for the entire ummah."
+
+    if "🛠️" in category:
+        if "open source" in t or "github" in t or "open-source" in t:
+            return "Open source is how we build together — this affects your toolkit."
+        if any(w in t for w in ["python", "javascript", "rust", "go ", "golang", "typescript"]):
+            return "Language and framework updates that could change how you write code."
+        if any(w in t for w in ["docker", "kubernetes", "deploy", "devops", "ci/cd"]):
+            return "DevOps updates that make shipping faster and more reliable."
+        if "api" in t:
+            return "API changes that could affect how your services integrate."
+        return "A tool or update worth having on your radar."
+
+    if "🔒" in category:
+        if "breach" in t or "hack" in t or "leak" in t:
+            return "A security incident that's a reminder to protect your work and users."
+        if "vulnerability" in t or "exploit" in t or "cve" in t:
+            return "Check your stacks — this vulnerability could affect your projects."
+        return "Security news you can't afford to ignore."
+
+    if "🏢" in category:
+        return "Big tech moves that shape the ecosystem we all build and depend on."
+
+    if "☁️" in category:
+        return "Infrastructure changes that affect how we deploy, scale, and ship."
+
+    if "📰" in category:
+        return "Worth knowing if you care about where tech is heading."
+
+    return "A signal worth paying attention to in the tech landscape."
+
+
 def categorize(title):
     t = title.lower()
     if any(w in t for w in ["ai", "machine learning", "llm", "gpt", "neural", "deep learning", "model", "openai", "anthropic", "gemini", "agent"]):
@@ -216,6 +277,7 @@ def run_pipeline():
         for a in cat_articles[:5]:
             article_num += 1
             summary = summarize_article(a)
+            why_matters = why_this_matters(a["title"], cat)
             source = a.get("source", "")
             articles_html += f"""
             <tr><td style="padding:16px 0; border-bottom:1px solid #1a1a1a;">
@@ -224,7 +286,8 @@ def run_pipeline():
                         <span style="color:#4ade80; font-size:12px; font-weight:600; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">{article_num}.</span>
                         <a href="{a['url']}" style="color:#f0f0f0; text-decoration:none; font-size:16px; font-weight:600; line-height:1.5; font-family:Georgia,'Times New Roman',serif;">{a['title']}</a>
                     </td></tr>
-                    <tr><td style="color:#999; font-size:14px; line-height:1.6; padding-bottom:8px; font-family:Georgia,'Times New Roman',serif;">{summary}</td></tr>
+                    <tr><td style="color:#999; font-size:14px; line-height:1.6; padding-bottom:4px; font-family:Georgia,'Times New Roman',serif;">{summary}</td></tr>
+                    <tr><td style="color:#4ade80; font-size:13px; line-height:1.5; padding-bottom:8px; font-family:Georgia,'Times New Roman',serif; font-style:italic;">💡 {why_matters}</td></tr>
                     <tr><td style="color:#555; font-size:11px; font-weight:500; text-transform:uppercase; letter-spacing:0.5px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">{source}</td></tr>
                 </table>
             </td></tr>"""
@@ -238,11 +301,13 @@ def run_pipeline():
         spotlight_items = ""
         for a in muslim_tech_articles[:4]:
             summary = summarize_article(a)
+            why_matters = why_this_matters(a["title"], "🌍 MENA & Asia Tech")
             source = a.get("source", "")
             spotlight_items += f"""
             <tr><td style="padding:14px 0; border-bottom:1px solid #1a1a1a;">
                 <a href="{a['url']}" style="color:#f0f0f0; text-decoration:none; font-size:15px; font-weight:600; line-height:1.5; font-family:Georgia,'Times New Roman',serif;">{a['title']}</a>
                 <p style="color:#888; font-size:13px; margin-top:4px; line-height:1.5; font-family:Georgia,'Times New Roman',serif;">{summary}</p>
+                <p style="color:#fbbf24; font-size:13px; margin-top:4px; line-height:1.5; font-family:Georgia,'Times New Roman',serif; font-style:italic;">💡 {why_matters}</p>
                 <span style="color:#555; font-size:11px; font-weight:500; text-transform:uppercase; letter-spacing:0.5px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">{source}</span>
             </td></tr>"""
         spotlight_html = f"""
