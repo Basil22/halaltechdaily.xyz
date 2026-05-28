@@ -41,7 +41,7 @@ def send_newsletter(subject, html_content):
 
 def unauthorized():
     return Response(
-        render_template("error.html"),
+        "<h1>401 — Unauthorized</h1>",
         401,
         {"WWW-Authenticate": 'Basic realm="Halal Tech Daily Admin"'},
     )
