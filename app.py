@@ -128,5 +128,21 @@ def admin():
     return render_template("admin.html", confirmed=confirmed, pending=pending, total=total, rows=row_html)
 
 
+@app.route("/preview")
+def preview():
+    import os
+    preview_path = os.path.join(os.path.dirname(__file__), "preview.html")
+    if os.path.exists(preview_path):
+        with open(preview_path, "r") as f:
+            newsletter_html = f.read()
+        # Extract body content from the preview HTML
+        import re
+        body_match = re.search(r'<body[^>]*>(.*?)</body>', newsletter_html, re.DOTALL)
+        inner = body_match.group(1).strip() if body_match else newsletter_html
+        # Remove the outer body/wrapper table from email HTML, keep article content
+        return render_template("sample.html", newsletter_html=inner)
+    return "<p style='color:#888;text-align:center;padding:40px;'>No preview available yet. Run the pipeline first.</p>", 404
+
+
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=8080)
