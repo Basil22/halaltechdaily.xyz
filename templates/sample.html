@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sample Edition — Halal Tech Daily</title>
+<style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0a0a0a; color: #e0e0e0; min-height: 100vh; }
+    .page-header { text-align: center; padding: 28px 20px 0; }
+    .page-header h1 { font-size: 22px; color: #4ade80; font-weight: 700; }
+    .page-header p { color: #666; font-size: 13px; margin-top: 4px; }
+    .nav { text-align: center; padding: 16px 20px 20px; }
+    .nav a { color: #4ade80; font-size: 14px; text-decoration: none; margin: 0 12px; }
+    .nav a:hover { color: #22c55e; }
+    .cta-bar { background: #111; border: 1px solid #1a1a14; border-radius: 10px; max-width: 600px; margin: 0 auto 24px; padding: 20px 30px; text-align: center; }
+    .cta-bar p { color: #999; font-size: 14px; margin-bottom: 14px; }
+    .cta-bar form { display: flex; gap: 10px; max-width: 420px; margin: 0 auto; }
+    .cta-bar input[type="email"] { flex: 1; padding: 12px 16px; background: #1a1a1a; border: 1px solid #333; border-radius: 8px; color: #fff; font-size: 15px; outline: none; }
+    .cta-bar input[type="email"]:focus { border-color: #4ade80; }
+    .cta-bar button { padding: 12px 24px; background: #4ade80; color: #000; border: none; border-radius: 8px; font-size: 15px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+    .cta-bar button:hover { background: #22c55e; }
+    .footer { text-align: center; padding: 30px 20px; color: #555; font-size: 12px; }
+</style>
+</head>
+<body>
+
+<div class="page-header">
+    <h1>☀️ Halal Tech Daily</h1>
+    <p>Sample edition · See what you'll get every morning</p>
+</div>
+
+<div class="nav">
+    <a href="/">← Back to homepage</a>
+</div>
+
+<div class="cta-bar">
+    <p>Like what you see? Get this in your inbox every morning at 8:30 AM IST.</p>
+    <form id="signupForm" action="/api/subscribe" method="POST">
+        <input type="email" id="email" name="email" placeholder="you@example.com" required>
+        <button type="submit">Subscribe — free</button>
+    </form>
+    <div id="msg" style="margin-top:12px;font-size:13px;display:none;"></div>
+</div>
+
+<!-- Newsletter content injected below -->
+<div id="newsletter-content">
+{{ newsletter_html|safe }}
+</div>
+
+<div class="footer">
+    <p>Halal Tech Daily · No crypto, no gambling, no noise · <a href="/" style="color:#4ade80;">halaltechdaily.xyz</a></p>
+</div>
+
+<script>
+document.getElementById('signupForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const email = document.getElementById('email').value;
+    const msg = document.getElementById('msg');
+    try {
+        const resp = await fetch('/api/subscribe', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({email})
+        });
+        const data = await resp.json();
+        msg.style.display = 'block';
+        msg.style.color = resp.ok ? '#4ade80' : '#f87171';
+        msg.textContent = data.message;
+        if (resp.ok) document.getElementById('signupForm').reset();
+    } catch (err) {
+        msg.style.display = 'block';
+        msg.style.color = '#f87171';
+        msg.textContent = 'Something went wrong. Please try again.';
+    }
+});
+</script>
+</body>
+</html>
