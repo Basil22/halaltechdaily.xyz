@@ -169,12 +169,40 @@
         </div>
     </div>
 
-    <button class="btn" id="save-btn" onclick="savePrefs()">Save Preferences</button>
+    <button class="btn" id="save-btn" onclick="savePrefs()" disabled>Save Preferences</button>
 </div>
 
 <script>
 const TOKEN = new URLSearchParams(window.location.search).get('token') || '';
 const EMAIL = new URLSearchParams(window.location.search).get('email') || '';
+
+// Track initial state of all toggles
+let initialStates = {};
+function snapshotStates() {
+    initialStates = {};
+    document.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+        initialStates[cb.dataset.key] = cb.checked;
+    });
+}
+
+function checkForChanges() {
+    let changed = false;
+    document.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+        if (initialStates[cb.dataset.key] !== cb.checked) {
+            changed = true;
+        }
+    });
+    document.getElementById('save-btn').disabled = !changed;
+}
+
+// Initialize on page load
+document.addEventListener('DOMContentLoaded', () => {
+    snapshotStates();
+    // Attach change listener to all toggles
+    document.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+        cb.addEventListener('change', checkForChanges);
+    });
+});
 
 function toggleAdvanced() {
     const content = document.getElementById('advanced-content');
@@ -236,6 +264,13 @@ function addSourceToggle(key, name, type) {
     `;
     // Insert before the custom source input section
     container.parentNode.insertBefore(row, container);
+
+    // Attach change listener to the new toggle
+    const newCb = row.querySelector('input[type="checkbox"]');
+    newCb.addEventListener('change', checkForChanges);
+    // New source added = change detected, enable save
+    initialStates[key] = false; // wasn't in initial state, so it's a change
+    checkForChanges();
 }
 
 async function savePrefs() {
@@ -263,6 +298,8 @@ async function savePrefs() {
         if (resp.ok) {
             msg.style.display = 'block';
             setTimeout(() => { msg.style.display = 'none'; }, 3000);
+            snapshotStates(); // Re-snapshot after successful save
+            checkForChanges(); // Disable button again
         } else {
             alert('Error: ' + (data.error || 'Could not save'));
         }
@@ -270,7 +307,6 @@ async function savePrefs() {
         alert('Network error. Please try again.');
     }
 
-    btn.disabled = false;
     btn.textContent = 'Save Preferences';
 }
 </script>
