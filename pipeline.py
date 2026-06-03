@@ -13,7 +13,7 @@ from collections import defaultdict, deque
 from datetime import datetime, timezone, timedelta
 
 from config import RESEND_API_KEY, FROM_EMAIL
-from db import get_confirmed_subscribers
+from db import get_confirmed_subscribers, get_db, get_subscriber_token
 from data.hadiths import HADITHS
 from data.haram_keywords import is_halal_friendly
 
@@ -157,32 +157,73 @@ def why_this_matters(title, category):
 def categorize(title):
     t = title.lower()
     if any(w in t for w in ["ai", "machine learning", "llm", "gpt", "neural", "deep learning", "model", "openai", "anthropic", "gemini", "agent"]):
-        return "🤖 AI & Agents"
+        return "🤖 AI & Agents", "tech"
     if any(w in t for w in ["startup", "funding", "raised", "series", "vc", "investor", "valuation", "unicorn", "acquired", "ipo"]):
-        return "🚀 Startups & Funding"
+        return "🚀 Startups & Funding", "startups"
     if any(w in t for w in ["india", "indian", "bengaluru", "mumbai", "delhi", "desi", "uae", "dubai", "gcc", "saudi", "malaysia", "indonesia"]):
-        return "🌍 MENA & Asia Tech"
+        return "🌍 MENA & Asia Tech", "general"
     if any(w in t for w in ["python", "javascript", "rust", "go ", "golang", "react", "angular", "docker", "kubernetes", "api", "framework", "library", "open source", "github", "database", "sql"]):
-        return "🛠️ Dev Tools & Engineering"
+        return "🛠️ Dev Tools & Engineering", "devtools"
     if any(w in t for w in ["security", "hack", "breach", "vulnerability", "exploit", "ransomware", "cyber", "encryption"]):
-        return "🔒 Security"
+        return "🔒 Security", "security"
     if any(w in t for w in ["apple", "google", "microsoft", "meta", "amazon", "tesla", "nvidia", "samsung"]):
-        return "🏢 Big Tech"
+        return "🏢 Big Tech", "bigtech"
     if any(w in t for w in ["cloud", "aws", "azure", "gcp", "serverless", "infra", "devops"]):
-        return "☁️ Cloud & Infrastructure"
-    return "📰 General Tech"
+        return "☁️ Cloud & Infrastructure", "cloud"
+    return "📰 General Tech", "general"
 
 
-def build_email(sections_html, spotlight_html, date_str, hadith):
+# Map source names to preference keys
+SOURCE_KEY_MAP = {
+    "Hacker News": "hacker_news",
+    "TechCrunch": "techcrunch",
+    "Ars Technica": "ars_technica",
+    "Lobste.rs": "lobsters",
+    "Inc42": "inc42",
+    "The Verge": "the_verge",
+    "Wired": "wired",
+    "Rest of World": "rest_of_world",
+    "Muslim Tech Wire": "muslim_tech_wire",
+    "Fintechnews ME": "fintechnews_me",
+}
+
+
+def build_email(sections_html, spotlight_html, date_str, hadith, prefs_url=None, unsub_url=None):
     with open("/home/ec2-user/newsletter/email_templates/newsletter.html") as f:
         template = f.read()
+    hadith_html = ""
+    if hadith:
+        hadith_html = f"""
+        <tr><td style="padding:0 40px 20px;">
+            <div style="background:#0f1f0f; border-left:3px solid #4ade80; padding:16px 20px; border-radius:6px;">
+                <p style="color:#888; font-size:12px; margin:0; line-height:1.7;">
+                    🌙 <em>"{hadith['text']}"</em> &mdash; {hadith['source']} ({hadith['ref']})<br><br>
+                    Curated through an ethical lens. No gambling, no crypto shilling, no clickbait. Building the ummah&rsquo;s future, one newsletter at a time.
+                </p>
+            </div>
+        </td></tr>"""
+    # Replace hadith section in template
+    template = re.sub(
+        r'<!-- Hadith -->.*?<!-- /Hadith -->',
+        f'<!-- Hadith -->{hadith_html}<!-- /Hadith -->',
+        template,
+        flags=re.DOTALL
+    )
+    # Replace footer links with personalized URLs
+    if prefs_url:
+        template = template.replace(
+            'href="https://halaltechdaily.xyz/unsubscribe"',
+            f'href="{unsub_url or "https://halaltechdaily.xyz/unsubscribe"}"'
+        )
+        # Add preferences link before unsubscribe in footer
+        template = template.replace(
+            'Unsubscribe &middot;',
+            f'<a href="{prefs_url}" style="color:#666; text-decoration:none;">Preferences</a> &middot; Unsubscribe &middot;'
+        )
     return template.format(
         date_str=date_str,
         sections_html=sections_html,
         spotlight_html=spotlight_html,
-        hadith_text=hadith["text"],
-        hadith_source=hadith["source"],
-        hadith_ref=hadith["ref"],
     )
 
 
@@ -278,74 +319,121 @@ def run_pipeline():
         src = article.get("source", "")
         if src in ("Muslim Tech Wire", "Fintechnews ME"):
             muslim_tech_articles.append(article)
-        categories[categorize(article["title"])].append(article)
+        cat_label, cat_key = categorize(article["title"])
+        article["_cat_label"] = cat_label
+        article["_cat_key"] = cat_key
+        categories[cat_label].append(article)
 
-    sections_html = ""
-    article_num = 0
-    for cat, cat_articles in categories.items():
-        articles_html = ""
-        for a in cat_articles[:5]:
-            article_num += 1
-            summary = summarize_article(a)
-            why_matters = why_this_matters(a["title"], cat)
-            source = a.get("source", "")
-            why_html = f'<tr><td style="color:#4ade80; font-size:13px; line-height:1.5; padding-bottom:8px; font-family:Georgia,\'Times New Roman\',serif; font-style:italic;">💡 {why_matters}</td></tr>' if why_matters else ""
-            articles_html += f"""
-            <tr><td style="padding:16px 0; border-bottom:1px solid #1a1a1a;">
-                <table width="100%" cellpadding="0" cellspacing="0">
-                    <tr><td style="padding-bottom:6px;">
-                        <span style="color:#4ade80; font-size:12px; font-weight:600; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">{article_num}.</span>
-                        <a href="{a['url']}" style="color:#f0f0f0; text-decoration:none; font-size:16px; font-weight:600; line-height:1.5; font-family:Georgia,'Times New Roman',serif;">{a['title']}</a>
-                    </td></tr>
-                    <tr><td style="color:#999; font-size:14px; line-height:1.6; padding-bottom:4px; font-family:Georgia,'Times New Roman',serif;">{summary}</td></tr>
-{why_html}                    <tr><td style="color:#555; font-size:11px; font-weight:500; text-transform:uppercase; letter-spacing:0.5px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">{source}</td></tr>
-                </table>
-            </td></tr>"""
-        sections_html += f"""
-        <tr><td style="padding:24px 0 8px 0;">
-            <h2 style="color:#4ade80; font-size:14px; font-weight:700; margin:0; text-transform:uppercase; letter-spacing:1px; border-bottom:2px solid #4ade80; display:inline-block; padding-bottom:4px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">{cat}</h2>
-        </td></tr>{articles_html}"""
+    # Order categories for consistent output
+    cat_order = ["🤖 AI & Agents", "🚀 Startups & Funding", "🌍 MENA & Asia Tech",
+                 "🛠️ Dev Tools & Engineering", "🔒 Security", "🏢 Big Tech",
+                 "☁️ Cloud & Infrastructure", "📰 General Tech"]
 
-    spotlight_html = ""
-    if muslim_tech_articles:
-        spotlight_items = ""
-        for a in muslim_tech_articles[:4]:
-            summary = summarize_article(a)
-            why_matters = why_this_matters(a["title"], "🌍 MENA & Asia Tech")
-            source = a.get("source", "")
-            why_html = f'<p style="color:#fbbf24; font-size:13px; margin-top:4px; line-height:1.5; font-family:Georgia,\'Times New Roman\',serif; font-style:italic;">💡 {why_matters}</p>' if why_matters else ""
-            spotlight_items += f"""
-            <tr><td style="padding:14px 0; border-bottom:1px solid #1a1a1a;">
-                <a href="{a['url']}" style="color:#f0f0f0; text-decoration:none; font-size:15px; font-weight:600; line-height:1.5; font-family:Georgia,'Times New Roman',serif;">{a['title']}</a>
-                <p style="color:#888; font-size:13px; margin-top:4px; line-height:1.5; font-family:Georgia,'Times New Roman',serif;">{summary}</p>
-{why_html}                <span style="color:#555; font-size:11px; font-weight:500; text-transform:uppercase; letter-spacing:0.5px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">{source}</span>
-            </td></tr>"""
-        spotlight_html = f"""
-        <tr><td style="padding:28px 0 8px 0;">
-            <h2 style="color:#fbbf24; font-size:14px; font-weight:700; margin:0; text-transform:uppercase; letter-spacing:1px; border-bottom:2px solid #fbbf24; display:inline-block; padding-bottom:4px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">🌙 Muslim Tech Spotlight</h2>
-            <p style="color:#666; font-size:12px; margin-top:4px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">News from the Muslim tech ecosystem</p>
-        </td></tr>{spotlight_items}"""
+    # Build per-subscriber emails
+    from db import get_preferences
 
-    print("\n✉️  Building email...")
-    html = build_email(sections_html, spotlight_html, date_str, hadith)
+    # Get all confirmed subscribers with their IDs
+    conn = get_db()
+    sub_rows = conn.execute("SELECT id, email FROM subscribers WHERE confirmed = 1").fetchall()
+    conn.close()
 
-    subscribers = get_confirmed_subscribers()
-    print(f"\n📬 Sending to {len(subscribers)} subscriber(s)...")
-
-    if not subscribers:
+    if not sub_rows:
+        # No subscribers — save a generic preview
+        preview_html = build_email("", "", date_str, hadith)
         with open("/home/ec2-user/newsletter/preview.html", "w") as f:
-            f.write(html)
+            f.write(preview_html)
         print("No subscribers. Preview saved.")
         return
 
+    print(f"\n📬 Building personalized emails for {len(sub_rows)} subscriber(s)...")
     sent = 0
     subject = f"☀️ Halal Tech Daily — {date_str}"
-    for email in subscribers:
-        if send_resend_email(email, subject, html):
+
+    for sub in sub_rows:
+        prefs = get_preferences(sub["id"])
+        topic_prefs = prefs.get("topic", {})
+        source_prefs = prefs.get("source", {})
+
+        # Build sections HTML filtered by this subscriber's preferences
+        sections_html = ""
+        article_num = 0
+        for cat in cat_order:
+            if cat not in categories:
+                continue
+            cat_articles = categories[cat]
+            cat_key = cat_articles[0]["_cat_key"]
+
+            # Check if subscriber has this topic enabled (default: enabled)
+            if topic_prefs.get(cat_key) is False:
+                continue
+
+            articles_html = ""
+            for a in cat_articles[:5]:
+                # Check if source is enabled
+                src_key = SOURCE_KEY_MAP.get(a.get("source", ""), "")
+                if src_key and source_prefs.get(src_key) is False:
+                    continue
+
+                article_num += 1
+                summary = summarize_article(a)
+                why_matters = why_this_matters(a["title"], cat)
+                source = a.get("source", "")
+                why_html = f'<tr><td style="color:#4ade80; font-size:13px; line-height:1.5; padding-bottom:8px; font-family:Georgia,\'Times New Roman\',serif; font-style:italic;">💡 {why_matters}</td></tr>' if why_matters else ""
+                articles_html += f"""
+                <tr><td style="padding:16px 0; border-bottom:1px solid #1a1a1a;">
+                    <table width="100%" cellpadding="0" cellspacing="0">
+                        <tr><td style="padding-bottom:6px;">
+                            <span style="color:#4ade80; font-size:12px; font-weight:600; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">{article_num}.</span>
+                            <a href="{a['url']}" style="color:#f0f0f0; text-decoration:none; font-size:16px; font-weight:600; line-height:1.5; font-family:Georgia,'Times New Roman',serif;">{a['title']}</a>
+                        </td></tr>
+                        <tr><td style="color:#999; font-size:14px; line-height:1.6; padding-bottom:4px; font-family:Georgia,'Times New Roman',serif;">{summary}</td></tr>
+{why_html}                        <tr><td style="color:#555; font-size:11px; font-weight:500; text-transform:uppercase; letter-spacing:0.5px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">{source}</td></tr>
+                    </table>
+                </td></tr>"""
+
+            if not articles_html:
+                continue
+
+            sections_html += f"""
+            <tr><td style="padding:24px 0 8px 0;">
+                <h2 style="color:#4ade80; font-size:14px; font-weight:700; margin:0; text-transform:uppercase; letter-spacing:1px; border-bottom:2px solid #4ade80; display:inline-block; padding-bottom:4px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">{cat}</h2>
+            </td></tr>{articles_html}"""
+
+        # Muslim Tech Spotlight — check preference
+        spotlight_html = ""
+        if muslim_tech_articles and topic_prefs.get("spotlight") is not False:
+            spotlight_items = ""
+            for a in muslim_tech_articles[:4]:
+                summary = summarize_article(a)
+                why_matters = why_this_matters(a["title"], "🌍 MENA & Asia Tech")
+                source = a.get("source", "")
+                why_html = f'<p style="color:#fbbf24; font-size:13px; margin-top:4px; line-height:1.5; font-family:Georgia,\'Times New Roman\',serif; font-style:italic;">💡 {why_matters}</p>' if why_matters else ""
+                spotlight_items += f"""
+                <tr><td style="padding:14px 0; border-bottom:1px solid #1a1a1a;">
+                    <a href="{a['url']}" style="color:#f0f0f0; text-decoration:none; font-size:15px; font-weight:600; line-height:1.5; font-family:Georgia,'Times New Roman',serif;">{a['title']}</a>
+                    <p style="color:#888; font-size:13px; margin-top:4px; line-height:1.5; font-family:Georgia,'Times New Roman',serif;">{summary}</p>
+{why_html}                    <span style="color:#555; font-size:11px; font-weight:500; text-transform:uppercase; letter-spacing:0.5px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">{source}</span>
+                </td></tr>"""
+            spotlight_html = f"""
+            <tr><td style="padding:28px 0 8px 0;">
+                <h2 style="color:#fbbf24; font-size:14px; font-weight:700; margin:0; text-transform:uppercase; letter-spacing:1px; border-bottom:2px solid #fbbf24; display:inline-block; padding-bottom:4px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">🌙 Muslim Tech Spotlight</h2>
+                <p style="color:#666; font-size:12px; margin-top:4px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">News from the Muslim tech ecosystem</p>
+            </td></tr>{spotlight_items}"""
+
+        # Hadith — check preference
+        email_hadith = hadith if topic_prefs.get("hadith") is not False else None
+
+        # Build personalized email
+        sub_token = get_subscriber_token(sub["id"])
+        prefs_url = f"https://halaltechdaily.xyz/preferences?token={sub_token}" if sub_token else f"https://halaltechdaily.xyz/preferences?email={sub['email']}"
+        unsub_url = f"https://halaltechdaily.xyz/unsubscribe?email={sub['email']}"
+        html = build_email(sections_html, spotlight_html, date_str, email_hadith, prefs_url, unsub_url)
+
+        if send_resend_email(sub["email"], subject, html):
             sent += 1
         time.sleep(0.3)
 
-    print(f"\n✅ Done! Sent to {sent}/{len(subscribers)} subscribers.")
+    print(f"\n✅ Done! Sent to {sent}/{len(sub_rows)} subscribers.")
 
 
 if __name__ == "__main__":

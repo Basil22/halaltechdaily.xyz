@@ -10,6 +10,7 @@ from db import (
     init_db, get_db, insert_subscriber, get_subscriber_by_email,
     confirm_subscriber, delete_subscriber, get_subscriber_count,
     get_all_subscribers, get_confirmed_subscribers,
+    set_default_preferences, get_preferences, update_preference,
 )
 
 app = Flask(__name__, template_folder="templates")
@@ -84,6 +85,13 @@ def confirm():
     if not token:
         return "Invalid link.", 400
     if confirm_subscriber(token):
+        # Set default preferences for new subscriber and show prefs page
+        conn = get_db()
+        row = conn.execute("SELECT id, email FROM subscribers WHERE token = ?", (token,)).fetchone()
+        conn.close()
+        if row:
+            set_default_preferences(row["id"])
+            return render_template("preferences.html", email=row["email"], token=token, just_confirmed=True)
         return render_template("success.html")
     return "Invalid or expired link.", 400
 
@@ -142,6 +150,69 @@ def preview():
         # Remove the outer body/wrapper table from email HTML, keep article content
         return render_template("sample.html", newsletter_html=inner)
     return "<p style='color:#888;text-align:center;padding:40px;'>No preview available yet. Run the pipeline first.</p>", 404
+
+
+@app.route("/preferences")
+def preferences_page():
+    token = request.args.get("token", "")
+    email = request.args.get("email", "")
+    # Look up subscriber
+    conn = get_db()
+    if token:
+        row = conn.execute("SELECT id, email FROM subscribers WHERE token = ? AND confirmed = 1", (token,)).fetchone()
+    elif email:
+        row = conn.execute("SELECT id, email FROM subscribers WHERE email = ? AND confirmed = 1", (email.strip().lower(),)).fetchone()
+    else:
+        row = None
+    conn.close()
+    if not row:
+        return render_template("preferences.html", error="Please use the link from your email.", email=email, prefs=None)
+    prefs = get_preferences(row["id"])
+    return render_template("preferences.html", email=row["email"], token=token, prefs=prefs)
+
+
+@app.route("/api/preferences", methods=["GET"])
+def api_get_preferences():
+    token = request.args.get("token", "")
+    email = request.args.get("email", "")
+    conn = get_db()
+    if token:
+        row = conn.execute("SELECT id FROM subscribers WHERE token = ? AND confirmed = 1", (token,)).fetchone()
+    elif email:
+        row = conn.execute("SELECT id FROM subscribers WHERE email = ? AND confirmed = 1", (email.strip().lower(),)).fetchone()
+    else:
+        row = None
+    conn.close()
+    if not row:
+        return jsonify({"error": "Not found"}), 404
+    prefs = get_preferences(row["id"])
+    return jsonify({"preferences": prefs})
+
+
+@app.route("/api/preferences", methods=["POST"])
+def api_update_preferences():
+    data = request.json or {}
+    token = data.get("token", "")
+    email = data.get("email", "")
+    changes = data.get("changes", [])  # [{"type": "topic", "key": "hadith", "enabled": false}]
+
+    conn = get_db()
+    if token:
+        row = conn.execute("SELECT id FROM subscribers WHERE token = ? AND confirmed = 1", (token,)).fetchone()
+    elif email:
+        row = conn.execute("SELECT id FROM subscribers WHERE email = ? AND confirmed = 1", (email.strip().lower(),)).fetchone()
+    else:
+        row = None
+    conn.close()
+
+    if not row:
+        return jsonify({"error": "Not found"}), 404
+
+    sub_id = row["id"]
+    for ch in changes:
+        update_preference(sub_id, ch["type"], ch["key"], ch["enabled"])
+
+    return jsonify({"message": "Preferences saved!"})
 
 
 if __name__ == "__main__":

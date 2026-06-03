@@ -23,6 +23,17 @@ def init_db():
             confirmed_at INTEGER
         )
     """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS subscriber_preferences (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            subscriber_id INTEGER NOT NULL,
+            preference_type TEXT NOT NULL DEFAULT 'topic',
+            preference_key TEXT NOT NULL,
+            enabled INTEGER DEFAULT 1,
+            FOREIGN KEY (subscriber_id) REFERENCES subscribers(id) ON DELETE CASCADE,
+            UNIQUE(subscriber_id, preference_type, preference_key)
+        )
+    """)
     conn.commit()
     conn.close()
 
@@ -81,5 +92,66 @@ def confirm_subscriber(token):
 def delete_subscriber(email):
     conn = get_db()
     conn.execute("DELETE FROM subscribers WHERE email = ?", (email,))
+    conn.commit()
+    conn.close()
+
+
+# ── Preference helpers ──────────────────────────────────────────────
+
+DEFAULT_TOPICS = ["tech", "startups", "devtools", "security", "bigtech", "cloud", "general", "spotlight", "hadith"]
+
+DEFAULT_SOURCES = [
+    "hacker_news", "techcrunch", "ars_technica", "lobsters", "inc42",
+    "the_verge", "wired", "rest_of_world", "muslim_tech_wire", "fintechnews_me"
+]
+
+def get_preferences(subscriber_id):
+    """Return dict of {type: {key: enabled_bool}} for a subscriber."""
+    conn = get_db()
+    rows = conn.execute(
+        "SELECT preference_type, preference_key, enabled FROM subscriber_preferences WHERE subscriber_id = ?",
+        (subscriber_id,)
+    ).fetchall()
+    conn.close()
+    prefs = {}
+    for r in rows:
+        t = r["preference_type"]
+        if t not in prefs:
+            prefs[t] = {}
+        prefs[t][r["preference_key"]] = bool(r["enabled"])
+    return prefs
+
+
+def set_default_preferences(subscriber_id):
+    """Set all default topics and sources to enabled for a new subscriber."""
+    conn = get_db()
+    for key in DEFAULT_TOPICS:
+        conn.execute(
+            "INSERT OR IGNORE INTO subscriber_preferences (subscriber_id, preference_type, preference_key, enabled) VALUES (?, 'topic', ?, 1)",
+            (subscriber_id, key)
+        )
+    for key in DEFAULT_SOURCES:
+        conn.execute(
+            "INSERT OR IGNORE INTO subscriber_preferences (subscriber_id, preference_type, preference_key, enabled) VALUES (?, 'source', ?, 1)",
+            (subscriber_id, key)
+        )
+    conn.commit()
+    conn.close()
+
+
+def get_subscriber_token(subscriber_id):
+    conn = get_db()
+    row = conn.execute("SELECT token FROM subscribers WHERE id = ?", (subscriber_id,)).fetchone()
+    conn.close()
+    return row["token"] if row else None
+
+
+def update_preference(subscriber_id, pref_type, key, enabled):
+    """Update a single preference."""
+    conn = get_db()
+    conn.execute(
+        "INSERT OR REPLACE INTO subscriber_preferences (subscriber_id, preference_type, preference_key, enabled) VALUES (?, ?, ?, ?)",
+        (subscriber_id, pref_type, key, 1 if enabled else 0)
+    )
     conn.commit()
     conn.close()
