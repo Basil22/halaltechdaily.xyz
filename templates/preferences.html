@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Preferences — Halal Tech Daily</title>
+<style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0a0a0a; color: #e0e0e0; min-height: 100vh; }
+    .container { max-width: 520px; margin: 0 auto; padding: 40px 20px; }
+    .header { text-align: center; margin-bottom: 32px; }
+    .header h1 { color: #4ade80; font-size: 24px; font-weight: 700; margin-bottom: 8px; }
+    .header p { color: #888; font-size: 14px; }
+    .email-badge { display: inline-block; background: #1a1a1a; border: 1px solid #333; border-radius: 20px; padding: 4px 14px; font-size: 13px; color: #aaa; margin-top: 8px; }
+    .section { background: #111; border: 1px solid #1a1a1a; border-radius: 12px; padding: 24px; margin-bottom: 20px; }
+    .section-title { color: #4ade80; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 16px; }
+    .toggle-row { display: flex; align-items: center; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid #1a1a1a; }
+    .toggle-row:last-child { border-bottom: none; }
+    .toggle-label { font-size: 14px; color: #ccc; }
+    .toggle-label small { display: block; color: #666; font-size: 12px; margin-top: 2px; }
+    .toggle { position: relative; width: 44px; height: 24px; flex-shrink: 0; }
+    .toggle input { opacity: 0; width: 0; height: 0; }
+    .toggle .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background: #333; border-radius: 24px; transition: 0.3s; }
+    .toggle .slider:before { content: ""; position: absolute; height: 18px; width: 18px; left: 3px; bottom: 3px; background: #888; border-radius: 50%; transition: 0.3s; }
+    .toggle input:checked + .slider { background: #4ade80; }
+    .toggle input:checked + .slider:before { transform: translateX(20px); background: #fff; }
+    .btn { display: block; width: 100%; padding: 14px; background: #4ade80; color: #0a0a0a; border: none; border-radius: 10px; font-size: 15px; font-weight: 600; cursor: pointer; transition: 0.2s; margin-top: 8px; }
+    .btn:hover { background: #22c55e; }
+    .btn:disabled { background: #333; color: #666; cursor: not-allowed; }
+    .msg { text-align: center; padding: 12px; border-radius: 8px; font-size: 14px; margin-bottom: 16px; display: none; }
+    .msg.success { background: #0f2f0f; color: #4ade80; border: 1px solid #1a3a1a; display: block; }
+    .msg.error { background: #2f0f0f; color: #f87171; border: 1px solid #3a1a1a; display: block; }
+    .msg.saving { display: none; }
+    .saved .msg.success { display: block; }
+    .source-row .toggle-label { font-size: 13px; color: #999; }
+</style>
+</head>
+<body>
+<div class="container">
+    <div class="header">
+        <h1>☀️ Halal Tech Daily</h1>
+        <p>Customize what you receive</p>
+        {% if email %}<div class="email-badge">{{ email }}</div>{% endif %}
+    </div>
+
+    {% if error %}
+    <div class="msg error">{{ error }}</div>
+    {% endif %}
+
+    {% if just_confirmed %}
+    <div class="msg success">✅ You're subscribed! Choose what you want to receive below.</div>
+    {% endif %}
+
+    <div id="status-msg" class="msg success" style="display:none;">✅ Preferences saved!</div>
+
+    <!-- Topic Toggles -->
+    <div class="section">
+        <div class="section-title">📰 Topics</div>
+        <div class="toggle-row">
+            <div class="toggle-label">🤖 AI & Agents<br><small>AI models, LLMs, agents, OpenAI, Anthropic</small></div>
+            <label class="toggle"><input type="checkbox" data-type="topic" data-key="tech" checked><span class="slider"></span></label>
+        </div>
+        <div class="toggle-row">
+            <div class="toggle-label">🚀 Startups & Funding<br><small>Funding rounds, acquisitions, IPOs</small></div>
+            <label class="toggle"><input type="checkbox" data-type="topic" data-key="startups" checked><span class="slider"></span></label>
+        </div>
+        <div class="toggle-row">
+            <div class="toggle-label">🌍 MENA & Asia Tech<br><small>India, UAE, Saudi, Malaysia, Indonesia tech news</small></div>
+            <label class="toggle"><input type="checkbox" data-type="topic" data-key="general" checked><span class="slider"></span></label>
+        </div>
+        <div class="toggle-row">
+            <div class="toggle-label">🛠️ Dev Tools & Engineering<br><small>Languages, frameworks, open source, APIs</small></div>
+            <label class="toggle"><input type="checkbox" data-type="topic" data-key="devtools" checked><span class="slider"></span></label>
+        </div>
+        <div class="toggle-row">
+            <div class="toggle-label">🔒 Security<br><small>Breaches, vulnerabilities, exploits</small></div>
+            <label class="toggle"><input type="checkbox" data-type="topic" data-key="security" checked><span class="slider"></span></label>
+        </div>
+        <div class="toggle-row">
+            <div class="toggle-label">🏢 Big Tech<br><small>Apple, Google, Microsoft, Meta, Nvidia</small></div>
+            <label class="toggle"><input type="checkbox" data-type="topic" data-key="bigtech" checked><span class="slider"></span></label>
+        </div>
+        <div class="toggle-row">
+            <div class="toggle-label">☁️ Cloud & Infrastructure<br><small>AWS, Azure, GCP, DevOps</small></div>
+            <label class="toggle"><input type="checkbox" data-type="topic" data-key="cloud" checked><span class="slider"></span></label>
+        </div>
+        <div class="toggle-row">
+            <div class="toggle-label">🌙 Muslim Tech Spotlight<br><small>News from the Muslim tech ecosystem</small></div>
+            <label class="toggle"><input type="checkbox" data-type="topic" data-key="spotlight" checked><span class="slider"></span></label>
+        </div>
+        <div class="toggle-row">
+            <div class="toggle-label">📖 Daily Hadith<br><small>A hadith at the end of each newsletter</small></div>
+            <label class="toggle"><input type="checkbox" data-type="topic" data-key="hadith" checked><span class="slider"></span></label>
+        </div>
+    </div>
+
+    <!-- Source Toggles -->
+    <div class="section">
+        <div class="section-title">📡 Sources</div>
+        <div class="toggle-row source-row">
+            <div class="toggle-label">Hacker News</div>
+            <label class="toggle"><input type="checkbox" data-type="source" data-key="hacker_news" checked><span class="slider"></span></label>
+        </div>
+        <div class="toggle-row source-row">
+            <div class="toggle-label">TechCrunch</div>
+            <label class="toggle"><input type="checkbox" data-type="source" data-key="techcrunch" checked><span class="slider"></span></label>
+        </div>
+        <div class="toggle-row source-row">
+            <div class="toggle-label">Ars Technica</div>
+            <label class="toggle"><input type="checkbox" data-type="source" data-key="ars_technica" checked><span class="slider"></span></label>
+        </div>
+        <div class="toggle-row source-row">
+            <div class="toggle-label">Lobste.rs</div>
+            <label class="toggle"><input type="checkbox" data-type="source" data-key="lobsters" checked><span class="slider"></span></label>
+        </div>
+        <div class="toggle-row source-row">
+            <div class="toggle-label">Inc42</div>
+            <label class="toggle"><input type="checkbox" data-type="source" data-key="inc42" checked><span class="slider"></span></label>
+        </div>
+        <div class="toggle-row source-row">
+            <div class="toggle-label">The Verge</div>
+            <label class="toggle"><input type="checkbox" data-type="source" data-key="the_verge" checked><span class="slider"></span></label>
+        </div>
+        <div class="toggle-row source-row">
+            <div class="toggle-label">Wired</div>
+            <label class="toggle"><input type="checkbox" data-type="source" data-key="wired" checked><span class="slider"></span></label>
+        </div>
+        <div class="toggle-row source-row">
+            <div class="toggle-label">Rest of World</div>
+            <label class="toggle"><input type="checkbox" data-type="source" data-key="rest_of_world" checked><span class="slider"></span></label>
+        </div>
+        <div class="toggle-row source-row">
+            <div class="toggle-label">Muslim Tech Wire</div>
+            <label class="toggle"><input type="checkbox" data-type="source" data-key="muslim_tech_wire" checked><span class="slider"></span></label>
+        </div>
+        <div class="toggle-row source-row">
+            <div class="toggle-label">Fintechnews ME</div>
+            <label class="toggle"><input type="checkbox" data-type="source" data-key="fintechnews_me" checked><span class="slider"></span></label>
+        </div>
+    </div>
+
+    <button class="btn" id="save-btn" onclick="savePrefs()">Save Preferences</button>
+</div>
+
+<script>
+const TOKEN = new URLSearchParams(window.location.search).get('token') || '';
+const EMAIL = new URLSearchParams(window.location.search).get('email') || '';
+
+async function savePrefs() {
+    const btn = document.getElementById('save-btn');
+    const msg = document.getElementById('status-msg');
+    btn.disabled = true;
+    btn.textContent = 'Saving...';
+
+    const changes = [];
+    document.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+        changes.push({
+            type: cb.dataset.type,
+            key: cb.dataset.key,
+            enabled: cb.checked
+        });
+    });
+
+    try {
+        const resp = await fetch('/api/preferences', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({token: TOKEN, email: EMAIL, changes})
+        });
+        const data = await resp.json();
+        if (resp.ok) {
+            msg.style.display = 'block';
+            setTimeout(() => { msg.style.display = 'none'; }, 3000);
+        } else {
+            alert('Error: ' + (data.error || 'Could not save'));
+        }
+    } catch(e) {
+        alert('Network error. Please try again.');
+    }
+
+    btn.disabled = false;
+    btn.textContent = 'Save Preferences';
+}
+</script>
+</body>
+</html>
