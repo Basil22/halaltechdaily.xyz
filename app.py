@@ -11,6 +11,7 @@ from db import (
     confirm_subscriber, delete_subscriber, get_subscriber_count,
     get_all_subscribers, get_confirmed_subscribers,
     set_default_preferences, get_preferences, update_preference,
+    add_custom_source, get_custom_sources,
 )
 
 app = Flask(__name__, template_folder="templates")
@@ -213,6 +214,87 @@ def api_update_preferences():
         update_preference(sub_id, ch["type"], ch["key"], ch["enabled"])
 
     return jsonify({"message": "Preferences saved!"})
+
+
+@app.route("/api/custom-source/check", methods=["POST"])
+def api_check_custom_source():
+    """Check if a URL has a valid RSS/Atom feed or is a scrapable page."""
+    data = request.json or {}
+    token = data.get("token", "")
+    email = data.get("email", "")
+    url = data.get("url", "").strip()
+
+    if not url:
+        return jsonify({"error": "URL required"}), 400
+
+    # Authenticate subscriber
+    conn = get_db()
+    if token:
+        row = conn.execute("SELECT id FROM subscribers WHERE token = ? AND confirmed = 1", (token,)).fetchone()
+    elif email:
+        row = conn.execute("SELECT id FROM subscribers WHERE email = ? AND confirmed = 1", (email.strip().lower(),)).fetchone()
+    else:
+        row = None
+    conn.close()
+
+    if not row:
+        return jsonify({"error": "Not found"}), 404
+
+    sub_id = row["id"]
+
+    # Try to validate the source
+    try:
+        import requests as req
+        headers = {
+            "User-Agent": "Mozilla/5.0 (compatible; HalalTechDaily/1.0; +https://halaltechdaily.xyz)",
+            "Accept": "application/rss+xml, application/xml, text/xml, application/json, text/html, */*",
+        }
+        resp = req.get(url, timeout=10, headers=headers, allow_redirects=True)
+        if resp.status_code != 200:
+            return jsonify({"error": f"Website returned status {resp.status_code}. URL may be invalid."}), 400
+
+        content_type = resp.headers.get("Content-Type", "").lower()
+        text = resp.text[:5000]  # Check first 5000 chars
+
+        # Check for RSS/Atom feed
+        is_feed = any(tag in text for tag in ["<rss", "<feed", "<channel", "xmlns=\"http://purl.org/rss"])
+        if is_feed or "xml" in content_type:
+            # Extract feed title
+            import re
+            title_match = re.search(r'<title>(.*?)</title>', text, re.DOTALL)
+            source_name = title_match.group(1).strip() if title_match else url.split("/")[2]
+            source_key = add_custom_source(sub_id, source_name, url, "rss")
+            return jsonify({
+                "ok": True,
+                "source_type": "rss",
+                "source_name": source_name,
+                "source_key": source_key,
+                "message": f"Added '{source_name}' as an RSS feed source!"
+            })
+
+        # Check if it's a regular webpage (we can try scraping)
+        is_html = "<html" in text or "<!doctype" in text or "text/html" in content_type
+        if is_html:
+            import re
+            title_match = re.search(r'<title>(.*?)</title>', text, re.DOTALL)
+            source_name = title_match.group(1).strip() if title_match else url.split("/")[2]
+            source_key = add_custom_source(sub_id, source_name, url, "page")
+            return jsonify({
+                "ok": True,
+                "source_type": "page",
+                "source_name": source_name,
+                "source_key": source_key,
+                "message": f"Added '{source_name}' as a custom page source! (Note: page scraping may be less reliable than RSS)"
+            })
+
+        return jsonify({"error": "Could not detect a valid RSS feed or webpage at this URL. Make sure it's a valid website or feed URL."}), 400
+
+    except req.exceptions.Timeout:
+        return jsonify({"error": "Website took too to respond. Please check the URL and try again."}), 400
+    except req.exceptions.ConnectionError:
+        return jsonify({"error": "Could not connect to this URL. Please check if the website is accessible."}), 400
+    except Exception as e:
+        return jsonify({"error": f"Error checking URL: {str(e)}"}), 500
 
 
 if __name__ == "__main__":
