@@ -175,6 +175,7 @@
 <script>
 const TOKEN = new URLSearchParams(window.location.search).get('token') || '';
 const EMAIL = new URLSearchParams(window.location.search).get('email') || '';
+const HAS_ERROR = {% if error %}true{% else %}false{% endif %};
 
 // Track initial state of all toggles
 let initialStates = {};
@@ -186,6 +187,10 @@ function snapshotStates() {
 }
 
 function checkForChanges() {
+    if (HAS_ERROR) {
+        document.getElementById('save-btn').disabled = true;
+        return;
+    }
     let changed = false;
     document.querySelectorAll('input[type="checkbox"]').forEach(cb => {
         if (initialStates[cb.dataset.key] !== cb.checked) {
