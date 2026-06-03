@@ -155,3 +155,62 @@ def update_preference(subscriber_id, pref_type, key, enabled):
     )
     conn.commit()
     conn.close()
+
+
+# ── Custom source helpers ───────────────────────────────────────────
+
+def add_custom_source(subscriber_id, source_name, source_url, source_type="rss"):
+    """Add a custom source for a subscriber. source_type: 'rss' or 'page'."""
+    conn = get_db()
+    # Store in a simple custom_sources table
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS custom_sources (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            subscriber_id INTEGER NOT NULL,
+            source_name TEXT NOT NULL,
+            source_url TEXT NOT NULL,
+            source_type TEXT DEFAULT 'rss',
+            enabled INTEGER DEFAULT 1,
+            created_at INTEGER NOT NULL,
+            FOREIGN KEY (subscriber_id) REFERENCES subscribers(id) ON DELETE CASCADE,
+            UNIQUE(subscriber_id, source_url)
+        )
+    """)
+    conn.execute(
+        "INSERT OR IGNORE INTO custom_sources (subscriber_id, source_name, source_url, source_type, enabled, created_at) VALUES (?, ?, ?, ?, 1, ?)",
+        (subscriber_id, source_name, source_url, source_type, int(__import__("time").time()))
+    )
+    conn.commit()
+    # Also add as a source preference
+    key = source_name.lower().replace(" ", "_").replace("-", "_")
+    conn.execute(
+        "INSERT OR IGNORE INTO subscriber_preferences (subscriber_id, preference_type, preference_key, enabled) VALUES (?, 'source', ?, 1)",
+        (subscriber_id, key)
+    )
+    conn.commit()
+    conn.close()
+    return key
+
+
+def get_custom_sources(subscriber_id):
+    """Get all custom sources for a subscriber."""
+    conn = get_db()
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS custom_sources (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            subscriber_id INTEGER NOT NULL,
+            source_name TEXT NOT NULL,
+            source_url TEXT NOT NULL,
+            source_type TEXT DEFAULT 'rss',
+            enabled INTEGER DEFAULT 1,
+            created_at INTEGER NOT NULL,
+            FOREIGN KEY (subscriber_id) REFERENCES subscribers(id) ON DELETE CASCADE,
+            UNIQUE(subscriber_id, source_url)
+        )
+    """)
+    rows = conn.execute(
+        "SELECT source_name, source_url, source_type FROM custom_sources WHERE subscriber_id = ? AND enabled = 1",
+        (subscriber_id,)
+    ).fetchall()
+    conn.close()
+    return [{"name": r["source_name"], "url": r["source_url"], "type": r["source_type"]} for r in rows]
