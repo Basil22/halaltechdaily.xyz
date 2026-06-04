@@ -32,6 +32,9 @@
         #newsletter-content table { table-layout: fixed !important; }
         #newsletter-content td { word-wrap: break-word !important; overflow-wrap: break-word !important; }
     }
+    /* Newsletter preview is read-only: disable all clicks */
+    #newsletter-content, #newsletter-content * { pointer-events: none !important; }
+    #newsletter-content { position: relative; }
 </style>
 </head>
 <body>
@@ -55,7 +58,7 @@
 </div>
 
 <!-- Newsletter content injected below -->
-<div id="newsletter-content" style="pointer-events:none;">
+<div id="newsletter-content">
 {{ newsletter_html|safe }}
 </div>
 
