@@ -11,7 +11,7 @@ from db import (
     confirm_subscriber, delete_subscriber, get_subscriber_count,
     get_all_subscribers, get_confirmed_subscribers,
     set_default_preferences, get_preferences, update_preference,
-    add_custom_source, get_custom_sources,
+    add_custom_source, get_custom_sources, get_all_custom_sources,
     init_flagged_items_table, add_flagged_item, get_flagged_items,
     review_flagged_item,
 )
@@ -138,6 +138,19 @@ def admin():
         row_html += f"<tr><td>{r['id']}</td><td>{r['email']}</td><td>{status}</td><td>{created}</td><td>{confirmed_at}</td></tr>"
 
     return render_template("admin.html", confirmed=confirmed, pending=pending, total=total, rows=row_html)
+
+
+@app.route("/admin/sources")
+def admin_sources():
+    auth = request.authorization
+    if not auth or auth.username != ADMIN_USER or auth.password != ADMIN_PASS:
+        return unauthorized()
+
+    sources = get_all_custom_sources()
+    active = [s for s in sources if s["enabled"] == 1]
+    removed = [s for s in sources if s["enabled"] == 0]
+
+    return render_template("admin_sources.html", active=active, removed=removed, total=len(sources), datetime=datetime)
 
 
 @app.route("/preview")
