@@ -55,25 +55,25 @@
 </div>
 
 <!-- Newsletter content injected below -->
+<div id="newsletter-wrapper" style="position:relative;">
 <div id="newsletter-content">
 {{ newsletter_html|safe }}
 </div>
+<!-- Invisible overlay to block all clicks on the newsletter preview -->
+<div style="position:absolute; top:0; left:0; width:100%; height:100%; z-index:999; background:transparent; cursor:default;"></div>
+</div>
 
 <script>
-// Make newsletter preview completely read-only
+// Extra safety: strip all href attributes and replace <a> with <span>
 (function() {
     var container = document.getElementById('newsletter-content');
     if (!container) return;
-    // Replace all <a> tags with <span> to remove clickability
     var links = container.querySelectorAll('a');
     for (var i = 0; i < links.length; i++) {
         var span = document.createElement('span');
         span.innerHTML = links[i].innerHTML;
         span.className = links[i].className;
-        // Copy inline styles
         span.style.cssText = links[i].style.cssText;
-        // Override link-specific styles
-        span.style.color = links[i].style.color || '#f0f0f0';
         span.style.textDecoration = 'none';
         span.style.cursor = 'default';
         links[i].parentNode.replaceChild(span, links[i]);
