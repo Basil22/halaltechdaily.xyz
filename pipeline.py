@@ -220,8 +220,11 @@ def build_email(sections_html, spotlight_html, date_str, hadith, prefs_url=None,
             'Unsubscribe &middot;',
             f'<a href="{prefs_url}" style="color:#666; text-decoration:none;">Preferences</a> &middot; Unsubscribe &middot;'
         )
-    # Replace {token} placeholder in footer (for preferences link in template)
-    template = template.replace("{token}", prefs_url.split("token=")[1] if prefs_url and "token=" in prefs_url else "")
+    # Replace {token} placeholder in footer (for preferences + flag links in template)
+    if prefs_url and "token=" in prefs_url:
+        template = template.replace("{token}", prefs_url.split("token=")[1])
+    else:
+        template = template.replace("{token}", "")
     return template.format(
         date_str=date_str,
         sections_html=sections_html,
