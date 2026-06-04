@@ -175,7 +175,7 @@
             <div id="custom-source-result" class="custom-source-result"></div>
 
             <div class="divider"></div>
-            <div class="section-title" style="margin-top:8px;">🚩 Flag Inappropriate Content</div>
+            <div id="flag" class="section-title" style="margin-top:8px;">🚩 Flag Inappropriate Content</div>
             <p style="color:#666; font-size:12px; margin-bottom:8px;">See a source or topic that doesn't belong? Flag it and it'll be reviewed by the admin.</p>
             <div class="flag-form">
                 <select id="flag-type" class="flag-select">
@@ -228,6 +228,20 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('input[type="checkbox"]').forEach(cb => {
         cb.addEventListener('change', checkForChanges);
     });
+
+    // Auto-open Advanced section and scroll to #flag if hash is present
+    if (window.location.hash === '#flag') {
+        const advContent = document.getElementById('advanced-content');
+        const advToggle = document.getElementById('advanced-toggle');
+        if (advContent && advToggle) {
+            advContent.classList.add('visible');
+            advToggle.classList.add('open');
+        }
+        setTimeout(() => {
+            const flagEl = document.getElementById('flag');
+            if (flagEl) flagEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 100);
+    }
 });
 
 function toggleAdvanced() {
