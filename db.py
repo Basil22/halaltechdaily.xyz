@@ -216,6 +216,33 @@ def get_custom_sources(subscriber_id):
     return [{"name": r["source_name"], "url": r["source_url"], "type": r["source_type"]} for r in rows]
 
 
+def get_all_custom_sources():
+    """Get ALL custom sources across all subscribers (for admin). Returns list of dicts with subscriber email."""
+    conn = get_db()
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS custom_sources (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            subscriber_id INTEGER NOT NULL,
+            source_name TEXT NOT NULL,
+            source_url TEXT NOT NULL,
+            source_type TEXT DEFAULT 'rss',
+            enabled INTEGER DEFAULT 1,
+            created_at INTEGER NOT NULL,
+            FOREIGN KEY (subscriber_id) REFERENCES subscribers(id) ON DELETE CASCADE,
+            UNIQUE(subscriber_id, source_url)
+        )
+    """)
+    rows = conn.execute("""
+        SELECT cs.id, cs.source_name, cs.source_url, cs.source_type, cs.enabled, cs.created_at,
+               s.email as subscriber_email
+        FROM custom_sources cs
+        JOIN subscribers s ON cs.subscriber_id = s.id
+        ORDER BY cs.created_at DESC
+    """).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
 # ── Flagged items (community flagging) ──────────────────────────────
 
 def init_flagged_items_table():
