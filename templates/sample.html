@@ -22,6 +22,13 @@
     .cta-bar button { padding: 12px 24px; background: #4ade80; color: #000; border: none; border-radius: 8px; font-size: 15px; font-weight: 600; cursor: pointer; white-space: nowrap; }
     .cta-bar button:hover { background: #22c55e; }
     .footer { text-align: center; padding: 30px 20px; color: #555; font-size: 12px; }
+    @media (max-width: 600px) {
+        .cta-bar { margin: 0 12px 24px; padding: 16px; }
+        .cta-bar form { flex-direction: column; }
+        .cta-bar button { width: 100%; }
+        #newsletter-content { padding: 0 8px; overflow-x: hidden; }
+        #newsletter-content table { max-width: 100% !important; }
+    }
 </style>
 </head>
 <body>
