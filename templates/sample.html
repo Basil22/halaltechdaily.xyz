@@ -32,9 +32,6 @@
         #newsletter-content table { table-layout: fixed !important; }
         #newsletter-content td { word-wrap: break-word !important; overflow-wrap: break-word !important; }
     }
-    /* Newsletter preview is read-only: disable all clicks */
-    #newsletter-content, #newsletter-content * { pointer-events: none !important; }
-    #newsletter-content { position: relative; }
 </style>
 </head>
 <body>
@@ -61,6 +58,28 @@
 <div id="newsletter-content">
 {{ newsletter_html|safe }}
 </div>
+
+<script>
+// Make newsletter preview completely read-only
+(function() {
+    var container = document.getElementById('newsletter-content');
+    if (!container) return;
+    // Replace all <a> tags with <span> to remove clickability
+    var links = container.querySelectorAll('a');
+    for (var i = 0; i < links.length; i++) {
+        var span = document.createElement('span');
+        span.innerHTML = links[i].innerHTML;
+        span.className = links[i].className;
+        // Copy inline styles
+        span.style.cssText = links[i].style.cssText;
+        // Override link-specific styles
+        span.style.color = links[i].style.color || '#f0f0f0';
+        span.style.textDecoration = 'none';
+        span.style.cursor = 'default';
+        links[i].parentNode.replaceChild(span, links[i]);
+    }
+})();
+</script>
 
 <div class="footer">
     <p>Halal Tech Daily · No crypto, no gambling, no noise · <a href="/" style="color:#4ade80;">halaltechdaily.xyz</a></p>
