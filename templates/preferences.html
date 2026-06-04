@@ -47,6 +47,13 @@
     .custom-source-result.ok { color: #4ade80; }
     .custom-source-result.err { color: #f87171; }
     .divider { height: 1px; background: #1a1a1a; margin: 16px 0; }
+    .flag-form { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+    .flag-select { padding: 10px 14px; background: #0a0a0a; border: 1px solid #333; border-radius: 8px; color: #e0e0e0; font-size: 13px; font-family: 'Inter', sans-serif; cursor: pointer; }
+    .flag-select:focus { outline: none; border-color: #4ade80; }
+    .flag-input { padding: 10px 14px; background: #0a0a0a; border: 1px solid #333; border-radius: 8px; color: #e0e0e0; font-size: 13px; font-family: 'Inter', sans-serif; }
+    .flag-input:focus { outline: none; border-color: #4ade80; }
+    .btn-flag { background: #2e0f0f; color: #f87171; border: 1px solid #3a1a1a; }
+    .btn-flag:hover { background: #4f0f0f; }
 </style>
 </head>
 <body>
@@ -166,6 +173,20 @@
                 <button class="btn" onclick="addCustomSource()">Check & Add</button>
             </div>
             <div id="custom-source-result" class="custom-source-result"></div>
+
+            <div class="divider"></div>
+            <div class="section-title" style="margin-top:8px;">🚩 Flag Inappropriate Content</div>
+            <p style="color:#666; font-size:12px; margin-bottom:8px;">See a source or topic that doesn't belong? Flag it and it'll be reviewed by the admin.</p>
+            <div class="flag-form">
+                <select id="flag-type" class="flag-select">
+                    <option value="source">🚫 Source (block a website/domain)</option>
+                    <option value="topic">🏷️ Topic (block a keyword)</option>
+                </select>
+                <input type="text" id="flag-value" placeholder="e.g., example.com or topic keyword" class="flag-input">
+                <input type="text" id="flag-reason" placeholder="Reason (optional)" class="flag-input">
+                <button class="btn btn-flag" onclick="submitFlag()">Submit Flag</button>
+            </div>
+            <div id="flag-result" class="custom-source-result"></div>
         </div>
     </div>
 
@@ -276,6 +297,43 @@ function addSourceToggle(key, name, type) {
     // New source added = change detected, enable save
     initialStates[key] = false; // wasn't in initial state, so it's a change
     checkForChanges();
+}
+
+async function submitFlag() {
+    const flagType = document.getElementById('flag-type').value;
+    const flagValue = document.getElementById('flag-value').value.trim();
+    const reason = document.getElementById('flag-reason').value.trim();
+    const resultEl = document.getElementById('flag-result');
+
+    if (!flagValue) {
+        resultEl.textContent = '❌ Please enter a value to flag.';
+        resultEl.className = 'custom-source-result err';
+        return;
+    }
+
+    resultEl.textContent = '⏳ Submitting...';
+    resultEl.className = 'custom-source-result';
+
+    try {
+        const resp = await fetch('/api/flag', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({token: TOKEN, email: EMAIL, flag_type: flagType, flag_value: flagValue, reason})
+        });
+        const data = await resp.json();
+        if (resp.ok) {
+            resultEl.textContent = `✅ ${data.message}`;
+            resultEl.className = 'custom-source-result ok';
+            document.getElementById('flag-value').value = '';
+            document.getElementById('flag-reason').value = '';
+        } else {
+            resultEl.textContent = `❌ ${data.error || 'Could not submit flag'}`;
+            resultEl.className = 'custom-source-result err';
+        }
+    } catch(e) {
+        resultEl.textContent = '❌ Network error. Try again.';
+        resultEl.className = 'custom-source-result err';
+    }
 }
 
 async function savePrefs() {

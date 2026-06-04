@@ -2,7 +2,7 @@ import hashlib
 import time
 import sqlite3
 from datetime import datetime
-from flask import Flask, request, jsonify, render_template, Response
+from flask import Flask, request, jsonify, render_template, Response, redirect
 import requests
 
 from config import RESEND_API_KEY, FROM_EMAIL, DOMAIN, ADMIN_USER, ADMIN_PASS
@@ -12,10 +12,13 @@ from db import (
     get_all_subscribers, get_confirmed_subscribers,
     set_default_preferences, get_preferences, update_preference,
     add_custom_source, get_custom_sources,
+    init_flagged_items_table, add_flagged_item, get_flagged_items,
+    review_flagged_item,
 )
 
 app = Flask(__name__, template_folder="templates")
 init_db()
+init_flagged_items_table()
 
 
 def send_email(to, subject, html):
@@ -295,6 +298,125 @@ def api_check_custom_source():
         return jsonify({"error": "Could not connect to this URL. Please check if the website is accessible."}), 400
     except Exception as e:
         return jsonify({"error": f"Error checking URL: {str(e)}"}), 500
+
+
+@app.route("/api/flag", methods=["POST"])
+def api_flag():
+    """Submit a flag for a source or topic. Requires token or email auth."""
+    data = request.json or {}
+    token = data.get("token", "")
+    email = data.get("email", "")
+    flag_type = data.get("flag_type", "")  # 'source' or 'topic'
+    flag_value = data.get("flag_value", "").strip()
+    reason = data.get("reason", "").strip()
+
+    if flag_type not in ("source", "topic"):
+        return jsonify({"error": "Invalid flag type. Must be 'source' or 'topic'."}), 400
+    if not flag_value:
+        return jsonify({"error": "Please enter a value to flag."}), 400
+
+    # Authenticate subscriber
+    conn = get_db()
+    if token:
+        row = conn.execute("SELECT id, email FROM subscribers WHERE token = ? AND confirmed = 1", (token,)).fetchone()
+    elif email:
+        row = conn.execute("SELECT id, email FROM subscribers WHERE email = ? AND confirmed = 1", (email.strip().lower(),)).fetchone()
+    else:
+        row = None
+    conn.close()
+
+    if not row:
+        return jsonify({"error": "Authentication required. Please use the link from your email."}), 401
+
+    subscriber_email = row["email"]
+    add_flagged_item(subscriber_email, flag_type, flag_value, reason)
+    return jsonify({"message": "Thanks! Your flag has been submitted for review."})
+
+
+@app.route("/admin/flags")
+def admin_flags():
+    """Admin page to review flagged sources and topics."""
+    auth = request.authorization
+    if not auth or auth.username != ADMIN_USER or auth.password != ADMIN_PASS:
+        return unauthorized()
+
+    status_filter = request.args.get("status", "pending")
+    if status_filter == "all":
+        items = get_flagged_items()
+    else:
+        items = get_flagged_items(status=status_filter)
+
+    pending_count = len([i for i in items if i["status"] == "pending"]) if status_filter == "all" else len(items)
+    all_items = get_flagged_items() if status_filter != "all" else items
+    total_pending = len([i for i in all_items if i["status"] == "pending"])
+    total_approved = len([i for i in all_items if i["status"] == "approved"])
+    total_rejected = len([i for i in all_items if i["status"] == "rejected"])
+
+    rows_html = ""
+    for item in items:
+        created = datetime.fromtimestamp(item["created_at"]).strftime("%Y-%m-%d %H:%M") if item["created_at"] else "-"
+        reviewed = datetime.fromtimestamp(item["reviewed_at"]).strftime("%Y-%m-%d %H:%M") if item.get("reviewed_at") else "-"
+        status_badge = {
+            "pending": '<span class="badge pending">Pending</span>',
+            "approved": '<span class="badge confirmed">Approved</span>',
+            "rejected": '<span class="badge rejected">Rejected</span>',
+        }.get(item["status"], item["status"])
+        type_label = "🚫 Source" if item["flag_type"] == "source" else "🏷️ Topic"
+        reason_display = item.get("reason", "") or "-"
+        actions = ""
+        if item["status"] == "pending":
+            actions = f"""
+                <form method="POST" action="/admin/flags/review" style="display:inline;">
+                    <input type="hidden" name="flag_id" value="{item['id']}">
+                    <input type="hidden" name="action" value="approved">
+                    <button type="submit" class="btn-approve">✓ Approve</button>
+                </form>
+                <form method="POST" action="/admin/flags/review" style="display:inline;">
+                    <input type="hidden" name="flag_id" value="{item['id']}">
+                    <input type="hidden" name="action" value="rejected">
+                    <button type="submit" class="btn-reject">✗ Reject</button>
+                </form>
+            """
+        else:
+            actions = f'<span style="color:#666; font-size:12px;">{reviewed}</span>'
+
+        rows_html += f"""
+        <tr>
+            <td>{item['id']}</td>
+            <td>{item['subscriber_email']}</td>
+            <td>{type_label}</td>
+            <td><code>{item['flag_value']}</code></td>
+            <td style="color:#888; font-size:12px;">{reason_display}</td>
+            <td>{status_badge}</td>
+            <td>{created}</td>
+            <td>{actions}</td>
+        </tr>"""
+
+    return render_template("admin_flags.html",
+        rows=rows_html,
+        total_pending=total_pending,
+        total_approved=total_approved,
+        total_rejected=total_rejected,
+        status_filter=status_filter,
+    )
+
+
+@app.route("/admin/flags/review", methods=["POST"])
+def admin_flags_review():
+    """Approve or reject a flagged item."""
+    auth = request.authorization
+    if not auth or auth.username != ADMIN_USER or auth.password != ADMIN_PASS:
+        return unauthorized()
+
+    flag_id = int(request.form.get("flag_id", 0))
+    action = request.form.get("action", "")
+    if action not in ("approved", "rejected"):
+        return "Invalid action", 400
+    if not flag_id:
+        return "Missing flag ID", 400
+
+    review_flagged_item(flag_id, action)
+    return redirect("/admin/flags")
 
 
 if __name__ == "__main__":

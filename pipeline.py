@@ -13,9 +13,9 @@ from collections import defaultdict, deque
 from datetime import datetime, timezone, timedelta
 
 from config import RESEND_API_KEY, FROM_EMAIL
-from db import get_confirmed_subscribers, get_db, get_subscriber_token
+from db import get_confirmed_subscribers, get_db, get_subscriber_token, get_approved_flags
 from data.hadiths import HADITHS
-from data.haram_keywords import is_halal_friendly
+from data.haram_keywords import is_halal_friendly, HARAM_TITLE_KEYWORDS
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
@@ -220,6 +220,8 @@ def build_email(sections_html, spotlight_html, date_str, hadith, prefs_url=None,
             'Unsubscribe &middot;',
             f'<a href="{prefs_url}" style="color:#666; text-decoration:none;">Preferences</a> &middot; Unsubscribe &middot;'
         )
+    # Replace {token} placeholder in footer (for preferences link in template)
+    template = template.replace("{token}", prefs_url.split("token=")[1] if prefs_url and "token=" in prefs_url else "")
     return template.format(
         date_str=date_str,
         sections_html=sections_html,
@@ -306,6 +308,28 @@ def run_pipeline():
 
     top_articles = ordered[:20]
     print(f"\n📊 Selected {len(top_articles)} articles from {len(unique)} unique")
+
+    # Filter out articles from flagged sources and with flagged topic keywords
+    approved_flags = get_approved_flags()
+    blocked_sources = [s.lower() for s in approved_flags["source"]]
+    blocked_keywords = approved_flags["topic"]  # already lowercase from db
+
+    if blocked_sources or blocked_keywords:
+        filtered = []
+        for a in top_articles:
+            src = a.get("source", "").lower()
+            # Check source blocklist
+            if any(bs in src or src in bs for bs in blocked_sources):
+                print(f"    🚫 Blocked source: {a['source']} — {a['title'][:60]}")
+                continue
+            # Check topic keyword blocklist
+            title_summary = (a["title"] + " " + a.get("summary", "")).lower()
+            if any(kw in title_summary for kw in blocked_keywords):
+                print(f"    🚫 Blocked keyword: {a['title'][:60]}")
+                continue
+            filtered.append(a)
+        top_articles = filtered
+        print(f"📊 After flag filter: {len(top_articles)} articles remain")
 
     if not top_articles:
         print("No articles found. Skipping.")
