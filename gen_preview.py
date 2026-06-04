@@ -72,13 +72,13 @@ cat_order = ['🤖 AI & Agents', '🚀 Startups & Funding', '🌍 MENA & Asia Te
              '🛠️ Dev Tools & Engineering', '🔒 Security', '🏢 Big Tech',
              '☁️ Cloud & Infrastructure', '📰 General Tech']
 
-# Build sections HTML
+# Build sections HTML (just <tr> rows — template provides the outer <table>)
 sections_html = ''
 for cat in cat_order:
     if cat not in categories:
         continue
     articles = categories[cat]
-    sections_html += '<table width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:24px 0 8px 0;">'
+    sections_html += '<tr><td style="padding:24px 0 8px 0;">'
     sections_html += f'<h2 class="category-header" style="color:#4ade80; font-size:14px; font-weight:700; margin:0; text-transform:uppercase; letter-spacing:1px; border-bottom:2px solid #4ade80; display:inline-block; padding-bottom:4px; font-family:\'Inter\',sans-serif;">{cat}</h2>'
     sections_html += '</td></tr>'
     for i, a in enumerate(articles, 1):
@@ -96,13 +96,11 @@ for cat in cat_order:
         sections_html += f'<tr><td class="source-label" style="color:#555; font-size:11px; font-weight:500; text-transform:uppercase; letter-spacing:0.5px; font-family:\'Inter\',sans-serif;">{a["source"]}</td></tr>'
         sections_html += '</table>'
         sections_html += '</td></tr>'
-    sections_html += '</table>'
 
-# Build spotlight
+# Build spotlight (just <tr> rows — template provides the outer <table>)
 spotlight_html = ''
 if muslim_tech_articles:
-    spotlight_html = '<table width="100%" cellpadding="0" cellspacing="0">'
-    spotlight_html += '<tr><td class="spotlight-header" style="padding:28px 0 8px 0;">'
+    spotlight_html = '<tr><td class="spotlight-header" style="padding:28px 0 8px 0;">'
     spotlight_html += '<h2 style="color:#fbbf24; font-size:14px; font-weight:700; margin:0; text-transform:uppercase; letter-spacing:1px; border-bottom:2px solid #fbbf24; display:inline-block; padding-bottom:4px; font-family:\'Inter\',sans-serif;">🌙 Muslim Tech Spotlight</h2>'
     spotlight_html += '</td></tr>'
     for a in muslim_tech_articles[:3]:
@@ -111,7 +109,6 @@ if muslim_tech_articles:
         spotlight_html += f'<span>{a["title"]}</span>'
         spotlight_html += f'<p class="article-summary" style="color:#888; font-size:13px; margin-top:4px; font-family:Georgia,serif;">{summary}</p>'
         spotlight_html += '</td></tr>'
-    spotlight_html += '</table>'
 
 # Build email with preview_mode=True (strips links)
 hadith = get_daily_hadith()
