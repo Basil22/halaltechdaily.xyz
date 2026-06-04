@@ -33,6 +33,9 @@
     .msg { text-align: center; padding: 12px; border-radius: 8px; font-size: 14px; margin-bottom: 16px; display: none; }
     .msg.success { background: #0f2f0f; color: #4ade80; border: 1px solid #1a3a1a; display: block; }
     .msg.error { background: #2f0f0f; color: #f87171; border: 1px solid #3a1a1a; display: block; }
+    /* Toast notification */
+    #toast { position: fixed; top: 20px; left: 50%; transform: translateX(-50%) translateY(-100px); background: #4ade80; color: #0a0a0a; padding: 14px 28px; border-radius: 10px; font-size: 14px; font-weight: 600; z-index: 9999; box-shadow: 0 4px 20px rgba(74,222,128,0.3); transition: transform 0.3s ease, opacity 0.3s ease; opacity: 0; pointer-events: none; }
+    #toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
     .advanced-toggle { cursor: pointer; user-select: none; }
     .advanced-toggle .arrow { display: inline-block; transition: 0.2s; margin-right: 6px; }
     .advanced-toggle.open .arrow { transform: rotate(90deg); }
@@ -193,6 +196,8 @@
     <button class="btn" id="save-btn" onclick="savePrefs()" disabled>Save Preferences</button>
 </div>
 
+<div id="toast">✅ Preferences saved!</div>
+
 <script>
 const TOKEN = new URLSearchParams(window.location.search).get('token') || '';
 const EMAIL = new URLSearchParams(window.location.search).get('email') || '';
@@ -352,7 +357,7 @@ async function submitFlag() {
 
 async function savePrefs() {
     const btn = document.getElementById('save-btn');
-    const msg = document.getElementById('status-msg');
+    const toast = document.getElementById('toast');
     btn.disabled = true;
     btn.textContent = 'Saving...';
 
@@ -373,8 +378,9 @@ async function savePrefs() {
         });
         const data = await resp.json();
         if (resp.ok) {
-            msg.style.display = 'block';
-            setTimeout(() => { msg.style.display = 'none'; }, 3000);
+            // Show toast
+            toast.classList.add('show');
+            setTimeout(() => { toast.classList.remove('show'); }, 2500);
             snapshotStates(); // Re-snapshot after successful save
             checkForChanges(); // Disable button again
         } else {
