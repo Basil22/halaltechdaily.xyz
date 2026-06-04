@@ -27,7 +27,10 @@
         .cta-bar form { flex-direction: column; }
         .cta-bar button { width: 100%; }
         #newsletter-content { padding: 0 8px; overflow-x: hidden; }
-        #newsletter-content table { max-width: 100% !important; }
+        #newsletter-content > table,
+        #newsletter-content table.email-container { width: 100% !important; max-width: 100% !important; }
+        #newsletter-content table { table-layout: fixed !important; }
+        #newsletter-content td { word-wrap: break-word !important; overflow-wrap: break-word !important; }
     }
 </style>
 </head>
