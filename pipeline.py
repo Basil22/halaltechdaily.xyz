@@ -188,7 +188,7 @@ SOURCE_KEY_MAP = {
 }
 
 
-def build_email(sections_html, spotlight_html, date_str, hadith, prefs_url=None, unsub_url=None):
+def build_email(sections_html, spotlight_html, date_str, hadith, prefs_url=None, unsub_url=None, preview_mode=False):
     with open("/home/ec2-user/newsletter/email_templates/newsletter.html") as f:
         template = f.read()
     hadith_html = ""
@@ -229,6 +229,10 @@ def build_email(sections_html, spotlight_html, date_str, hadith, prefs_url=None,
     template = template.replace("{date_str}", date_str)
     template = template.replace("{sections_html}", sections_html)
     template = template.replace("{spotlight_html}", spotlight_html)
+    # In preview mode, strip all links to make it read-only
+    if preview_mode:
+        template = re.sub(r'<a\b[^>]*>', '<span>', template)
+        template = re.sub(r'</a>', '</span>', template)
     return template
 
 

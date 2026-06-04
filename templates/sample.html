@@ -55,31 +55,9 @@
 </div>
 
 <!-- Newsletter content injected below -->
-<div id="newsletter-wrapper" style="position:relative;">
 <div id="newsletter-content">
 {{ newsletter_html|safe }}
 </div>
-<!-- Invisible overlay to block all clicks on the newsletter preview -->
-<div style="position:absolute; top:0; left:0; width:100%; height:100%; z-index:999; background:transparent; cursor:default;"></div>
-</div>
-
-<script>
-// Extra safety: strip all href attributes and replace <a> with <span>
-(function() {
-    var container = document.getElementById('newsletter-content');
-    if (!container) return;
-    var links = container.querySelectorAll('a');
-    for (var i = 0; i < links.length; i++) {
-        var span = document.createElement('span');
-        span.innerHTML = links[i].innerHTML;
-        span.className = links[i].className;
-        span.style.cssText = links[i].style.cssText;
-        span.style.textDecoration = 'none';
-        span.style.cursor = 'default';
-        links[i].parentNode.replaceChild(span, links[i]);
-    }
-})();
-</script>
 
 <div class="footer">
     <p>Halal Tech Daily · No crypto, no gambling, no noise · <a href="/" style="color:#4ade80;">halaltechdaily.xyz</a></p>
