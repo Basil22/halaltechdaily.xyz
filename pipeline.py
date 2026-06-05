@@ -13,7 +13,7 @@ from collections import defaultdict, deque
 from datetime import datetime, timezone, timedelta
 
 from config import RESEND_API_KEY, FROM_EMAIL
-from db import get_confirmed_subscribers, get_db, get_subscriber_token, get_approved_flags
+from db import get_confirmed_subscribers, get_db, get_subscriber_token, get_approved_flags, save_newsletter_to_archive
 from data.hadiths import HADITHS
 from data.haram_keywords import is_halal_friendly, HARAM_TITLE_KEYWORDS
 
@@ -380,6 +380,58 @@ def run_pipeline():
     sent = 0
     subject = f"☀️ Halal Tech Daily — {date_str}"
 
+    # Build a generic (non-personalized) version for archive
+    _archive_sections = ""
+    _archive_article_num = 0
+    for cat in cat_order:
+        if cat not in categories:
+            continue
+        cat_articles = categories[cat]
+        _cat_html = ""
+        for a in cat_articles[:3]:
+            _archive_article_num += 1
+            summary = summarize_article(a)
+            why_matters = why_this_matters(a["title"], cat)
+            source = a.get("source", "")
+            why_html = f'<tr><td style="color:#4ade80; font-size:13px; line-height:1.5; padding-bottom:8px; font-family:Georgia,\'Times New Roman\',serif; font-style:italic;">💡 {why_matters}</td></tr>' if why_matters else ""
+            _cat_html += f"""
+            <tr><td style="padding:16px 0; border-bottom:1px solid #1a1a1a;">
+                <table width="100%" cellpadding="0" cellspacing="0">
+                    <tr><td style="padding-bottom:6px;">
+                        <span style="color:#4ade80; font-size:12px; font-weight:600; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">{_archive_article_num}.</span>
+                        <a href="{a['url']}" class="article-title" style="color:#f0f0f0; text-decoration:none; font-size:16px; font-weight:600; line-height:1.5; font-family:Georgia,'Times New Roman',serif;">{a['title']}</a>
+                    </td></tr>
+                    <tr><td class="article-summary" style="color:#999; font-size:14px; line-height:1.6; padding-bottom:4px; font-family:Georgia,'Times New Roman',serif;">{summary}</td></tr>
+{why_html}                    <tr><td class="source-label" style="color:#555; font-size:11px; font-weight:500; text-transform:uppercase; letter-spacing:0.5px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">{source}</td></tr>
+                </table>
+            </td></tr>"""
+        if not _cat_html:
+            continue
+        _archive_sections += f"""
+        <tr><td style="padding:24px 0 8px 0;">
+            <h2 class="category-header" style="color:#4ade80; font-size:14px; font-weight:700; margin:0; text-transform:uppercase; letter-spacing:1px; border-bottom:2px solid #4ade80; display:inline-block; padding-bottom:4px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">{cat}</h2>
+        </td></tr>{_cat_html}"""
+
+    # Build a generic spotlight for archive (always include, no personalization)
+    _archive_spotlight = ""
+    if muslim_tech_articles:
+        _spotlight_items = ""
+        for a in muslim_tech_articles[:4]:
+            summary = summarize_article(a)
+            source = a.get("source", "")
+            _spotlight_items += f"""
+            <tr class="spotlight-item"><td style="padding:14px 0; border-bottom:1px solid #1a1a1a;">
+                <a href="{a['url']}" class="article-title" style="color:#f0f0f0; text-decoration:none; font-size:15px; font-weight:600; line-height:1.5; font-family:Georgia,'Times New Roman',serif;">{a['title']}</a>
+                <p class="article-summary" style="color:#888; font-size:13px; margin-top:4px; line-height:1.5; font-family:Georgia,'Times New Roman',serif;">{summary}</p>
+                <span class="source-label" style="color:#555; font-size:11px; font-weight:500; text-transform:uppercase; letter-spacing:0.5px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">{source}</span>
+            </td></tr>"""
+        _archive_spotlight = f"""
+        <tr><td class="spotlight-header" style="padding:28px 0 8px 0;">
+            <h2 style="color:#fbbf24; font-size:14px; font-weight:700; margin:0; text-transform:uppercase; letter-spacing:1px; border-bottom:2px solid #fbbf24; display:inline-block; padding-bottom:4px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">🌙 Muslim Tech Spotlight</h2>
+            <p style="color:#666; font-size:12px; margin-top:4px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">News from the Muslim tech ecosystem</p>
+        </td></tr>
+        <tbody class="spotlight-items">{_spotlight_items}</tbody>"""
+
     for sub in sub_rows:
         prefs = get_preferences(sub["id"])
         topic_prefs = prefs.get("topic", {})
@@ -466,6 +518,14 @@ def run_pipeline():
         time.sleep(0.3)
 
     print(f"\n✅ Done! Sent to {sent}/{len(sub_rows)} subscribers.")
+
+    # Save to archive (use a generic version without personal links)
+    try:
+        archive_html = build_email(_archive_sections, _archive_spotlight, date_str, hadith, preview_mode=True)
+        save_newsletter_to_archive(date_str, archive_html, article_count=_archive_article_num)
+        print(f"📦 Archived edition for {date_str}")
+    except Exception as e:
+        print(f"⚠️ Archive save failed: {e}")
 
 
 if __name__ == "__main__":
