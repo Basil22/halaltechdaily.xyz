@@ -28,6 +28,17 @@
     .btn-reject { background: #2e0505; color: #f87171; border: 1px solid #651616; padding: 6px 14px; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer; }
     .btn-reject:hover { background: #4f0f0f; }
     .empty { color: #555; font-size: 13px; text-align: center; padding: 30px; }
+    @media (max-width: 768px) {
+        body { padding: 16px; }
+        .container { max-width: 100%; }
+        .stats { flex-direction: column; gap: 10px; }
+        .stat-box { padding: 14px; }
+        .stat-box .number { font-size: 28px; }
+        h1 { font-size: 20px; }
+        .table-wrapper { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+        table { min-width: 650px; }
+        td, th { padding: 8px 10px; font-size: 12px; }
+    }
 </style>
 </head>
 <body>
@@ -49,6 +60,7 @@
 
     <h2>⏳ Pending Review <span class="count">({{ pending_count }})</span></h2>
     {% if pending_rows %}
+    <div class="table-wrapper">
     <table>
         <tr>
             <th>ID</th>
@@ -61,12 +73,14 @@
         </tr>
         {{ pending_rows | safe }}
     </table>
+    </div>
     {% else %}
     <p class="empty">No pending submissions. All clear! ✓</p>
     {% endif %}
 
     <h2>✅ Approved Community Sources <span class="count">({{ approved_count }})</span></h2>
     {% if approved_rows %}
+    <div class="table-wrapper">
     <table>
         <tr>
             <th>Name</th>
@@ -76,6 +90,7 @@
         </tr>
         {{ approved_rows | safe }}
     </table>
+    </div>
     {% else %}
     <p class="empty">No approved community sources yet.</p>
     {% endif %}
