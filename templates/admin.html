@@ -25,6 +25,18 @@
     .pending { background: #2e2a05; color: #fbbf24; }
     .schema { background: #111; border: 1px solid #1a1a1a; border-radius: 8px; padding: 15px; font-family: 'Courier New', monospace; font-size: 12px; color: #888; white-space: pre; }
     .logout { float: right; color: #f87171; text-decoration: none; font-size: 13px; }
+    @media (max-width: 768px) {
+        body { padding: 16px; }
+        .container { max-width: 100%; }
+        .stats { flex-direction: column; gap: 10px; }
+        .stat-box { padding: 14px; }
+        .stat-box .number { font-size: 28px; }
+        h1 { font-size: 20px; }
+        h2 { font-size: 14px; }
+        .table-wrapper { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+        table { min-width: 600px; }
+        td, th { padding: 8px 10px; font-size: 12px; }
+    }
 </style>
 </head>
 <body>
@@ -49,6 +61,7 @@
     </div>
 
     <h2>Subscribers</h2>
+    <div class="table-wrapper">
     <table>
         <tr>
             <th>ID</th>
@@ -59,6 +72,7 @@
         </tr>
         {{ rows|safe }}
     </table>
+    </div>
 
     <h2>Database Schema</h2>
     <div class="schema">CREATE TABLE subscribers (
