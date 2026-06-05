@@ -81,7 +81,7 @@ for cat in cat_order:
     sections_html += '<tr><td style="padding:24px 0 8px 0;">'
     sections_html += f'<h2 class="category-header" style="color:#4ade80; font-size:14px; font-weight:700; margin:0; text-transform:uppercase; letter-spacing:1px; border-bottom:2px solid #4ade80; display:inline-block; padding-bottom:4px; font-family:\'Inter\',sans-serif;">{cat}</h2>'
     sections_html += '</td></tr>'
-    for i, a in enumerate(articles, 1):
+    for i, a in enumerate(articles[:3], 1):
         summary = summarize_article(a)
         why = why_this_matters(a['title'], cat)
         sections_html += '<tr><td style="padding:16px 0; border-bottom:1px solid #1a1a1a;">'

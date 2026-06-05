@@ -399,7 +399,7 @@ def run_pipeline():
                 continue
 
             articles_html = ""
-            for a in cat_articles[:5]:
+            for a in cat_articles[:3]:
                 # Check if source is enabled
                 src_key = SOURCE_KEY_MAP.get(a.get("source", ""), "")
                 if src_key and source_prefs.get(src_key) is False:
