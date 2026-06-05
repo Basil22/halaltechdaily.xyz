@@ -16,6 +16,7 @@ from db import (
     review_flagged_item,
     get_community_sources, get_pending_community_sources,
     review_community_source, get_subscriber_community_sources,
+    save_newsletter_to_archive, get_archive_newsletters, get_archived_newsletter,
 )
 
 app = Flask(__name__, template_folder="templates")
@@ -235,6 +236,40 @@ def api_community_sources():
 
     sources = get_subscriber_community_sources(row["id"])
     return jsonify({"community_sources": sources})
+
+
+@app.route("/archive")
+def archive_listing():
+    """Archive page — list all past newsletter editions grouped by month/year."""
+    newsletters = get_archive_newsletters()
+    # Group by year-month
+    from collections import defaultdict
+    grouped = defaultdict(list)
+    for n in newsletters:
+        # date format: "June 05, 2026"
+        try:
+            dt = datetime.strptime(n["date"], "%B %d, %Y")
+            key = dt.strftime("%B %Y")  # e.g. "June 2026"
+        except ValueError:
+            key = n["date"]
+        grouped[key].append(n)
+    return render_template("archive.html", grouped=grouped, total=len(newsletters))
+
+
+@app.route("/archive/<date_str>")
+def archive_detail(date_str):
+    """View a specific archived newsletter edition."""
+    # date_str format: "June-05-2026" (URL-friendly)
+    # Convert to "June 05, 2026"
+    try:
+        dt = datetime.strptime(date_str, "%B-%d-%Y")
+        date_formatted = dt.strftime("%B %d, %Y")
+    except ValueError:
+        date_formatted = date_str.replace("-", " ")
+    newsletter = get_archived_newsletter(date_formatted)
+    if not newsletter:
+        return render_template("archive.html", grouped={}, total=0, error="Edition not found."), 404
+    return render_template("archive_detail.html", newsletter=newsletter, date_str=date_formatted)
 
 
 @app.route("/admin/sources")
