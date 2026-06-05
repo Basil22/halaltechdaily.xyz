@@ -169,6 +169,13 @@
             </div>
 
             <div class="divider"></div>
+            <div class="section-title" style="margin-top:8px;">🌐 Community Sources</div>
+            <p style="color:#666; font-size:12px; margin-bottom:8px;">Sources added by other subscribers and approved by admin. Enable any you'd like to receive articles from.</p>
+            <div id="community-sources-list">
+                <p style="color:#555; font-size:12px;">Loading...</p>
+            </div>
+
+            <div class="divider"></div>
             <div class="section-title" style="margin-top:8px;">🔗 Add Custom Source</div>
             <p style="color:#666; font-size:12px; margin-bottom:8px;">Enter a website URL. Hermes will check if it has a valid RSS/Atom feed and add it to your sources.</p>
             <div class="custom-source-row">
@@ -226,7 +233,67 @@ function checkForChanges() {
     document.getElementById('save-btn').disabled = !changed;
 }
 
-// Initialize on page load
+// Load community sources
+async function loadCommunitySources() {
+    const container = document.getElementById('community-sources-list');
+    try {
+        const resp = await fetch('/api/community-sources?token=' + encodeURIComponent(TOKEN) + '&email=' + encodeURIComponent(EMAIL));
+        const data = await resp.json();
+        if (!data.community_sources || data.community_sources.length === 0) {
+            container.innerHTML = '<p style="color:#555; font-size:12px;">No community sources available yet. Be the first to add one!</p>';
+            return;
+        }
+        let html = '';
+        data.community_sources.forEach(s => {
+            const key = 'community_' + s.name.toLowerCase().replace(/ /g, '_').replace(/-/g, '_');
+            const checked = s.enabled ? 'checked' : '';
+            html += `
+            <div class="toggle-row source-row">
+                <div class="toggle-label">${s.name} <small style="color:#4ade80;">(community${s.type === 'page' ? ' — page scrape' : ''})</small></div>
+                <label class="toggle"><input type="checkbox" data-type="community_source" data-key="${key}" data-source-name="${s.name.replace(/'/g, "\\'")}" ${checked}><span class="slider"></span></label>
+            </div>`;
+        });
+        container.innerHTML = html;
+
+        // Attach change listeners to community source toggles
+        container.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+            cb.addEventListener('change', checkForChanges);
+            // Track initial state
+            initialStates[cb.dataset.key] = cb.checked;
+        });
+    } catch(e) {
+        container.innerHTML = '<p style="color:#f87171; font-size:12px;">Error loading community sources.</p>';
+    }
+}
+
+// Override savePrefs to also save community source toggles
+const _originalSavePrefs = savePrefs;
+savePrefs = async function() {
+    // Save community source preferences first
+    const communityChanges = [];
+    document.querySelectorAll('input[data-type="community_source"]').forEach(cb => {
+        communityChanges.push({
+            type: 'source',
+            key: cb.dataset.key,
+            enabled: cb.checked
+        });
+    });
+    if (communityChanges.length > 0) {
+        try {
+            await fetch('/api/preferences', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({token: TOKEN, email: EMAIL, changes: communityChanges})
+            });
+        } catch(e) {
+            console.error('Error saving community source prefs:', e);
+        }
+    }
+    // Then save regular preferences
+    await _originalSavePrefs();
+};
+
+// Load community sources on page load
 document.addEventListener('DOMContentLoaded', () => {
     snapshotStates();
     // Attach change listener to all toggles
@@ -247,6 +314,9 @@ document.addEventListener('DOMContentLoaded', () => {
             if (flagEl) flagEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }, 100);
     }
+
+    // Load community sources
+    loadCommunitySources();
 });
 
 function toggleAdvanced() {
@@ -282,10 +352,16 @@ async function addCustomSource() {
         });
         const data = await resp.json();
         if (resp.ok && data.ok) {
-            resultEl.textContent = `✅ ${data.message}`;
-            resultEl.className = 'custom-source-result ok';
-            // Add the new source as a toggle dynamically
-            addSourceToggle(data.source_key, data.source_name, data.source_type);
+            if (data.pending) {
+                resultEl.textContent = data.message;
+                resultEl.className = 'custom-source-result ok';
+                // Don't add a toggle since it needs admin approval first
+            } else {
+                resultEl.textContent = data.message;
+                resultEl.className = 'custom-source-result ok';
+                // Add the new source as a toggle dynamically
+                addSourceToggle(data.source_key, data.source_name, data.source_type);
+            }
         } else {
             resultEl.textContent = `❌ ${data.error || 'Could not add source'}`;
             resultEl.className = 'custom-source-result err';
