@@ -24,6 +24,9 @@
     .badge { padding: 3px 8px; border-radius: 4px; font-size: 11px; font-weight: 600; }
     .active { background: #052e16; color: #4ade80; }
     .removed { background: #2e0505; color: #f87171; }
+    .pending { background: #2e2a05; color: #fbbf24; }
+    .approved { background: #052e16; color: #4ade80; }
+    .rejected { background: #2e0505; color: #f87171; }
     .source-url { color: #666; font-size: 11px; word-break: break-all; }
     .source-type { color: #888; font-size: 11px; text-transform: uppercase; }
     .empty { color: #555; font-size: 13px; text-align: center; padding: 30px; }
@@ -57,6 +60,7 @@
             <th>Name</th>
             <th>URL</th>
             <th>Type</th>
+            <th>Status</th>
             <th>Added By</th>
             <th>Date</th>
         </tr>
@@ -65,6 +69,7 @@
             <td><strong>{{ s.source_name }}</strong></td>
             <td class="source-url">{{ s.source_url }}</td>
             <td class="source-type">{{ s.source_type }}</td>
+            <td><span class="badge {{ s.status }}">{{ s.status }}</span></td>
             <td>{{ s.subscriber_email }}</td>
             <td>{% if s.created_at %}{{ datetime.fromtimestamp(s.created_at).strftime('%Y-%m-%d %H:%M') }}{% else %}-{% endif %}</td>
         </tr>

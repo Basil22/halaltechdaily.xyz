@@ -34,9 +34,11 @@ Halal Tech Daily is a daily newsletter that aggregates tech news from 10+ source
 - 📖 Daily hadith in every email
 - ⚙️ Subscriber preferences (topic toggles + source toggles)
 - 🏷️ Community flagging — readers can flag sources/topics as haram
+- 🌐 Community sources — subscribers can submit sources, admin approves them, others can opt-in
+- 🕐 Timezone-aware delivery time display on landing page
 - 📱 Mobile-responsive dark-themed email design
 - 🔐 Double opt-in subscription flow
-- 🛡️ Admin dashboard for subscriber + flag management
+- 🛡️ Admin dashboard for subscriber + flag + community source management
 
 ---
 
@@ -76,12 +78,14 @@ newsletter/
 ├── email_templates/
 │   └── newsletter.html         # Email template (dark theme, mobile-responsive)
 ├── templates/
-│   ├── landing.html            # Homepage — signup form
+│   ├── landing.html            # Homepage — signup form with source list
 │   ├── success.html            # Post-signup confirmation page
 │   ├── unsubscribe.html        # Unsubscribe page
 │   ├── preferences.html        # Subscriber preferences (topics, sources, flagging)
 │   ├── admin.html              # Admin dashboard — subscriber list
 │   ├── admin_flags.html        # Admin — flag review queue
+│   ├── admin_sources.html      # Admin — custom sources list
+│   ├── admin_community_sources.html  # Admin — community source review
 │   └── sample.html             # Preview page wrapper
 ├── data/
 │   ├── hadiths.py              # Collection of hadiths (rotated daily)
@@ -113,7 +117,8 @@ newsletter/
 | `/api/subscribers/count` | GET | Public | Returns `{"count": N}` of confirmed subscribers |
 | `/api/preferences?token=...` | GET | Token | Get subscriber preferences |
 | `/api/preferences` | POST | Token | Update subscriber preferences |
-| `/api/custom-source/check` | POST | Token | Validate a custom RSS source URL |
+| `/api/custom-source/check` | POST | Token | Submit a custom source URL (goes to pending for admin approval) |
+| `/api/community-sources?token=...` | GET | Token | Get approved community sources for the subscriber |
 | `/api/flag` | POST | Token | Flag a source or topic as haram |
 
 ### Admin Routes
@@ -123,6 +128,9 @@ newsletter/
 | `/admin` | GET | HTTP Basic Auth | Subscriber dashboard — list, export, manage |
 | `/admin/flags` | GET | HTTP Basic Auth | Flag review queue — approve/reject community flags |
 | `/admin/flags/review` | POST | HTTP Basic Auth | Approve or reject a flagged item |
+| `/admin/sources` | GET | HTTP Basic Auth | Custom sources list (subscriber-added) |
+| `/admin/community-sources` | GET | HTTP Basic Auth | Community sources — review pending submissions |
+| `/admin/community-sources/review` | POST | HTTP Basic Auth | Approve or reject a community source submission |
 
 ### Query Parameters
 
@@ -164,6 +172,17 @@ Fetch → Filter → Deduplicate → Categorize → Build Email → Send
 3. Flag stored in `flagged_items` table with status `pending`
 4. Admin reviews at `/admin/flags` → approves or rejects
 5. Approved flags automatically block future articles from that source or matching that keyword
+
+### Community Sources Flow
+
+1. Subscriber enters a URL in "Add Custom Source" on preferences page
+2. System validates the URL (RSS or webpage) → adds to `custom_sources` with status `pending`
+3. Submitter gets a confirmation that the source is under review
+4. Admin reviews pending submissions at `/admin/community-sources`
+5. Admin approves or rejects the source
+6. Once approved, the source appears in **Community Sources** section for ALL subscribers
+7. Community sources are **disabled by default** for other subscribers — they must opt-in via preferences
+8. The original submitter keeps it enabled for themselves automatically
 
 ---
 
@@ -278,10 +297,13 @@ Edit `email_templates/newsletter.html` for email design changes. Uses inline CSS
 |--------|------|-------------|
 | `id` | INTEGER PK | Auto-increment ID |
 | `subscriber_id` | INTEGER FK | Who added the source |
-| `name` | TEXT | Display name |
-| `url` | TEXT | RSS feed URL |
-| `active` | INTEGER | 1 = active, 0 = inactive |
+| `source_name` | TEXT | Display name |
+| `source_url` | TEXT | RSS feed or webpage URL |
+| `source_type` | TEXT | `rss` or `page` |
+| `enabled` | INTEGER | 1 = active for this subscriber, 0 = removed |
+| `status` | TEXT | `pending`, `approved`, `rejected` (admin approval workflow) |
 | `created_at` | INTEGER | Unix timestamp |
+| `reviewed_at` | INTEGER | Unix timestamp (when admin reviewed) |
 
 ---
 
@@ -335,10 +357,13 @@ Edit `email_templates/newsletter.html` for email design changes. Uses inline CSS
 
 ## Future Improvements
 
+- [x] ~~Community sources — shared source pool with admin approval~~
+- [x] ~~Timezone-aware delivery time on landing page~~
 - [ ] Static landing page on S3/CloudFront (site stays up when EC2 is off)
 - [ ] PostgreSQL via RDS (managed DB with automated backups)
 - [ ] Archive page (`/archive`) for past newsletters
 - [ ] Muslim Creator of the Week section
+- [ ] Region-based article curation
 - [ ] Search functionality
 - [ ] API rate limiting
 - [ ] Email open/click tracking

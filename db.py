@@ -34,6 +34,33 @@ def init_db():
             UNIQUE(subscriber_id, preference_type, preference_key)
         )
     """)
+    # Migration: add status + reviewed_at to custom_sources if missing
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS custom_sources (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            subscriber_id INTEGER NOT NULL,
+            source_name TEXT NOT NULL,
+            source_url TEXT NOT NULL,
+            source_type TEXT DEFAULT 'rss',
+            enabled INTEGER DEFAULT 1,
+            status TEXT DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected')),
+            created_at INTEGER NOT NULL,
+            reviewed_at INTEGER,
+            FOREIGN KEY (subscriber_id) REFERENCES subscribers(id) ON DELETE CASCADE,
+            UNIQUE(subscriber_id, source_url)
+        )
+    """)
+    # Add columns to existing table (SQLite supports ADD COLUMN)
+    try:
+        conn.execute("ALTER TABLE custom_sources ADD COLUMN status TEXT DEFAULT 'approved'")
+    except Exception:
+        pass
+    try:
+        conn.execute("ALTER TABLE custom_sources ADD COLUMN reviewed_at INTEGER")
+    except Exception:
+        pass
+    # Set existing sources to 'approved' (they were added before the approval workflow)
+    conn.execute("UPDATE custom_sources SET status = 'approved' WHERE status IS NULL OR status = ''")
     conn.commit()
     conn.close()
 
@@ -160,7 +187,8 @@ def update_preference(subscriber_id, pref_type, key, enabled):
 # ── Custom source helpers ───────────────────────────────────────────
 
 def add_custom_source(subscriber_id, source_name, source_url, source_type="rss"):
-    """Add a custom source for a subscriber. source_type: 'rss' or 'page'."""
+    """Add a custom source for a subscriber. Goes to pending for admin approval first.
+    Returns (key, was_new) where was_new is True if this is a newly submitted source."""
     conn = get_db()
     # Store in a simple custom_sources table
     conn.execute("""
@@ -171,17 +199,46 @@ def add_custom_source(subscriber_id, source_name, source_url, source_type="rss")
             source_url TEXT NOT NULL,
             source_type TEXT DEFAULT 'rss',
             enabled INTEGER DEFAULT 1,
+            status TEXT DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected')),
             created_at INTEGER NOT NULL,
+            reviewed_at INTEGER,
             FOREIGN KEY (subscriber_id) REFERENCES subscribers(id) ON DELETE CASCADE,
             UNIQUE(subscriber_id, source_url)
         )
     """)
+    # Check if this URL already exists as a community source (approved by admin)
+    existing_community = conn.execute(
+        "SELECT id FROM custom_sources WHERE source_url = ? AND status = 'approved'",
+        (source_url,)
+    ).fetchone()
+    if existing_community:
+        # Already an approved community source — just add preference for this subscriber
+        key = source_name.lower().replace(" ", "_").replace("-", "_")
+        conn.execute(
+            "INSERT OR IGNORE INTO subscriber_preferences (subscriber_id, preference_type, preference_key, enabled) VALUES (?, 'source', ?, 0)",
+            (subscriber_id, key)
+        )
+        conn.commit()
+        conn.close()
+        return key, False  # not new, already a community source
+
+    # Check if this subscriber already added this URL
+    existing = conn.execute(
+        "SELECT id, status FROM custom_sources WHERE subscriber_id = ? AND source_url = ?",
+        (subscriber_id, source_url)
+    ).fetchone()
+    if existing:
+        conn.close()
+        key = source_name.lower().replace(" ", "_").replace("-", "_")
+        return key, False  # already exists for this subscriber
+
+    # Insert as pending
     conn.execute(
-        "INSERT OR IGNORE INTO custom_sources (subscriber_id, source_name, source_url, source_type, enabled, created_at) VALUES (?, ?, ?, ?, 1, ?)",
+        "INSERT INTO custom_sources (subscriber_id, source_name, source_url, source_type, enabled, status, created_at) VALUES (?, ?, ?, ?, 1, 'pending', ?)",
         (subscriber_id, source_name, source_url, source_type, int(__import__("time").time()))
     )
     conn.commit()
-    # Also add as a source preference
+    # Add as a source preference for the submitter (enabled for them since they added it)
     key = source_name.lower().replace(" ", "_").replace("-", "_")
     conn.execute(
         "INSERT OR IGNORE INTO subscriber_preferences (subscriber_id, preference_type, preference_key, enabled) VALUES (?, 'source', ?, 1)",
@@ -189,7 +246,7 @@ def add_custom_source(subscriber_id, source_name, source_url, source_type="rss")
     )
     conn.commit()
     conn.close()
-    return key
+    return key, True
 
 
 def get_custom_sources(subscriber_id):
@@ -216,8 +273,8 @@ def get_custom_sources(subscriber_id):
     return [{"name": r["source_name"], "url": r["source_url"], "type": r["source_type"]} for r in rows]
 
 
-def get_all_custom_sources():
-    """Get ALL custom sources across all subscribers (for admin). Returns list of dicts with subscriber email."""
+def get_community_sources():
+    """Get all approved community sources. Returns list of dicts with unique URLs."""
     conn = get_db()
     conn.execute("""
         CREATE TABLE IF NOT EXISTS custom_sources (
@@ -227,18 +284,81 @@ def get_all_custom_sources():
             source_url TEXT NOT NULL,
             source_type TEXT DEFAULT 'rss',
             enabled INTEGER DEFAULT 1,
+            status TEXT DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected')),
             created_at INTEGER NOT NULL,
+            reviewed_at INTEGER,
             FOREIGN KEY (subscriber_id) REFERENCES subscribers(id) ON DELETE CASCADE,
             UNIQUE(subscriber_id, source_url)
         )
     """)
     rows = conn.execute("""
-        SELECT cs.id, cs.source_name, cs.source_url, cs.source_type, cs.enabled, cs.created_at,
+        SELECT source_name, source_url, source_type, MIN(id) as id, MIN(created_at) as created_at
+        FROM custom_sources
+        WHERE status = 'approved'
+        GROUP BY source_url
+        ORDER BY created_at DESC
+    """).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def get_pending_community_sources():
+    """Get all pending community sources for admin review. Returns list of dicts."""
+    conn = get_db()
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS custom_sources (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            subscriber_id INTEGER NOT NULL,
+            source_name TEXT NOT NULL,
+            source_url TEXT NOT NULL,
+            source_type TEXT DEFAULT 'rss',
+            enabled INTEGER DEFAULT 1,
+            status TEXT DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected')),
+            created_at INTEGER NOT NULL,
+            reviewed_at INTEGER,
+            FOREIGN KEY (subscriber_id) REFERENCES subscribers(id) ON DELETE CASCADE,
+            UNIQUE(subscriber_id, source_url)
+        )
+    """)
+    rows = conn.execute("""
+        SELECT cs.id, cs.source_name, cs.source_url, cs.source_type, cs.created_at,
                s.email as subscriber_email
         FROM custom_sources cs
         JOIN subscribers s ON cs.subscriber_id = s.id
-        ORDER BY cs.created_at DESC
+        WHERE cs.status = 'pending'
+        ORDER BY cs.created_at ASC
     """).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def review_community_source(source_id, action):
+    """Approve or reject a community source. action: 'approved' or 'rejected'."""
+    conn = get_db()
+    conn.execute(
+        "UPDATE custom_sources SET status = ?, reviewed_at = ? WHERE id = ?",
+        (action, int(__import__("time").time()), source_id)
+    )
+    conn.commit()
+    conn.close()
+
+
+def get_subscriber_community_sources(subscriber_id):
+    """Get all approved community sources with this subscriber's enabled status.
+    Returns list of dicts: {name, url, type, enabled}"""
+    conn = get_db()
+    rows = conn.execute("""
+        SELECT DISTINCT cs.source_name, cs.source_url, cs.source_type,
+               COALESCE((
+                   SELECT sp.enabled FROM subscriber_preferences sp
+                   WHERE sp.subscriber_id = ? AND sp.preference_type = 'source'
+                   AND sp.preference_key = LOWER(REPLACE(REPLACE(cs.source_name, ' ', '_'), '-', '_'))
+               ), 0) as enabled
+        FROM custom_sources cs
+        WHERE cs.status = 'approved'
+        GROUP BY cs.source_url
+        ORDER BY cs.source_name
+    """, (subscriber_id,)).fetchall()
     conn.close()
     return [dict(r) for r in rows]
 
@@ -305,7 +425,8 @@ def review_flagged_item(flag_id, new_status):
 
 
 def get_approved_flags():
-    """Get all approved flag values, grouped by type. Returns {'source': [...], 'topic': [...]}."""
+    """Get all approved flag values, grouped by type. Returns {'source': [...], 'topic': [...]}.
+    Also returns the full custom_sources rows for the admin sources page."""
     conn = get_db()
     rows = conn.execute(
         "SELECT flag_type, flag_value FROM flagged_items WHERE status = 'approved'"
@@ -315,3 +436,34 @@ def get_approved_flags():
     for r in rows:
         result[r["flag_type"]].append(r["flag_value"])
     return result
+
+
+def get_all_custom_sources():
+    """Get ALL custom sources across all subscribers (for admin). Returns list of dicts with subscriber email."""
+    conn = get_db()
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS custom_sources (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            subscriber_id INTEGER NOT NULL,
+            source_name TEXT NOT NULL,
+            source_url TEXT NOT NULL,
+            source_type TEXT DEFAULT 'rss',
+            enabled INTEGER DEFAULT 1,
+            status TEXT DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected')),
+            created_at INTEGER NOT NULL,
+            reviewed_at INTEGER,
+            FOREIGN KEY (subscriber_id) REFERENCES subscribers(id) ON DELETE CASCADE,
+            UNIQUE(subscriber_id, source_url)
+        )
+    """)
+    rows = conn.execute("""
+        SELECT cs.id, cs.source_name, cs.source_url, cs.source_type, cs.enabled, cs.created_at,
+               cs.status,
+               s.email as subscriber_email
+        FROM custom_sources cs
+        JOIN subscribers s ON cs.subscriber_id = s.id
+        ORDER BY cs.created_at DESC
+    """).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+

@@ -14,6 +14,8 @@ from db import (
     add_custom_source, get_custom_sources, get_all_custom_sources,
     init_flagged_items_table, add_flagged_item, get_flagged_items,
     review_flagged_item,
+    get_community_sources, get_pending_community_sources,
+    review_community_source, get_subscriber_community_sources,
 )
 
 app = Flask(__name__, template_folder="templates")
@@ -138,6 +140,101 @@ def admin():
         row_html += f"<tr><td>{r['id']}</td><td>{r['email']}</td><td>{status}</td><td>{created}</td><td>{confirmed_at}</td></tr>"
 
     return render_template("admin.html", confirmed=confirmed, pending=pending, total=total, rows=row_html)
+
+
+@app.route("/admin/community-sources")
+def admin_community_sources():
+    """Admin page to review pending community source submissions."""
+    auth = request.authorization
+    if not auth or auth.username != ADMIN_USER or auth.password != ADMIN_PASS:
+        return unauthorized()
+
+    pending = get_pending_community_sources()
+    approved = get_community_sources()
+
+    pending_html = ""
+    for s in pending:
+        created = datetime.fromtimestamp(s["created_at"]).strftime("%Y-%m-%d %H:%M") if s["created_at"] else "-"
+        type_badge = "📡 RSS" if s["source_type"] == "rss" else "🌐 Page"
+        pending_html += f"""
+        <tr>
+            <td>{s['id']}</td>
+            <td><strong>{s['source_name']}</strong></td>
+            <td style="color:#666;font-size:11px;word-break:break-all;">{s['source_url']}</td>
+            <td>{type_badge}</td>
+            <td>{s['subscriber_email']}</td>
+            <td>{created}</td>
+            <td>
+                <form method="POST" action="/admin/community-sources/review" style="display:inline;">
+                    <input type="hidden" name="source_id" value="{s['id']}">
+                    <input type="hidden" name="action" value="approved">
+                    <button type="submit" class="btn-approve">✓ Approve</button>
+                </form>
+                <form method="POST" action="/admin/community-sources/review" style="display:inline;">
+                    <input type="hidden" name="source_id" value="{s['id']}">
+                    <input type="hidden" name="action" value="rejected">
+                    <button type="submit" class="btn-reject">✗ Reject</button>
+                </form>
+            </td>
+        </tr>"""
+
+    approved_html = ""
+    for s in approved:
+        created = datetime.fromtimestamp(s["created_at"]).strftime("%Y-%m-%d %H:%M") if s["created_at"] else "-"
+        type_badge = "📡 RSS" if s["source_type"] == "rss" else "🌐 Page"
+        approved_html += f"""
+        <tr>
+            <td><strong>{s['source_name']}</strong></td>
+            <td style="color:#666;font-size:11px;word-break:break-all;">{s['source_url']}</td>
+            <td>{type_badge}</td>
+            <td>{created}</td>
+        </tr>"""
+
+    return render_template("admin_community_sources.html",
+        pending_rows=pending_html,
+        approved_rows=approved_html,
+        pending_count=len(pending),
+        approved_count=len(approved),
+    )
+
+
+@app.route("/admin/community-sources/review", methods=["POST"])
+def admin_community_sources_review():
+    """Approve or reject a community source submission."""
+    auth = request.authorization
+    if not auth or auth.username != ADMIN_USER or auth.password != ADMIN_PASS:
+        return unauthorized()
+
+    source_id = int(request.form.get("source_id", 0))
+    action = request.form.get("action", "")
+    if action not in ("approved", "rejected"):
+        return "Invalid action", 400
+    if not source_id:
+        return "Missing source ID", 400
+
+    review_community_source(source_id, action)
+    return redirect("/admin/community-sources")
+
+
+@app.route("/api/community-sources")
+def api_community_sources():
+    """Get community sources for the authenticated subscriber.
+    Returns list of {name, url, type, enabled}."""
+    token = request.args.get("token", "")
+    email = request.args.get("email", "")
+    conn = get_db()
+    if token:
+        row = conn.execute("SELECT id FROM subscribers WHERE token = ? AND confirmed = 1", (token,)).fetchone()
+    elif email:
+        row = conn.execute("SELECT id FROM subscribers WHERE email = ? AND confirmed = 1", (email.strip().lower(),)).fetchone()
+    else:
+        row = None
+    conn.close()
+    if not row:
+        return jsonify({"error": "Not found"}), 404
+
+    sources = get_subscriber_community_sources(row["id"])
+    return jsonify({"community_sources": sources})
 
 
 @app.route("/admin/sources")
@@ -279,14 +376,25 @@ def api_check_custom_source():
             import re
             title_match = re.search(r'<title>(.*?)</title>', text, re.DOTALL)
             source_name = title_match.group(1).strip() if title_match else url.split("/")[2]
-            source_key = add_custom_source(sub_id, source_name, url, "rss")
-            return jsonify({
-                "ok": True,
-                "source_type": "rss",
-                "source_name": source_name,
-                "source_key": source_key,
-                "message": f"Added '{source_name}' as an RSS feed source!"
-            })
+            source_key, was_new = add_custom_source(sub_id, source_name, url, "rss")
+            if was_new:
+                return jsonify({
+                    "ok": True,
+                    "source_type": "rss",
+                    "source_name": source_name,
+                    "source_key": source_key,
+                    "pending": True,
+                    "message": f"✅ '{source_name}' submitted for review! It'll appear in Community Sources once approved."
+                })
+            else:
+                return jsonify({
+                    "ok": True,
+                    "source_type": "rss",
+                    "source_name": source_name,
+                    "source_key": source_key,
+                    "pending": False,
+                    "message": f"✅ '{source_name}' is already in your sources!"
+                })
 
         # Check if it's a regular webpage (we can try scraping)
         is_html = "<html" in text or "<!doctype" in text or "text/html" in content_type
@@ -294,14 +402,25 @@ def api_check_custom_source():
             import re
             title_match = re.search(r'<title>(.*?)</title>', text, re.DOTALL)
             source_name = title_match.group(1).strip() if title_match else url.split("/")[2]
-            source_key = add_custom_source(sub_id, source_name, url, "page")
-            return jsonify({
-                "ok": True,
-                "source_type": "page",
-                "source_name": source_name,
-                "source_key": source_key,
-                "message": f"Added '{source_name}' as a custom page source! (Note: page scraping may be less reliable than RSS)"
-            })
+            source_key, was_new = add_custom_source(sub_id, source_name, url, "page")
+            if was_new:
+                return jsonify({
+                    "ok": True,
+                    "source_type": "page",
+                    "source_name": source_name,
+                    "source_key": source_key,
+                    "pending": True,
+                    "message": f"✅ '{source_name}' submitted for review! It'll appear in Community Sources once approved."
+                })
+            else:
+                return jsonify({
+                    "ok": True,
+                    "source_type": "page",
+                    "source_name": source_name,
+                    "source_key": source_key,
+                    "pending": False,
+                    "message": f"✅ '{source_name}' is already in your sources!"
+                })
 
         return jsonify({"error": "Could not detect a valid RSS feed or webpage at this URL. Make sure it's a valid website or feed URL."}), 400
 

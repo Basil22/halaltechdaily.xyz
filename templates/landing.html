@@ -29,7 +29,7 @@
 <body>
 <div class="container">
     <h1>☀️ Halal Tech Daily</h1>
-    <p class="subtitle">Daily tech news without the noise. No crypto shilling, no gambling, no clickbait. Just honest tech coverage — curated every morning at 8:30 AM IST.</p>
+    <p class="subtitle">Daily tech news without the noise. No crypto shilling, no gambling, no clickbait. Just honest tech coverage — curated every morning at <span id="delivery-time">8:30 AM IST</span>.</p>
 
     <form id="signupForm">
         <div class="form-group">
@@ -62,6 +62,32 @@
         <a href="/preview" style="color: #4ade80; font-size: 14px; font-weight: 600; text-decoration: none;">📰 Read a sample edition →</a>
     </div>
 </div>
+
+<script>
+// Convert 8:30 AM IST delivery time to user's local timezone
+(function() {
+    try {
+        // Build today's date at 8:30 AM IST (UTC+5:30)
+        const now = new Date();
+        const yyyy = now.getFullYear();
+        const mm = String(now.getMonth() + 1).padStart(2, '0');
+        const dd = String(now.getDate()).padStart(2, '0');
+        // Parse as UTC then subtract 5h30m to get the correct UTC instant
+        const istAsUtc = new Date(`${yyyy}-${mm}-${dd}T08:30:00+05:30`);
+
+        // Format in user's local timezone
+        const localStr = istAsUtc.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+        const tzShort = istAsUtc.toLocaleTimeString('en-US', { timeZoneName: 'short' }).split(' ').pop();
+        const tzName = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+        const el = document.getElementById('delivery-time');
+        el.textContent = `${localStr} ${tzShort} (8:30 AM IST)`;
+        el.title = `Your timezone: ${tzName}`;
+    } catch(e) {
+        // Fallback: keep original "8:30 AM IST"
+    }
+})();
+</script>
 
 <script>
 document.getElementById('signupForm').addEventListener('submit', async (e) => {
