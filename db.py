@@ -61,6 +61,16 @@ def init_db():
         pass
     # Set existing sources to 'approved' (they were added before the approval workflow)
     conn.execute("UPDATE custom_sources SET status = 'approved' WHERE status IS NULL OR status = ''")
+    # Create newsletter archive table
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS newsletter_archive (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            date TEXT NOT NULL UNIQUE,
+            html_content TEXT NOT NULL,
+            article_count INTEGER DEFAULT 0,
+            created_at INTEGER NOT NULL
+        )
+    """)
     conn.commit()
     conn.close()
 
@@ -466,4 +476,65 @@ def get_all_custom_sources():
     """).fetchall()
     conn.close()
     return [dict(r) for r in rows]
+
+
+# ── Newsletter Archive ───────────────────────────────────────────────
+
+def save_newsletter_to_archive(date_str, html_content, article_count=0):
+    """Save a newsletter edition to the archive. Replaces if date already exists."""
+    conn = get_db()
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS newsletter_archive (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            date TEXT NOT NULL UNIQUE,
+            html_content TEXT NOT NULL,
+            article_count INTEGER DEFAULT 0,
+            created_at INTEGER NOT NULL
+        )
+    """)
+    conn.execute(
+        "INSERT OR REPLACE INTO newsletter_archive (date, html_content, article_count, created_at) VALUES (?, ?, ?, ?)",
+        (date_str, html_content, article_count, int(__import__("time").time()))
+    )
+    conn.commit()
+    conn.close()
+
+
+def get_archive_newsletters():
+    """Get all archived newsletters, newest first. Returns list of dicts."""
+    conn = get_db()
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS newsletter_archive (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            date TEXT NOT NULL UNIQUE,
+            html_content TEXT NOT NULL,
+            article_count INTEGER DEFAULT 0,
+            created_at INTEGER NOT NULL
+        )
+    """)
+    rows = conn.execute(
+        "SELECT id, date, article_count, created_at FROM newsletter_archive ORDER BY date DESC"
+    ).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def get_archived_newsletter(date_str):
+    """Get a specific archived newsletter by date. Returns dict or None."""
+    conn = get_db()
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS newsletter_archive (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            date TEXT NOT NULL UNIQUE,
+            html_content TEXT NOT NULL,
+            article_count INTEGER DEFAULT 0,
+            created_at INTEGER NOT NULL
+        )
+    """)
+    row = conn.execute(
+        "SELECT id, date, html_content, article_count, created_at FROM newsletter_archive WHERE date = ?",
+        (date_str,)
+    ).fetchone()
+    conn.close()
+    return dict(row) if row else None
 
