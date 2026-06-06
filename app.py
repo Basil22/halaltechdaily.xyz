@@ -67,6 +67,12 @@ def subscribe():
         return jsonify({"message": "Email is required"}), 400
 
     email = data["email"].strip().lower()
+
+    # Basic email format validation
+    import re as _re
+    if not _re.match(r"[^@]+@[^@]+\.[^@]+", email):
+        return jsonify({"message": "Please enter a valid email address."}), 400
+
     token = hashlib.sha256(f"{email}{time.time()}{__import__('os').urandom(8).hex()}".encode()).hexdigest()
 
     existing = get_subscriber_by_email(email)
@@ -74,14 +80,16 @@ def subscribe():
         if existing["confirmed"]:
             return jsonify({"message": "You're already subscribed!"}), 200
         else:
+            # Resend confirmation using existing token
+            existing_token = existing["token"]
             send_email(email, "Confirm your Halal Tech Daily subscription",
-                f"<p>Click to confirm: <a href='https://{DOMAIN}/confirm?token={token}'>Subscribe</a></p>"
+                f"<p>Click to confirm: <a href='https://{DOMAIN}/confirm?token={existing_token}'>halaltechdaily.xyz/confirm</a></p>"
                 f"<p>If you didn't request this, ignore this email.</p>")
             return jsonify({"message": "Confirmation email resent! Check your inbox."}), 200
 
     insert_subscriber(email, token)
     send_email(email, "Confirm your Halal Tech Daily subscription",
-        f"<p>Click to confirm: <a href='https://{DOMAIN}/confirm?token={token}'>Subscribe</a></p>"
+        f"<p>Click to confirm: <a href='https://{DOMAIN}/confirm?token={token}'>halaltechdaily.xyz/confirm</a></p>"
         f"<p>If you didn't request this, ignore this email.</p>")
     return jsonify({"message": "Check your email to confirm your subscription!"}), 201
 
@@ -114,12 +122,25 @@ def api_unsubscribe():
     if not email:
         return jsonify({"message": "Email required"}), 400
     delete_subscriber(email)
-    return render_template("success.html")
+    return render_template("unsubscribed.html")
 
 
 @app.route("/api/subscribers/count")
 def subscriber_count():
     return jsonify({"confirmed": get_subscriber_count()})
+
+
+@app.route("/robots.txt")
+def robots():
+    return Response(
+        "User-agent: *\n"
+        "Disallow: /admin\n"
+        "Disallow: /api/\n"
+        "Disallow: /confirm\n"
+        "Disallow: /unsubscribe\n"
+        "Disallow: /preferences\n",
+        mimetype="text/plain",
+    )
 
 
 @app.route("/admin")
@@ -393,11 +414,30 @@ def api_check_custom_source():
     # Try to validate the source
     try:
         import requests as req
+        from urllib.parse import urlparse
+        import ipaddress
+
+        # SSRF protection: validate URL scheme and block internal/private IPs
+        parsed = urlparse(url)
+        if parsed.scheme not in ("http", "https"):
+            return jsonify({"error": "URL must start with http:// or https://"}), 400
+
+        # Resolve hostname and check for private/internal IPs
+        import socket
+        try:
+            resolved = socket.getaddrinfo(parsed.hostname, None)
+            for family, _, _, _, sockaddr in resolved:
+                ip = ipaddress.ip_address(sockaddr[0])
+                if ip.is_private or ip.is_loopback or ip.is_reserved or ip.is_link_local:
+                    return jsonify({"error": "Invalid URL"}), 400
+        except socket.gaierror:
+            return jsonify({"error": "Could not resolve hostname. Please check the URL."}), 400
+
         headers = {
             "User-Agent": "Mozilla/5.0 (compatible; HalalTechDaily/1.0; +https://halaltechdaily.xyz)",
             "Accept": "application/rss+xml, application/xml, text/xml, application/json, text/html, */*",
         }
-        resp = req.get(url, timeout=10, headers=headers, allow_redirects=True)
+        resp = req.get(url, timeout=10, headers=headers, allow_redirects=False)
         if resp.status_code != 200:
             return jsonify({"error": f"Website returned status {resp.status_code}. URL may be invalid."}), 400
 
@@ -460,7 +500,7 @@ def api_check_custom_source():
         return jsonify({"error": "Could not detect a valid RSS feed or webpage at this URL. Make sure it's a valid website or feed URL."}), 400
 
     except req.exceptions.Timeout:
-        return jsonify({"error": "Website took too to respond. Please check the URL and try again."}), 400
+        return jsonify({"error": "Website took too long to respond. Please check the URL and try again."}), 400
     except req.exceptions.ConnectionError:
         return jsonify({"error": "Could not connect to this URL. Please check if the website is accessible."}), 400
     except Exception as e:
@@ -650,26 +690,6 @@ def telegram_callback():
         }, timeout=10)
 
     return jsonify({"ok": True})
-
-
-@app.route("/api/telegram/test", methods=["GET"])
-def telegram_test():
-    """Quick test to verify the bot token and chat ID are configured."""
-    if not ADMIN_TELEGRAM_BOT_TOKEN:
-        return jsonify({"error": "ADMIN_TELEGRAM_BOT_TOKEN not set"}), 500
-    if not ADMIN_TELEGRAM_CHAT_ID:
-        return jsonify({"error": "ADMIN_TELEGRAM_CHAT_ID not set"}), 500
-
-    url = f"https://api.telegram.org/bot{ADMIN_TELEGRAM_BOT_TOKEN}/sendMessage"
-    resp = requests.post(url, json={
-        "chat_id": ADMIN_TELEGRAM_CHAT_ID,
-        "text": "🔔 Halal Tech Daily Admin Bot connected successfully!",
-        "parse_mode": "HTML",
-    }, timeout=15)
-
-    if resp.status_code == 200 and resp.json().get("ok"):
-        return jsonify({"ok": True, "message": "Test message sent!"})
-    return jsonify({"error": f"Telegram API returned {resp.status_code}: {resp.text}"}), 500
 
 
 if __name__ == "__main__":
