@@ -13,11 +13,41 @@ from collections import defaultdict, deque
 from datetime import datetime, timezone, timedelta
 
 from config import RESEND_API_KEY, FROM_EMAIL
-from db import get_confirmed_subscribers, get_db, get_subscriber_token, get_approved_flags, save_newsletter_to_archive
+from db import get_confirmed_subscribers, get_db, get_subscriber_token, get_approved_flags, save_newsletter_to_archive, get_subscribers_by_region, get_regions_for_current_hour
 from data.hadiths import HADITHS
 from data.haram_keywords import is_halal_friendly, HARAM_TITLE_KEYWORDS
 
 IST = timezone(timedelta(hours=5, minutes=30))
+
+# ── What's New announcements ──────────────────────────────────────────
+# Set active announcement here. Leave empty to show nothing.
+# expires_at is a UTC timestamp — after this, the banner auto-disables.
+WHATS_NEW = {
+    "title": "🌍 Regional Send Times",
+    "description": "You can now pick your region so the newsletter arrives at 8:30 AM your local time. Update your preferences to set it!",
+    "link_text": "Set your region →",
+    "link_url": "https://halaltechdaily.xyz/preferences",
+    "expires_at": None,  # set to e.g. int(time.time()) + 172800 for 2 days
+}
+
+
+def get_whats_new_html():
+    """Return HTML for the What's New section, or empty string if expired/inactive."""
+    import time as _time
+    if not WHATS_NEW or not WHATS_NEW.get("title"):
+        return ""
+    if WHATS_NEW.get("expires_at") and _time.time() > WHATS_NEW["expires_at"]:
+        return ""
+    link = WHATS_NEW.get("link_url", "")
+    link_html = f'<a href="{link}" style="color:#4ade80; text-decoration:none; font-weight:600;">{WHATS_NEW.get("link_text", "Learn more →")}</a>' if link else ""
+    return f"""
+        <tr><td style="padding:12px 40px;">
+            <div style="background:#0f1a0f; border:1px solid #1a3a1a; border-radius:8px; padding:16px 20px;">
+                <p style="color:#4ade80; font-size:13px; font-weight:700; margin:0 0 6px; font-family:'Inter',sans-serif; text-transform:uppercase; letter-spacing:0.5px;">{WHATS_NEW["title"]}</p>
+                <p style="color:#888; font-size:13px; margin:0; line-height:1.6; font-family:Georgia,serif;">{WHATS_NEW["description"]}</p>
+                {f'<p style="margin:8px 0 0;">{link_html}</p>' if link_html else ""}
+            </div>
+        </td></tr>"""
 
 
 def get_daily_hadith():
@@ -188,7 +218,7 @@ SOURCE_KEY_MAP = {
 }
 
 
-def build_email(sections_html, spotlight_html, date_str, hadith, prefs_url=None, unsub_url=None, preview_mode=False):
+def build_email(sections_html, spotlight_html, date_str, hadith, prefs_url=None, unsub_url=None, preview_mode=False, whats_new_html=""):
     with open("/home/ec2-user/newsletter/email_templates/newsletter.html") as f:
         template = f.read()
     hadith_html = ""
@@ -225,6 +255,23 @@ def build_email(sections_html, spotlight_html, date_str, hadith, prefs_url=None,
         template = template.replace("{token}", prefs_url.split("token=")[1])
     else:
         template = template.replace("{token}", "")
+    # Replace What's New section
+    if whats_new_html:
+        template = re.sub(
+            r'<!-- What\'s New -->.*?<!-- /What\'s New -->',
+            f'<!-- What\'s New -->{whats_new_html}<!-- /What\'s New -->',
+            template,
+            flags=re.DOTALL
+        )
+    else:
+        # Remove the What's New section entirely if empty
+        template = re.sub(
+            r'<!-- What\'s New -->.*?<!-- /What\'s New -->',
+            '',
+            template,
+            flags=re.DOTALL
+        )
+
     # Replace remaining template variables
     template = template.replace("{date_str}", date_str)
     template = template.replace("{sections_html}", sections_html)
@@ -363,20 +410,19 @@ def run_pipeline():
     # Build per-subscriber emails
     from db import get_preferences
 
-    # Get all confirmed subscribers with their IDs
+    # Check if there are any confirmed subscribers
     conn = get_db()
-    sub_rows = conn.execute("SELECT id, email FROM subscribers WHERE confirmed = 1").fetchall()
+    sub_count = conn.execute("SELECT COUNT(*) FROM subscribers WHERE confirmed = 1").fetchone()[0]
     conn.close()
 
-    if not sub_rows:
-        # No subscribers — save a generic preview
+    if sub_count == 0:
         preview_html = build_email("", "", date_str, hadith)
         with open("/home/ec2-user/newsletter/preview.html", "w") as f:
             f.write(preview_html)
         print("No subscribers. Preview saved.")
         return
 
-    print(f"\n📬 Building personalized emails for {len(sub_rows)} subscriber(s)...")
+    print(f"\n📬 Preparing newsletter for {sub_count} confirmed subscriber(s)...")
     sent = 0
     subject = f"☀️ Halal Tech Daily — {date_str}"
 
@@ -432,37 +478,69 @@ def run_pipeline():
         </td></tr>
         <tbody class="spotlight-items">{_spotlight_items}</tbody>"""
 
-    for sub in sub_rows:
-        prefs = get_preferences(sub["id"])
-        topic_prefs = prefs.get("topic", {})
-        source_prefs = prefs.get("source", {})
+    # ── Region-aware sending ──────────────────────────────────────────────
+    # Check which regions are currently in their 8:30 AM send window
+    active_regions = get_regions_for_current_hour()
 
-        # Build sections HTML filtered by this subscriber's preferences
-        sections_html = ""
-        article_num = 0
-        for cat in cat_order:
-            if cat not in categories:
-                continue
-            cat_articles = categories[cat]
-            cat_key = cat_articles[0]["_cat_key"]
+    if not active_regions:
+        print(f"\n⏰ No regions in 8:30 AM window right now. Skipping send.")
+        print(f"   Active regions this hour: none")
+        # Still save preview
+        preview_html = build_email("", "", date_str, hadith)
+        with open("/home/ec2-user/newsletter/preview.html", "w") as f:
+            f.write(preview_html)
+        print("   Preview saved.")
+        return
 
-            # Check if subscriber has this topic enabled (default: enabled)
-            if topic_prefs.get(cat_key) is False:
-                continue
+    print(f"\n🌍 Regions in 8:30 AM window: {', '.join(active_regions)}")
 
-            articles_html = ""
-            for a in cat_articles[:3]:
-                # Check if source is enabled
-                src_key = SOURCE_KEY_MAP.get(a.get("source", ""), "")
-                if src_key and source_prefs.get(src_key) is False:
+    # Get subscribers only in active regions
+    from db import get_preferences
+    sent = 0
+    total_targeted = 0
+    subject = f"☀️ Halal Tech Daily — {date_str}"
+
+    # Generate What's New HTML once (shared across all regions)
+    whats_new_html = get_whats_new_html()
+
+    for region in active_regions:
+        region_subs = get_subscribers_by_region(region)
+        if not region_subs:
+            print(f"   📍 {region}: 0 subscribers")
+            continue
+
+        total_targeted += len(region_subs)
+        print(f"   📍 {region}: {len(region_subs)} subscriber(s)")
+
+        for sub in region_subs:
+            prefs = get_preferences(sub["id"])
+            topic_prefs = prefs.get("topic", {})
+            source_prefs = prefs.get("source", {})
+
+            # Build sections HTML filtered by this subscriber's preferences
+            sections_html = ""
+            article_num = 0
+            for cat in cat_order:
+                if cat not in categories:
+                    continue
+                cat_articles = categories[cat]
+                cat_key = cat_articles[0]["_cat_key"]
+
+                if topic_prefs.get(cat_key) is False:
                     continue
 
-                article_num += 1
-                summary = summarize_article(a)
-                why_matters = why_this_matters(a["title"], cat)
-                source = a.get("source", "")
-                why_html = f'<tr><td style="color:#4ade80; font-size:13px; line-height:1.5; padding-bottom:8px; font-family:Georgia,\'Times New Roman\',serif; font-style:italic;">💡 {why_matters}</td></tr>' if why_matters else ""
-                articles_html += f"""
+                articles_html = ""
+                for a in cat_articles[:3]:
+                    src_key = SOURCE_KEY_MAP.get(a.get("source", ""), "")
+                    if src_key and source_prefs.get(src_key) is False:
+                        continue
+
+                    article_num += 1
+                    summary = summarize_article(a)
+                    why_matters = why_this_matters(a["title"], cat)
+                    source = a.get("source", "")
+                    why_html = f'<tr><td style="color:#4ade80; font-size:13px; line-height:1.5; padding-bottom:8px; font-family:Georgia,\'Times New Roman\',serif; font-style:italic;">💡 {why_matters}</td></tr>' if why_matters else ""
+                    articles_html += f"""
                 <tr><td style="padding:16px 0; border-bottom:1px solid #1a1a1a;">
                     <table width="100%" cellpadding="0" cellspacing="0">
                         <tr><td style="padding-bottom:6px;">
@@ -474,54 +552,54 @@ def run_pipeline():
                     </table>
                 </td></tr>"""
 
-            if not articles_html:
-                continue
+                if not articles_html:
+                    continue
 
-            sections_html += f"""
+                sections_html += f"""
             <tr><td style="padding:24px 0 8px 0;">
                 <h2 class="category-header" style="color:#4ade80; font-size:14px; font-weight:700; margin:0; text-transform:uppercase; letter-spacing:1px; border-bottom:2px solid #4ade80; display:inline-block; padding-bottom:4px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">{cat}</h2>
             </td></tr>{articles_html}"""
 
-        # Muslim Tech Spotlight — check preference
-        spotlight_html = ""
-        if muslim_tech_articles and topic_prefs.get("spotlight") is not False:
-            spotlight_items = ""
-            for a in muslim_tech_articles[:4]:
-                summary = summarize_article(a)
-                why_matters = why_this_matters(a["title"], "🌍 MENA & Asia Tech")
-                source = a.get("source", "")
-                why_html = f'<p style="color:#fbbf24; font-size:13px; margin-top:4px; line-height:1.5; font-family:Georgia,\'Times New Roman\',serif; font-style:italic;">💡 {why_matters}</p>' if why_matters else ""
-                spotlight_items += f"""
+            # Muslim Tech Spotlight
+            spotlight_html = ""
+            if muslim_tech_articles and topic_prefs.get("spotlight") is not False:
+                spotlight_items = ""
+                for a in muslim_tech_articles[:4]:
+                    summary = summarize_article(a)
+                    why_matters = why_this_matters(a["title"], "🌍 MENA & Asia Tech")
+                    source = a.get("source", "")
+                    why_html = f'<p style="color:#fbbf24; font-size:13px; margin-top:4px; line-height:1.5; font-family:Georgia,\'Times New Roman\',serif; font-style:italic;">💡 {why_matters}</p>' if why_matters else ""
+                    spotlight_items += f"""
                 <tr class="spotlight-item"><td style="padding:14px 0; border-bottom:1px solid #1a1a1a;">
                     <a href="{a['url']}" class="article-title" style="color:#f0f0f0; text-decoration:none; font-size:15px; font-weight:600; line-height:1.5; font-family:Georgia,'Times New Roman',serif;">{a['title']}</a>
                     <p class="article-summary" style="color:#888; font-size:13px; margin-top:4px; line-height:1.5; font-family:Georgia,'Times New Roman',serif;">{summary}</p>
 {why_html}                    <span class="source-label" style="color:#555; font-size:11px; font-weight:500; text-transform:uppercase; letter-spacing:0.5px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">{source}</span>
                 </td></tr>"""
-            spotlight_html = f"""
+                spotlight_html = f"""
             <tr><td class="spotlight-header" style="padding:28px 0 8px 0;">
                 <h2 style="color:#fbbf24; font-size:14px; font-weight:700; margin:0; text-transform:uppercase; letter-spacing:1px; border-bottom:2px solid #fbbf24; display:inline-block; padding-bottom:4px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">🌙 Muslim Tech Spotlight</h2>
                 <p style="color:#666; font-size:12px; margin-top:4px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">News from the Muslim tech ecosystem</p>
             </td></tr>
             <tbody class="spotlight-items">{spotlight_items}</tbody>"""
 
-        # Hadith — check preference
-        email_hadith = hadith if topic_prefs.get("hadith") is not False else None
+            # Hadith
+            email_hadith = hadith if topic_prefs.get("hadith") is not False else None
 
-        # Build personalized email
-        sub_token = get_subscriber_token(sub["id"])
-        prefs_url = f"https://halaltechdaily.xyz/preferences?token={sub_token}" if sub_token else f"https://halaltechdaily.xyz/preferences?email={sub['email']}"
-        unsub_url = f"https://halaltechdaily.xyz/unsubscribe?email={sub['email']}"
-        html = build_email(sections_html, spotlight_html, date_str, email_hadith, prefs_url, unsub_url)
+            # Build personalized email
+            sub_token = get_subscriber_token(sub["id"])
+            prefs_url = f"https://halaltechdaily.xyz/preferences?token={sub_token}" if sub_token else f"https://halaltechdaily.xyz/preferences?email={sub['email']}"
+            unsub_url = f"https://halaltechdaily.xyz/unsubscribe?email={sub['email']}"
+            html = build_email(sections_html, spotlight_html, date_str, email_hadith, prefs_url, unsub_url, whats_new_html=whats_new_html)
 
-        if send_resend_email(sub["email"], subject, html):
-            sent += 1
-        time.sleep(0.3)
+            if send_resend_email(sub["email"], subject, html):
+                sent += 1
+            time.sleep(0.3)
 
-    print(f"\n✅ Done! Sent to {sent}/{len(sub_rows)} subscribers.")
+    print(f"\n✅ Done! Sent to {sent}/{total_targeted} subscribers across {len(active_regions)} region(s).")
 
     # Save to archive (use a generic version without personal links)
     try:
-        archive_html = build_email(_archive_sections, _archive_spotlight, date_str, hadith, preview_mode=True)
+        archive_html = build_email(_archive_sections, _archive_spotlight, date_str, hadith, preview_mode=True, whats_new_html=whats_new_html)
         save_newsletter_to_archive(date_str, archive_html, article_count=_archive_article_num)
         print(f"📦 Archived edition for {date_str}")
     except Exception as e:
