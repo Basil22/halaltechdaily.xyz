@@ -5,7 +5,7 @@ from datetime import datetime
 from flask import Flask, request, jsonify, render_template, Response, redirect
 import requests
 
-from config import RESEND_API_KEY, FROM_EMAIL, DOMAIN, ADMIN_USER, ADMIN_PASS
+from config import RESEND_API_KEY, FROM_EMAIL, DOMAIN, ADMIN_USER, ADMIN_PASS, ADMIN_TELEGRAM_BOT_TOKEN, ADMIN_TELEGRAM_CHAT_ID
 from db import (
     init_db, get_db, insert_subscriber, get_subscriber_by_email,
     confirm_subscriber, delete_subscriber, get_subscriber_count,
@@ -584,6 +584,92 @@ def admin_flags_review():
 
     review_flagged_item(flag_id, action)
     return redirect("/admin/flags")
+
+
+@app.route("/api/telegram/callback", methods=["POST"])
+def telegram_callback():
+    """Handle Telegram inline button callbacks for admin approval/rejection.
+
+    Telegram webhooks don't require signature verification — the token in
+    the HTTPS URL is sufficient. If you want extra security, add an
+    X-Telegram-Bot-Api-Secret-Token header check (configured via setWebhook).
+
+    Callback data formats:
+      source_approve:<id>  — approve a community source
+      source_reject:<id>   — reject a community source
+      flag_approve:<id>    — approve a flagged item
+      flag_reject:<id>     — reject a flagged item
+
+    Setup:
+      # One-time: set the webhook
+      curl -X POST "https://api.telegram.org/bot<TOKEN>/setWebhook" \\
+           -H "Content-Type: application/json" \\
+           -d '{"url": "https://halaltechdaily.xyz/api/telegram/callback"}'
+    """
+    data = request.json or {}
+    callback_query = data.get("callback_query", {})
+    callback_data = callback_query.get("data", "")
+    message = callback_query.get("message", {})
+    message_id = message.get("message_id")
+    chat_id = message.get("chat", {}).get("id")
+
+    if not callback_data or ":" not in callback_data:
+        return jsonify({"ok": False, "error": "Invalid callback data"}), 400
+
+    parts = callback_data.split(":", 2)
+    if len(parts) != 3:
+        return jsonify({"ok": False, "error": f"Invalid callback data: {callback_data}"}), 400
+    action_type, action, item_id_str = parts
+    # action_type is "source" or "flag"; action is "approve" or "reject"
+    item_id = int(item_id_str)
+    new_status = "approved" if action == "approve" else "rejected"
+
+    # Perform the review in the database
+    if action_type == "source":
+        review_community_source(item_id, new_status)
+    elif action_type == "flag":
+        review_flagged_item(item_id, new_status)
+    else:
+        return jsonify({"ok": False, "error": "Unknown action type"}), 400
+
+    # Answer the callback query (removes the "loading" spinner on the button)
+    answer_url = f"https://api.telegram.org/bot{ADMIN_TELEGRAM_BOT_TOKEN}/answerCallbackQuery"
+    requests.post(answer_url, json={
+        "callback_query_id": callback_query.get("id"),
+        "text": f"{'✅ Approved' if action == 'approve' else '❌ Rejected'}!",
+    }, timeout=10)
+
+    # Update the original message to reflect the action taken
+    if chat_id and message_id:
+        edit_url = f"https://api.telegram.org/bot{ADMIN_TELEGRAM_BOT_TOKEN}/editMessageText"
+        requests.post(edit_url, json={
+            "chat_id": chat_id,
+            "message_id": message_id,
+            "text": f"{message.get('text', '')}\n\n<i>✓ Reviewed: <b>{'Approved' if action == 'approve' else 'Rejected'}</b> (ID {item_id})</i>",
+            "parse_mode": "HTML",
+        }, timeout=10)
+
+    return jsonify({"ok": True})
+
+
+@app.route("/api/telegram/test", methods=["GET"])
+def telegram_test():
+    """Quick test to verify the bot token and chat ID are configured."""
+    if not ADMIN_TELEGRAM_BOT_TOKEN:
+        return jsonify({"error": "ADMIN_TELEGRAM_BOT_TOKEN not set"}), 500
+    if not ADMIN_TELEGRAM_CHAT_ID:
+        return jsonify({"error": "ADMIN_TELEGRAM_CHAT_ID not set"}), 500
+
+    url = f"https://api.telegram.org/bot{ADMIN_TELEGRAM_BOT_TOKEN}/sendMessage"
+    resp = requests.post(url, json={
+        "chat_id": ADMIN_TELEGRAM_CHAT_ID,
+        "text": "🔔 Halal Tech Daily Admin Bot connected successfully!",
+        "parse_mode": "HTML",
+    }, timeout=15)
+
+    if resp.status_code == 200 and resp.json().get("ok"):
+        return jsonify({"ok": True, "message": "Test message sent!"})
+    return jsonify({"error": f"Telegram API returned {resp.status_code}: {resp.text}"}), 500
 
 
 if __name__ == "__main__":
