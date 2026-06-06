@@ -15,6 +15,8 @@
     label { display: block; color: #aaa; font-size: 13px; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px; }
     input[type="email"] { width: 100%; padding: 12px 16px; background: #1a1a1a; border: 1px solid #333; border-radius: 8px; color: #fff; font-size: 15px; outline: none; }
     input[type="email"]:focus { border-color: #4ade80; }
+    select { width: 100%; padding: 12px 16px; background: #1a1a1a; border: 1px solid #333; border-radius: 8px; color: #fff; font-size: 15px; outline: none; appearance: none; -webkit-appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23888' d='M6 8L1 3h10z'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 16px center; cursor: pointer; }
+    select:focus { border-color: #4ade80; }
     button { width: 100%; padding: 14px; background: #4ade80; color: #000; border: none; border-radius: 8px; font-size: 16px; font-weight: 600; cursor: pointer; margin-top: 6px; }
     button:hover { background: #22c55e; }
     .message { margin-top: 16px; padding: 12px; border-radius: 8px; font-size: 14px; display: none; }
@@ -36,6 +38,21 @@
         <div class="form-group">
             <label for="email">Your email</label>
             <input type="email" id="email" name="email" placeholder="you@example.com" required>
+        </div>
+        <div class="form-group">
+            <label for="region">Your region</label>
+            <select id="region" name="region">
+                <option value="South Asia">South Asia</option>
+                <option value="Middle East">Middle East</option>
+                <option value="UK &amp; Ireland">UK &amp; Ireland</option>
+                <option value="Europe">Europe</option>
+                <option value="Africa">Africa</option>
+                <option value="North America">North America</option>
+                <option value="Latin America">Latin America</option>
+                <option value="East Asia">East Asia</option>
+                <option value="Southeast Asia">Southeast Asia</option>
+                <option value="Oceania">Oceania</option>
+            </select>
         </div>
         <button type="submit">Subscribe — it's free</button>
     </form>
@@ -101,7 +118,10 @@ document.getElementById('signupForm').addEventListener('submit', async (e) => {
         const resp = await fetch('/api/subscribe', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({email})
+            body: JSON.stringify({
+                email,
+                region: document.getElementById('region').value
+            })
         });
         const data = await resp.json();
         msg.style.display = 'block';
