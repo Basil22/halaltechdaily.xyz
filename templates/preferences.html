@@ -39,6 +39,14 @@
     /* Toast notification */
     #toast { position: fixed; top: 20px; left: 50%; transform: translateX(-50%) translateY(-100px); background: #4ade80; color: #0a0a0a; padding: 14px 28px; border-radius: 10px; font-size: 14px; font-weight: 600; z-index: 9999; box-shadow: 0 4px 20px rgba(74,222,128,0.3); transition: transform 0.3s ease, opacity 0.3s ease; opacity: 0; pointer-events: none; }
     #toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+    /* Save success overlay */
+    #save-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); z-index: 10000; display: none; align-items: center; justify-content: center; }
+    #save-overlay.show { display: flex; }
+    #save-overlay .overlay-box { background: #111; border: 1px solid #1a3a1a; border-radius: 16px; padding: 40px 48px; text-align: center; max-width: 400px; }
+    #save-overlay .overlay-box .icon { font-size: 48px; margin-bottom: 16px; }
+    #save-overlay .overlay-box h2 { color: #4ade80; font-size: 20px; font-weight: 700; margin: 0 0 8px; }
+    #save-overlay .overlay-box p { color: #888; font-size: 14px; margin: 0 0 24px; line-height: 1.5; }
+    #save-overlay .overlay-box .btn { display: inline-block; width: auto; padding: 12px 32px; margin: 0 6px; }
     .advanced-toggle { cursor: pointer; user-select: none; }
     .advanced-toggle .arrow { display: inline-block; transition: 0.2s; margin-right: 6px; }
     .advanced-toggle.open .arrow { transform: rotate(90deg); }
@@ -124,18 +132,18 @@
     <!-- Region Selection -->
     <div class="section">
         <div class="section-title">🌍 Delivery Region</div>
-        <p style="color:#666; font-size:12px; margin-bottom:4px;">Choose your region so the newsletter arrives at 8:30 AM your local time.</p>
+        <p style="color:#666; font-size:12px; margin-bottom:4px;">Choose your region so the newsletter arrives at 8:30 AM in your part of the world.</p>
         <select id="region-select" class="region-select" onchange="onRegionChange()">
-            <option value="South Asia">South Asia (IST — 8:30 AM)</option>
-            <option value="Middle East">Middle East (GST — 8:30 AM)</option>
-            <option value="UK & Ireland">UK & Ireland (GMT/BST — 8:30 AM)</option>
-            <option value="Europe">Europe (CET/CEST — 8:30 AM)</option>
-            <option value="Africa">Africa (WAT — 8:30 AM)</option>
-            <option value="North America">North America (ET — 8:30 AM)</option>
-            <option value="Latin America">Latin America (BRT — 8:30 AM)</option>
-            <option value="East Asia">East Asia (JST — 8:30 AM)</option>
-            <option value="Southeast Asia">Southeast Asia (ICT — 8:30 AM)</option>
-            <option value="Oceania">Oceania (AEST — 8:30 AM)</option>
+            <option value="South Asia">South Asia (IST)</option>
+            <option value="Middle East">Middle East (GST)</option>
+            <option value="UK & Ireland">UK & Ireland (GMT/BST)</option>
+            <option value="Europe">Europe (CET/CEST)</option>
+            <option value="Africa">Africa (WAT)</option>
+            <option value="North America">North America (ET)</option>
+            <option value="Latin America">Latin America (BRT)</option>
+            <option value="East Asia">East Asia (JST)</option>
+            <option value="Southeast Asia">Southeast Asia (ICT)</option>
+            <option value="Oceania">Oceania (AEST)</option>
         </select>
     </div>
 
@@ -226,6 +234,15 @@
 
 <div id="toast">✅ Preferences saved!</div>
 
+<div id="save-overlay">
+    <div class="overlay-box">
+        <div class="icon">✅</div>
+        <h2>Preferences Saved!</h2>
+        <p>Your preferences have been updated. You may now close this tab if you're done.</p>
+        <button class="btn" onclick="document.getElementById('save-overlay').classList.remove('show')">Done</button>
+    </div>
+</div>
+
 <script>
 const TOKEN = new URLSearchParams(window.location.search).get('token') || '';
 const EMAIL = new URLSearchParams(window.location.search).get('email') || '';
@@ -278,12 +295,12 @@ async function loadCommunitySources() {
         }
         let html = '';
         data.community_sources.forEach(s => {
-            const key = 'community_' + s.name.toLowerCase().replace(/ /g, '_').replace(/-/g, '_');
+            const key = 'community_' + s.source_name.toLowerCase().replace(/ /g, '_').replace(/-/g, '_');
             const checked = s.enabled ? 'checked' : '';
             html += `
             <div class="toggle-row source-row">
-                <div class="toggle-label">${s.name} <small style="color:#4ade80;">(community${s.type === 'page' ? ' — page scrape' : ''})</small></div>
-                <label class="toggle"><input type="checkbox" data-type="community_source" data-key="${key}" data-source-name="${s.name.replace(/'/g, "\\'")}" ${checked}><span class="slider"></span></label>
+                <div class="toggle-label">${s.source_name} <small style="color:#4ade80;">(community${s.source_type === 'page' ? ' — page scrape' : ''})</small></div>
+                <label class="toggle"><input type="checkbox" data-type="community_source" data-key="${key}" data-source-name="${s.source_name.replace(/'/g, "\\'")}" ${checked}><span class="slider"></span></label>
             </div>`;
         });
         container.innerHTML = html;
@@ -508,9 +525,8 @@ async function savePrefs(region) {
         });
         const data = await resp.json();
         if (resp.ok) {
-            // Show toast
-            toast.classList.add('show');
-            setTimeout(() => { toast.classList.remove('show'); }, 2500);
+            // Show success overlay
+            document.getElementById('save-overlay').classList.add('show');
             snapshotStates(); // Re-snapshot after successful save
             checkForChanges(); // Disable button again
         } else {
