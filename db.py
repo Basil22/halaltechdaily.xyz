@@ -90,10 +90,20 @@ def get_subscriber_count():
     return count
 
 
+def get_subscriber_region_counts():
+    """Return dict of {region: count} for confirmed subscribers."""
+    conn = get_db()
+    rows = conn.execute(
+        "SELECT region, COUNT(*) as c FROM subscribers WHERE confirmed = 1 GROUP BY region ORDER BY c DESC"
+    ).fetchall()
+    conn.close()
+    return {r["region"]: r["c"] for r in rows}
+
+
 def get_all_subscribers():
     conn = get_db()
     rows = conn.execute(
-        "SELECT id, email, confirmed, created_at, confirmed_at FROM subscribers ORDER BY id DESC"
+        "SELECT id, email, region, confirmed, created_at, confirmed_at FROM subscribers ORDER BY id DESC"
     ).fetchall()
     conn.close()
     return rows
