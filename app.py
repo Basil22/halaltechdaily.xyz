@@ -194,10 +194,11 @@ def admin_community_sources():
     for s in pending:
         created = datetime.fromtimestamp(s["created_at"]).strftime("%Y-%m-%d %H:%M") if s["created_at"] else "-"
         type_badge = "📡 RSS" if s["source_type"] == "rss" else "🌐 Page"
+        name = s["source_name"] or s["source_url"]
         pending_html += f"""
         <tr>
             <td>{s['id']}</td>
-            <td><strong>{s['source_name']}</strong></td>
+            <td><strong>{name}</strong></td>
             <td style="color:#666;font-size:11px;word-break:break-all;">{s['source_url']}</td>
             <td>{type_badge}</td>
             <td>{s['subscriber_email']}</td>
@@ -220,9 +221,10 @@ def admin_community_sources():
     for s in approved:
         created = datetime.fromtimestamp(s["created_at"]).strftime("%Y-%m-%d %H:%M") if s["created_at"] else "-"
         type_badge = "📡 RSS" if s["source_type"] == "rss" else "🌐 Page"
+        name = s["source_name"] or s["source_url"]
         approved_html += f"""
         <tr>
-            <td><strong>{s['source_name']}</strong></td>
+            <td><strong>{name}</strong></td>
             <td style="color:#666;font-size:11px;word-break:break-all;">{s['source_url']}</td>
             <td>{type_badge}</td>
             <td>{created}</td>
@@ -320,6 +322,28 @@ def admin_sources():
     removed = [s for s in sources if s["enabled"] == 0]
 
     return render_template("admin_sources.html", active=active, removed=removed, total=len(sources), datetime=datetime)
+
+
+@app.route("/admin/sources/toggle", methods=["POST"])
+def admin_sources_toggle():
+    """Toggle a custom source's enabled status (remove/restore)."""
+    auth = request.authorization
+    if not auth or auth.username != ADMIN_USER or auth.password != ADMIN_PASS:
+        return unauthorized()
+
+    source_id = int(request.form.get("source_id", 0))
+    action = request.form.get("action", "")
+    if not source_id or action not in ("remove", "restore"):
+        return jsonify({"error": "Invalid request"}), 400
+
+    conn = get_db()
+    if action == "remove":
+        conn.execute("UPDATE custom_sources SET enabled = 0 WHERE id = ?", (source_id,))
+    else:
+        conn.execute("UPDATE custom_sources SET enabled = 1 WHERE id = ?", (source_id,))
+    conn.commit()
+    conn.close()
+    return redirect("/admin/sources")
 
 
 @app.route("/preview")
