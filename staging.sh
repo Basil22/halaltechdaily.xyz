@@ -12,7 +12,7 @@ case "$1" in
     fi
     echo "Starting staging server on port $PORT..."
     cd "$APP_DIR"
-    $VENV/gunicorn --bind 127.0.0.1:$PORT --workers 2 --timeout 120 app:app &
+    $VENV/gunicorn --bind 0.0.0.0:$PORT --workers 2 --timeout 120 app:app &
     echo $! > "$PIDFILE"
     sleep 2
     if kill -0 "$(cat $PIDFILE)" 2>/dev/null; then
