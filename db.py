@@ -18,6 +18,7 @@ def init_db():
             email TEXT UNIQUE NOT NULL,
             name TEXT,
             token TEXT NOT NULL,
+            region TEXT DEFAULT 'South Asia',
             confirmed INTEGER DEFAULT 0,
             created_at INTEGER NOT NULL,
             confirmed_at INTEGER
@@ -89,20 +90,30 @@ def get_subscriber_count():
     return count
 
 
+def get_subscriber_region_counts():
+    """Return dict of {region: count} for confirmed subscribers."""
+    conn = get_db()
+    rows = conn.execute(
+        "SELECT region, COUNT(*) as c FROM subscribers WHERE confirmed = 1 GROUP BY region ORDER BY c DESC"
+    ).fetchall()
+    conn.close()
+    return {r["region"]: r["c"] for r in rows}
+
+
 def get_all_subscribers():
     conn = get_db()
     rows = conn.execute(
-        "SELECT id, email, confirmed, created_at, confirmed_at FROM subscribers ORDER BY id DESC"
+        "SELECT id, email, region, confirmed, created_at, confirmed_at FROM subscribers ORDER BY id DESC"
     ).fetchall()
     conn.close()
     return rows
 
 
-def insert_subscriber(email, token):
+def insert_subscriber(email, token, region="South Asia"):
     conn = get_db()
     conn.execute(
-        "INSERT INTO subscribers (email, token, confirmed, created_at) VALUES (?, ?, 0, ?)",
-        (email, token, int(__import__("time").time()))
+        "INSERT INTO subscribers (email, token, region, confirmed, created_at) VALUES (?, ?, ?, 0, ?)",
+        (email, token, region, int(__import__("time").time()))
     )
     conn.commit()
     conn.close()
@@ -537,4 +548,80 @@ def get_archived_newsletter(date_str):
     ).fetchone()
     conn.close()
     return dict(row) if row else None
+
+
+# ── Region & Timezone Mapping ──────────────────────────────────────────
+
+REGIONS = [
+    "South Asia",
+    "Middle East",
+    "UK & Ireland",
+    "Europe",
+    "Africa",
+    "North America",
+    "Latin America",
+    "East Asia",
+    "Southeast Asia",
+    "Oceania",
+]
+
+REGION_TIMEZONES = {
+    "South Asia": "Asia/Kolkata",
+    "Middle East": "Asia/Dubai",
+    "UK & Ireland": "Europe/London",
+    "Europe": "Europe/Berlin",
+    "Africa": "Africa/Lagos",
+    "North America": "America/New_York",
+    "Latin America": "America/Sao_Paulo",
+    "East Asia": "Asia/Tokyo",
+    "Southeast Asia": "Asia/Singapore",
+    "Oceania": "Australia/Sydney",
+}
+
+REGION_UTC_OFFSETS = {
+    "South Asia": 5.5,
+    "Middle East": 4.0,
+    "UK & Ireland": 0.0,
+    "Europe": 1.0,
+    "Africa": 1.0,
+    "North America": -5.0,
+    "Latin America": -3.0,
+    "East Asia": 9.0,
+    "Southeast Asia": 8.0,
+    "Oceania": 10.0,
+}
+
+
+def get_subscribers_by_region(region):
+    """Get all confirmed subscribers in a given region."""
+    conn = get_db()
+    rows = conn.execute(
+        "SELECT * FROM subscribers WHERE confirmed = 1 AND region = ? ORDER BY created_at",
+        (region,)
+    ).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def update_subscriber_region(email, region):
+    """Update a subscriber's region."""
+    conn = get_db()
+    conn.execute("UPDATE subscribers SET region = ? WHERE email = ?", (region, email))
+    conn.commit()
+    conn.close()
+
+
+def get_regions_for_current_hour():
+    """Return list of regions where it's currently 8:30 AM (±30 min window)."""
+    from datetime import datetime, timezone, timedelta
+    now_utc = datetime.now(timezone.utc)
+    current_utc_hour = now_utc.hour + now_utc.minute / 60.0
+
+    matching = []
+    for region, offset in REGION_UTC_OFFSETS.items():
+        local_hour = (current_utc_hour + offset) % 24
+        # 8:30 AM ± 30 min window = 8.0 to 9.0
+        if 8.0 <= local_hour < 9.0:
+            matching.append(region)
+    return matching
 

@@ -1,0 +1,68 @@
+# Halal Tech Daily — Feature Tracking
+# Last updated: June 7, 2026
+
+## Deployment Workflow
+1. Create feature branch
+2. Test on EC2 port 8081 (staging) — `./staging.sh start`
+3. Basil approves
+4. Create PR on GitHub
+5. Merge to main
+6. Deploy to production (port 8080) — `sudo systemctl restart newsletter`
+
+## Infrastructure
+- [x] Landing page + signup + double opt-in
+- [x] Flask + Gunicorn + Nginx + SSL
+- [x] Resend email delivery
+- [x] Content pipeline (5+ sources) + halal filter
+- [x] Telegram Admin Bot (@halal_tech_admin_bot)
+- [x] EC2 24/7 — AWS scheduler deleted
+- [x] Staging workflow (port 8081)
+- [x] "What's New" section in email
+
+## Community Features
+- [x] Subscriber preferences (topic + source toggles)
+- [x] Community flagging system
+- [x] Archive page for past editions
+- [ ] Muslim Creator of the Week — spotlight section
+- [ ] Discord channel news source
+
+## Content & Curation
+- [x] Region-based send times — 8:30 AM per subscriber's region
+- [ ] Region-based curation — tag sources by region, 2x weight
+
+## Delivery Channels
+- [x] Email (Resend)
+- [ ] Telegram newsletter delivery
+- [ ] WhatsApp newsletter delivery
+
+## Admin & Roles
+- [x] Admin page (HTTP Basic Auth)
+- [x] Telegram inline Approve/Reject buttons
+- [ ] Admin roles system:
+  - Master Admin (full access)
+  - Content Moderator (Telegram approve/reject, no PII)
+  - Community Manager (sources + subscriber count, no emails)
+  - Editor (content sections)
+
+## Regions for Send Times
+- South Asia (Asia/Kolkata)
+- Middle East (Asia/Dubai)
+- UK & Ireland (Europe/London)
+- Europe (Europe/Berlin)
+- Africa (Africa/Lagos)
+- North America (America/New_York)
+- Latin America (America/Sao_Paulo)
+- East Asia (Asia/Tokyo)
+- Southeast Asia (Asia/Singapore)
+- Oceania (Australia/Sydney)
+
+## Security
+- [ ] Weekly API key rotation — cron reminder to rotate keys every 7 days
+- [ ] Switch to direct provider (Anthropic/OpenAI) when monetizing
+
+## Notes
+- All features must have .md documentation in /docs
+- Every feature tested on staging before production
+- Cron runs every 30 min, sends to regions in their 8:30 AM window
+- One template per day, sent to all regions at their local time
+- No paid services until newsletter generates income

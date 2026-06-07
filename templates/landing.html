@@ -15,6 +15,8 @@
     label { display: block; color: #aaa; font-size: 13px; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px; }
     input[type="email"] { width: 100%; padding: 12px 16px; background: #1a1a1a; border: 1px solid #333; border-radius: 8px; color: #fff; font-size: 15px; outline: none; }
     input[type="email"]:focus { border-color: #4ade80; }
+    select { width: 100%; padding: 12px 16px; background: #1a1a1a; border: 1px solid #333; border-radius: 8px; color: #fff; font-size: 15px; outline: none; appearance: none; -webkit-appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23888' d='M6 8L1 3h10z'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 16px center; cursor: pointer; }
+    select:focus { border-color: #4ade80; }
     button { width: 100%; padding: 14px; background: #4ade80; color: #000; border: none; border-radius: 8px; font-size: 16px; font-weight: 600; cursor: pointer; margin-top: 6px; }
     button:hover { background: #22c55e; }
     .message { margin-top: 16px; padding: 12px; border-radius: 8px; font-size: 14px; display: none; }
@@ -29,13 +31,28 @@
 <body>
 <div class="container">
     <h1>☀️ Halal Tech Daily</h1>
-    <p class="subtitle">Daily tech news without the noise. No crypto shilling, no gambling, no clickbait. Just honest tech coverage — curated every morning at <span id="delivery-time">8:30 AM IST</span>.</p>
+    <p class="subtitle">Daily tech news without the noise. No crypto shilling, no gambling, no clickbait. Just honest tech coverage — curated every morning at <span id="delivery-time">8:30 AM your time</span>.</p>
     <p style="color: #666; font-size: 13px; margin-bottom: 24px; line-height: 1.5;">🔧 After signing up, you can customize which topics and sources you receive.</p>
 
     <form id="signupForm">
         <div class="form-group">
             <label for="email">Your email</label>
             <input type="email" id="email" name="email" placeholder="you@example.com" required>
+        </div>
+        <div class="form-group">
+            <label for="region">Your region</label>
+            <select id="region" name="region">
+                <option value="South Asia">South Asia</option>
+                <option value="Middle East">Middle East</option>
+                <option value="UK &amp; Ireland">UK &amp; Ireland</option>
+                <option value="Europe">Europe</option>
+                <option value="Africa">Africa</option>
+                <option value="North America">North America</option>
+                <option value="Latin America">Latin America</option>
+                <option value="East Asia">East Asia</option>
+                <option value="Southeast Asia">Southeast Asia</option>
+                <option value="Oceania">Oceania</option>
+            </select>
         </div>
         <button type="submit">Subscribe — it's free</button>
     </form>
@@ -67,29 +84,50 @@
 </div>
 
 <script>
-// Convert 8:30 AM IST delivery time to user's local timezone
-(function() {
+// Region-to-timezone mapping (IANA identifiers)
+const REGION_TZ = {
+    "South Asia":       "Asia/Kolkata",
+    "Middle East":      "Asia/Dubai",
+    "UK & Ireland":     "Europe/London",
+    "Europe":           "Europe/Berlin",
+    "Africa":           "Africa/Lagos",
+    "North America":    "America/New_York",
+    "Latin America":    "America/Sao_Paulo",
+    "East Asia":        "Asia/Tokyo",
+    "Southeast Asia":   "Asia/Singapore",
+    "Oceania":          "Australia/Sydney",
+};
+
+function updateDeliveryTime() {
+    const region = document.getElementById("region").value;
+    const el = document.getElementById("delivery-time");
+    const tz = REGION_TZ[region] || "Asia/Kolkata";
     try {
-        // Build today's date at 8:30 AM IST (UTC+5:30)
+        // Format "8:30 AM" in the selected region's timezone
         const now = new Date();
-        const yyyy = now.getFullYear();
-        const mm = String(now.getMonth() + 1).padStart(2, '0');
-        const dd = String(now.getDate()).padStart(2, '0');
-        // Parse as UTC then subtract 5h30m to get the correct UTC instant
-        const istAsUtc = new Date(`${yyyy}-${mm}-${dd}T08:30:00+05:30`);
+        const localStr = now.toLocaleTimeString("en-US", {
+            timeZone: tz,
+            hour: "numeric",
+            minute: "2-digit",
+            hour12: true,
+        });
+        // Get timezone short label
+        const tzAbbr = new Intl.DateTimeFormat("en-US", {
+            timeZone: tz,
+            timeZoneName: "short",
+        }).formatToParts(now).find(p => p.type === "timeZoneName")?.value || "";
 
-        // Format in user's local timezone
-        const localStr = istAsUtc.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
-        const tzShort = istAsUtc.toLocaleTimeString('en-US', { timeZoneName: 'short' }).split(' ').pop();
-        const tzName = Intl.DateTimeFormat().resolvedOptions().timeZone;
-
-        const el = document.getElementById('delivery-time');
-        el.textContent = `${localStr} ${tzShort} (8:30 AM IST)`;
-        el.title = `Your timezone: ${tzName}`;
-    } catch(e) {
-        // Fallback: keep original "8:30 AM IST"
+        el.textContent = `8:30 AM ${tzAbbr}`;
+        el.title = `${region} — ${tz}`;
+    } catch (e) {
+        el.textContent = "8:30 AM your time";
     }
-})();
+}
+
+// Initialize on page load
+updateDeliveryTime();
+// Update when region changes
+document.getElementById("region").addEventListener("change", updateDeliveryTime);
 </script>
 
 <script>
@@ -101,7 +139,10 @@ document.getElementById('signupForm').addEventListener('submit', async (e) => {
         const resp = await fetch('/api/subscribe', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({email})
+            body: JSON.stringify({
+                email,
+                region: document.getElementById('region').value
+            })
         });
         const data = await resp.json();
         msg.style.display = 'block';
