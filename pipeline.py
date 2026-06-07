@@ -24,7 +24,7 @@ IST = timezone(timedelta(hours=5, minutes=30))
 # expires_at is a UTC timestamp — after this, the banner auto-disables.
 WHATS_NEW = {
     "title": "🌍 Regional Send Times",
-    "description": "You can now pick your region so the newsletter arrives at 8:30 AM your local time. Update your preferences to set it!",
+    "description": "Pick your region and get the newsletter at 8:30 AM in your part of the world.",
     "link_text": "Set your region →",
     "link_url": "https://halaltechdaily.xyz/preferences",
     "expires_at": None,  # set to e.g. int(time.time()) + 172800 for 2 days
@@ -41,12 +41,11 @@ def get_whats_new_html():
     link = WHATS_NEW.get("link_url", "")
     link_html = f'<a href="{link}" style="color:#4ade80; text-decoration:none; font-weight:600;">{WHATS_NEW.get("link_text", "Learn more →")}</a>' if link else ""
     return f"""
-        <tr><td style="padding:12px 40px;">
-            <div style="background:#0f1a0f; border:1px solid #1a3a1a; border-radius:8px; padding:16px 20px;">
-                <p style="color:#4ade80; font-size:13px; font-weight:700; margin:0 0 6px; font-family:'Inter',sans-serif; text-transform:uppercase; letter-spacing:0.5px;">{WHATS_NEW["title"]}</p>
-                <p style="color:#888; font-size:13px; margin:0; line-height:1.6; font-family:Georgia,serif;">{WHATS_NEW["description"]}</p>
-                {f'<p style="margin:8px 0 0;">{link_html}</p>' if link_html else ""}
-            </div>
+        <tr><td style="padding:8px 0 16px 0;">
+            <table width="100%" cellpadding="0" cellspacing="0"><tr><td style="background:#0f1a0f; border:1px solid #1a3a1a; border-radius:8px; padding:18px 24px;">
+                <p style="color:#4ade80; font-size:11px; font-weight:700; margin:0 0 8px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; text-transform:uppercase; letter-spacing:1.5px;">✨ What's New</p>
+                <p style="color:#ccc; font-size:14px; margin:0; line-height:1.6; font-family:Georgia,'Times New Roman',serif;">{WHATS_NEW["description"]} <a href="{link}" style="color:#4ade80; text-decoration:none; font-weight:600;">{WHATS_NEW.get("link_text", "Learn more →")}</a></p>
+            </td></tr></table>
         </td></tr>"""
 
 
@@ -253,6 +252,12 @@ def build_email(sections_html, spotlight_html, date_str, hadith, prefs_url=None,
     # Replace {token} placeholder in footer (for preferences + flag links in template)
     if prefs_url and "token=" in prefs_url:
         template = template.replace("{token}", prefs_url.split("token=")[1])
+        # Also update What's New link to include token
+        if whats_new_html:
+            whats_new_html = whats_new_html.replace(
+                "https://halaltechdaily.xyz/preferences",
+                prefs_url
+            )
     else:
         template = template.replace("{token}", "")
     # Replace What's New section
