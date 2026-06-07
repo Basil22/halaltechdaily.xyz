@@ -283,33 +283,41 @@ def build_email(sections_html, spotlight_html, date_str, hadith, prefs_url=None,
     return template
 
 
-def send_resend_email(to, subject, html):
+def send_resend_email(to, subject, html, retries=3):
     import re as _re
     plain_text = _re.sub(r'<[^>]+>', '', html)
     plain_text = _re.sub(r'\n{3,}', '\n\n', plain_text).strip()
 
-    resp = requests.post(
-        "https://api.resend.com/emails",
-        headers={"Authorization": f"Bearer {RESEND_API_KEY}", "Content-Type": "application/json"},
-        json={
-            "from": f"Halal Tech Daily <{FROM_EMAIL}>",
-            "to": [to],
-            "subject": subject,
-            "html": html,
-            "text": plain_text,
-            "headers": {
-                "List-Unsubscribe": "<https://halaltechdaily.xyz/unsubscribe>",
-                "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
-                "Precedence": "bulk",
-                "X-Entity-Ref-ID": f"htd-{datetime.now(IST).strftime('%Y%m%d')}",
+    for attempt in range(retries):
+        resp = requests.post(
+            "https://api.resend.com/emails",
+            headers={"Authorization": f"Bearer {RESEND_API_KEY}", "Content-Type": "application/json"},
+            json={
+                "from": f"Halal Tech Daily <{FROM_EMAIL}>",
+                "to": [to],
+                "subject": subject,
+                "html": html,
+                "text": plain_text,
+                "headers": {
+                    "List-Unsubscribe": "<https://halaltechdaily.xyz/unsubscribe>",
+                    "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+                    "Precedence": "bulk",
+                    "X-Entity-Ref-ID": f"htd-{datetime.now(IST).strftime('%Y%m%d')}",
+                },
             },
-        },
-    )
-    if resp.ok:
-        print(f"  ✓ Sent to {to}")
-    else:
+        )
+        if resp.ok:
+            print(f"  ✓ Sent to {to}")
+            return True
+        if resp.status_code == 429:
+            wait = 2 ** attempt
+            print(f"  ⏳ Rate limited for {to}, retrying in {wait}s... (attempt {attempt+1}/{retries})")
+            time.sleep(wait)
+            continue
         print(f"  ✗ Failed to {to}: {resp.status_code} {resp.text}")
-    return resp.ok
+        return False
+    print(f"  ✗ Failed to {to}: exhausted retries ({retries})")
+    return False
 
 
 def run_pipeline():
@@ -593,7 +601,7 @@ def run_pipeline():
 
             if send_resend_email(sub["email"], subject, html):
                 sent += 1
-            time.sleep(0.3)
+            time.sleep(0.6)
 
     print(f"\n✅ Done! Sent to {sent}/{total_targeted} subscribers across {len(active_regions)} region(s).")
 
