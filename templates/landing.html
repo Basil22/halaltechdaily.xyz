@@ -31,7 +31,7 @@
 <body>
 <div class="container">
     <h1>☀️ Halal Tech Daily</h1>
-    <p class="subtitle">Daily tech news without the noise. No crypto shilling, no gambling, no clickbait. Just honest tech coverage — curated every morning at <span id="delivery-time">8:30 AM IST</span>.</p>
+    <p class="subtitle">Daily tech news without the noise. No crypto shilling, no gambling, no clickbait. Just honest tech coverage — curated every morning at <span id="delivery-time">8:30 AM your time</span>.</p>
     <p style="color: #666; font-size: 13px; margin-bottom: 24px; line-height: 1.5;">🔧 After signing up, you can customize which topics and sources you receive.</p>
 
     <form id="signupForm">
@@ -84,29 +84,50 @@
 </div>
 
 <script>
-// Convert 8:30 AM IST delivery time to user's local timezone
-(function() {
+// Region-to-timezone mapping (IANA identifiers)
+const REGION_TZ = {
+    "South Asia":       "Asia/Kolkata",
+    "Middle East":      "Asia/Dubai",
+    "UK & Ireland":     "Europe/London",
+    "Europe":           "Europe/Berlin",
+    "Africa":           "Africa/Lagos",
+    "North America":    "America/New_York",
+    "Latin America":    "America/Sao_Paulo",
+    "East Asia":        "Asia/Tokyo",
+    "Southeast Asia":   "Asia/Singapore",
+    "Oceania":          "Australia/Sydney",
+};
+
+function updateDeliveryTime() {
+    const region = document.getElementById("region").value;
+    const el = document.getElementById("delivery-time");
+    const tz = REGION_TZ[region] || "Asia/Kolkata";
     try {
-        // Build today's date at 8:30 AM IST (UTC+5:30)
+        // Format "8:30 AM" in the selected region's timezone
         const now = new Date();
-        const yyyy = now.getFullYear();
-        const mm = String(now.getMonth() + 1).padStart(2, '0');
-        const dd = String(now.getDate()).padStart(2, '0');
-        // Parse as UTC then subtract 5h30m to get the correct UTC instant
-        const istAsUtc = new Date(`${yyyy}-${mm}-${dd}T08:30:00+05:30`);
+        const localStr = now.toLocaleTimeString("en-US", {
+            timeZone: tz,
+            hour: "numeric",
+            minute: "2-digit",
+            hour12: true,
+        });
+        // Get timezone short label
+        const tzAbbr = new Intl.DateTimeFormat("en-US", {
+            timeZone: tz,
+            timeZoneName: "short",
+        }).formatToParts(now).find(p => p.type === "timeZoneName")?.value || "";
 
-        // Format in user's local timezone
-        const localStr = istAsUtc.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
-        const tzShort = istAsUtc.toLocaleTimeString('en-US', { timeZoneName: 'short' }).split(' ').pop();
-        const tzName = Intl.DateTimeFormat().resolvedOptions().timeZone;
-
-        const el = document.getElementById('delivery-time');
-        el.textContent = `${localStr} ${tzShort} (8:30 AM IST)`;
-        el.title = `Your timezone: ${tzName}`;
-    } catch(e) {
-        // Fallback: keep original "8:30 AM IST"
+        el.textContent = `8:30 AM ${tzAbbr}`;
+        el.title = `${region} — ${tz}`;
+    } catch (e) {
+        el.textContent = "8:30 AM your time";
     }
-})();
+}
+
+// Initialize on page load
+updateDeliveryTime();
+// Update when region changes
+document.getElementById("region").addEventListener("change", updateDeliveryTime);
 </script>
 
 <script>

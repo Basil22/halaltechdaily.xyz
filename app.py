@@ -17,6 +17,7 @@ from db import (
     get_community_sources, get_pending_community_sources,
     review_community_source, get_subscriber_community_sources,
     save_newsletter_to_archive, get_archive_newsletters, get_archived_newsletter,
+    get_subscriber_region_counts, REGIONS,
 )
 
 app = Flask(__name__, template_folder="templates")
@@ -160,14 +161,23 @@ def admin():
     pending = sum(1 for r in rows if r["confirmed"] == 0)
     total = len(rows)
 
+    # Region breakdown
+    region_counts = get_subscriber_region_counts()
+    region_stats_html = ""
+    for region in REGIONS:
+        count = region_counts.get(region, 0)
+        if count > 0:
+            region_stats_html += f'<div class="stat-box"><div class="number">{count}</div><div class="label">{region}</div></div>'
+
     row_html = ""
     for r in rows:
         status = '<span class="badge confirmed">Confirmed</span>' if r["confirmed"] else '<span class="badge pending">Pending</span>'
         created = datetime.fromtimestamp(r["created_at"]).strftime("%Y-%m-%d %H:%M") if r["created_at"] else "-"
         confirmed_at = datetime.fromtimestamp(r["confirmed_at"]).strftime("%Y-%m-%d %H:%M") if r["confirmed_at"] else "-"
-        row_html += f"<tr><td>{r['id']}</td><td>{r['email']}</td><td>{status}</td><td>{created}</td><td>{confirmed_at}</td></tr>"
+        region = r["region"] or "—"
+        row_html += f"<tr><td>{r['id']}</td><td>{r['email']}</td><td>{region}</td><td>{status}</td><td>{created}</td><td>{confirmed_at}</td></tr>"
 
-    return render_template("admin.html", confirmed=confirmed, pending=pending, total=total, rows=row_html)
+    return render_template("admin.html", confirmed=confirmed, pending=pending, total=total, rows=row_html, region_stats=region_stats_html)
 
 
 @app.route("/admin/community-sources")
