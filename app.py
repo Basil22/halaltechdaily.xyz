@@ -398,25 +398,27 @@ def api_update_preferences():
 
     conn = get_db()
     if token:
-        row = conn.execute("SELECT id FROM subscribers WHERE token = ? AND confirmed = 1", (token,)).fetchone()
+        row = conn.execute("SELECT id, email FROM subscribers WHERE token = ? AND confirmed = 1", (token,)).fetchone()
     elif email:
-        row = conn.execute("SELECT id FROM subscribers WHERE email = ? AND confirmed = 1", (email.strip().lower(),)).fetchone()
+        row = conn.execute("SELECT id, email FROM subscribers WHERE email = ? AND confirmed = 1", (email.strip().lower(),)).fetchone()
     else:
         row = None
-    conn.close()
 
     if not row:
+        conn.close()
         return jsonify({"error": "Not found"}), 404
 
     sub_id = row["id"]
+    sub_email = row["email"]
 
     # Handle region update separately
     new_region = data.get("region")
     if new_region:
         from db import REGIONS, update_subscriber_region
-        sub_email = email if email else conn.execute("SELECT email FROM subscribers WHERE id = ?", (sub_id,)).fetchone()["email"]
         if new_region in REGIONS:
             update_subscriber_region(sub_email, new_region)
+
+    conn.close()
 
     for ch in changes:
         update_preference(sub_id, ch["type"], ch["key"], ch["enabled"])
