@@ -490,9 +490,25 @@ def run_pipeline():
     # Check which regions are currently in their 8:30 AM send window
     active_regions = get_regions_for_current_hour()
 
-    if not active_regions:
-        print(f"\n⏰ No regions in 8:30 AM window right now. Skipping send.")
-        print(f"   Active regions this hour: none")
+    # Filter out regions already sent today (prevents duplicate sends when
+    # cron fires multiple times within the 8:00-9:00 window)
+    import json as _json
+    sent_today_path = "/home/ec2-user/newsletter/.sent_today.json"
+    try:
+        with open(sent_today_path) as f:
+            sent_today = _json.load(f)
+    except (FileNotFoundError, _json.JSONDecodeError):
+        sent_today = {}
+
+    today_key = now.strftime("%Y-%m-%d")
+    already_sent = set(sent_today.get(today_key, []))
+    regions_to_send = [r for r in active_regions if r not in already_sent]
+
+    if not regions_to_send:
+        if not active_regions:
+            print(f"\n⏰ No regions in 8:30 AM window right now. Skipping send.")
+        else:
+            print(f"\n⏰ Regions {', '.join(active_regions)} already sent today. Skipping.")
         # Still save preview
         preview_html = build_email("", "", date_str, hadith)
         with open("/home/ec2-user/newsletter/preview.html", "w") as f:
@@ -501,6 +517,9 @@ def run_pipeline():
         return
 
     print(f"\n🌍 Regions in 8:30 AM window: {', '.join(active_regions)}")
+    if already_sent:
+        print(f"   Already sent today: {', '.join(already_sent)}")
+    print(f"   Sending to: {', '.join(regions_to_send)}")
 
     # Get subscribers only in active regions
     from db import get_preferences
@@ -511,7 +530,7 @@ def run_pipeline():
     # Generate What's New HTML once (shared across all regions)
     whats_new_html = get_whats_new_html()
 
-    for region in active_regions:
+    for region in regions_to_send:
         region_subs = get_subscribers_by_region(region)
         if not region_subs:
             print(f"   📍 {region}: 0 subscribers")
@@ -603,7 +622,14 @@ def run_pipeline():
                 sent += 1
             time.sleep(0.6)
 
-    print(f"\n✅ Done! Sent to {sent}/{total_targeted} subscribers across {len(active_regions)} region(s).")
+    print(f"\n✅ Done! Sent to {sent}/{total_targeted} subscribers across {len(regions_to_send)} region(s).")
+
+    # Record which regions were sent today (prevents duplicate sends)
+    if sent > 0:
+        sent_today[today_key] = list(already_sent | set(regions_to_send))
+        with open(sent_today_path, "w") as f:
+            _json.dump(sent_today, f)
+        print(f"📝 Recorded sent regions for {today_key}: {', '.join(regions_to_send)}")
 
     # Save to archive (use a generic version without personal links)
     try:
