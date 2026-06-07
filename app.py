@@ -17,6 +17,7 @@ from db import (
     get_community_sources, get_pending_community_sources,
     review_community_source, get_subscriber_community_sources,
     save_newsletter_to_archive, get_archive_newsletters, get_archived_newsletter,
+    get_subscriber_region_counts, REGIONS,
 )
 
 app = Flask(__name__, template_folder="templates")
@@ -73,6 +74,12 @@ def subscribe():
     if not _re.match(r"[^@]+@[^@]+\.[^@]+", email):
         return jsonify({"message": "Please enter a valid email address."}), 400
 
+    # Region selection
+    from db import REGIONS
+    region = data.get("region", "South Asia")
+    if region not in REGIONS:
+        region = "South Asia"
+
     token = hashlib.sha256(f"{email}{time.time()}{__import__('os').urandom(8).hex()}".encode()).hexdigest()
 
     existing = get_subscriber_by_email(email)
@@ -87,7 +94,7 @@ def subscribe():
                 f"<p>If you didn't request this, ignore this email.</p>")
             return jsonify({"message": "Confirmation email resent! Check your inbox."}), 200
 
-    insert_subscriber(email, token)
+    insert_subscriber(email, token, region=region)
     send_email(email, "Confirm your Halal Tech Daily subscription",
         f"<p>Click to confirm: <a href='https://{DOMAIN}/confirm?token={token}'>halaltechdaily.xyz/confirm</a></p>"
         f"<p>If you didn't request this, ignore this email.</p>")
@@ -154,14 +161,23 @@ def admin():
     pending = sum(1 for r in rows if r["confirmed"] == 0)
     total = len(rows)
 
+    # Region breakdown
+    region_counts = get_subscriber_region_counts()
+    region_stats_html = ""
+    for region in REGIONS:
+        count = region_counts.get(region, 0)
+        if count > 0:
+            region_stats_html += f'<div class="stat-box"><div class="number">{count}</div><div class="label">{region}</div></div>'
+
     row_html = ""
     for r in rows:
         status = '<span class="badge confirmed">Confirmed</span>' if r["confirmed"] else '<span class="badge pending">Pending</span>'
         created = datetime.fromtimestamp(r["created_at"]).strftime("%Y-%m-%d %H:%M") if r["created_at"] else "-"
         confirmed_at = datetime.fromtimestamp(r["confirmed_at"]).strftime("%Y-%m-%d %H:%M") if r["confirmed_at"] else "-"
-        row_html += f"<tr><td>{r['id']}</td><td>{r['email']}</td><td>{status}</td><td>{created}</td><td>{confirmed_at}</td></tr>"
+        region = r["region"] or "—"
+        row_html += f"<tr><td>{r['id']}</td><td>{r['email']}</td><td>{region}</td><td>{status}</td><td>{created}</td><td>{confirmed_at}</td></tr>"
 
-    return render_template("admin.html", confirmed=confirmed, pending=pending, total=total, rows=row_html)
+    return render_template("admin.html", confirmed=confirmed, pending=pending, total=total, rows=row_html, region_stats=region_stats_html)
 
 
 @app.route("/admin/community-sources")
@@ -356,6 +372,20 @@ def api_get_preferences():
     if not row:
         return jsonify({"error": "Not found"}), 404
     prefs = get_preferences(row["id"])
+    # Include region in response
+    from db import get_subscriber_by_email
+    sub_email = email.strip().lower() if email else ""
+    if not sub_email:
+        # get email from token
+        conn2 = get_db()
+        row2 = conn2.execute("SELECT email FROM subscribers WHERE token = ? AND confirmed = 1", (token,)).fetchone()
+        conn2.close()
+        if row2:
+            sub_email = row2["email"]
+    if sub_email:
+        full_row = get_subscriber_by_email(sub_email)
+        if full_row:
+            prefs["region"] = full_row["region"] or "South Asia"
     return jsonify({"preferences": prefs})
 
 
@@ -368,17 +398,28 @@ def api_update_preferences():
 
     conn = get_db()
     if token:
-        row = conn.execute("SELECT id FROM subscribers WHERE token = ? AND confirmed = 1", (token,)).fetchone()
+        row = conn.execute("SELECT id, email FROM subscribers WHERE token = ? AND confirmed = 1", (token,)).fetchone()
     elif email:
-        row = conn.execute("SELECT id FROM subscribers WHERE email = ? AND confirmed = 1", (email.strip().lower(),)).fetchone()
+        row = conn.execute("SELECT id, email FROM subscribers WHERE email = ? AND confirmed = 1", (email.strip().lower(),)).fetchone()
     else:
         row = None
-    conn.close()
 
     if not row:
+        conn.close()
         return jsonify({"error": "Not found"}), 404
 
     sub_id = row["id"]
+    sub_email = row["email"]
+
+    # Handle region update separately
+    new_region = data.get("region")
+    if new_region:
+        from db import REGIONS, update_subscriber_region
+        if new_region in REGIONS:
+            update_subscriber_region(sub_email, new_region)
+
+    conn.close()
+
     for ch in changes:
         update_preference(sub_id, ch["type"], ch["key"], ch["enabled"])
 
