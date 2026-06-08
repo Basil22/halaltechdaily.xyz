@@ -50,18 +50,7 @@
     <p>Like what you see? Get this in your inbox every morning at <span id="preview-delivery-time">8:30 AM your local time</span>.</p>
     <form id="signupForm" action="/api/subscribe" method="POST">
         <input type="email" id="email" name="email" placeholder="you@example.com" required>
-        <select id="region" name="region">
-            <option value="South Asia">South Asia</option>
-            <option value="Middle East">Middle East</option>
-            <option value="UK &amp; Ireland">UK &amp; Ireland</option>
-            <option value="Europe">Europe</option>
-            <option value="Africa">Africa</option>
-            <option value="North America">North America</option>
-            <option value="Latin America">Latin America</option>
-            <option value="East Asia">East Asia</option>
-            <option value="Southeast Asia">Southeast Asia</option>
-            <option value="Oceania">Oceania</option>
-        </select>
+        <input type="hidden" name="region" value="South Asia">
         <button type="submit">Subscribe — free</button>
     </form>
     <div id="msg" style="margin-top:12px;font-size:13px;display:none;"></div>
@@ -77,21 +66,6 @@
 </div>
 
 <script>
-// Show "8:30 AM" with the user's browser-detected timezone
-(function() {
-    try {
-        const now = new Date();
-        const tzAbbr = new Intl.DateTimeFormat("en-US", {
-            timeZoneName: "short",
-        }).formatToParts(now).find(p => p.type === "timeZoneName")?.value || "";
-        const el = document.getElementById("preview-delivery-time");
-        el.textContent = `8:30 AM ${tzAbbr}`;
-        el.title = "Newsletter is sent at 8:30 AM in your selected region";
-    } catch (e) {}
-})();
-</script>
-
-<script>
 document.getElementById('signupForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const email = document.getElementById('email').value;
@@ -102,7 +76,7 @@ document.getElementById('signupForm').addEventListener('submit', async (e) => {
             headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({
                 email,
-                region: document.getElementById('region').value
+                region: "South Asia"
             })
         });
         const data = await resp.json();

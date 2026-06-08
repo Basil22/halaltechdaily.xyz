@@ -39,21 +39,7 @@
             <label for="email">Your email</label>
             <input type="email" id="email" name="email" placeholder="you@example.com" required>
         </div>
-        <div class="form-group">
-            <label for="region">Your region</label>
-            <select id="region" name="region">
-                <option value="South Asia">South Asia</option>
-                <option value="Middle East">Middle East</option>
-                <option value="UK &amp; Ireland">UK &amp; Ireland</option>
-                <option value="Europe">Europe</option>
-                <option value="Africa">Africa</option>
-                <option value="North America">North America</option>
-                <option value="Latin America">Latin America</option>
-                <option value="East Asia">East Asia</option>
-                <option value="Southeast Asia">Southeast Asia</option>
-                <option value="Oceania">Oceania</option>
-            </select>
-        </div>
+        <input type="hidden" id="region" name="region" value="South Asia">
         <button type="submit">Subscribe — it's free</button>
     </form>
 
@@ -84,54 +70,7 @@
 </div>
 
 <script>
-// Region-to-timezone mapping (IANA identifiers)
-const REGION_TZ = {
-    "South Asia":       "Asia/Kolkata",
-    "Middle East":      "Asia/Dubai",
-    "UK & Ireland":     "Europe/London",
-    "Europe":           "Europe/Berlin",
-    "Africa":           "Africa/Lagos",
-    "North America":    "America/New_York",
-    "Latin America":    "America/Sao_Paulo",
-    "East Asia":        "Asia/Tokyo",
-    "Southeast Asia":   "Asia/Singapore",
-    "Oceania":          "Australia/Sydney",
-};
-
-function updateDeliveryTime() {
-    const region = document.getElementById("region").value;
-    const el = document.getElementById("delivery-time");
-    const tz = REGION_TZ[region] || "Asia/Kolkata";
-    try {
-        // Format "8:30 AM" in the selected region's timezone
-        const now = new Date();
-        const localStr = now.toLocaleTimeString("en-US", {
-            timeZone: tz,
-            hour: "numeric",
-            minute: "2-digit",
-            hour12: true,
-        });
-        // Get timezone short label
-        const tzAbbr = new Intl.DateTimeFormat("en-US", {
-            timeZone: tz,
-            timeZoneName: "short",
-        }).formatToParts(now).find(p => p.type === "timeZoneName")?.value || "";
-
-        el.textContent = `8:30 AM ${tzAbbr}`;
-        el.title = `${region} — ${tz}`;
-    } catch (e) {
-        el.textContent = "8:30 AM your time";
-    }
-}
-
-// Initialize on page load
-updateDeliveryTime();
-// Update when region changes
-document.getElementById("region").addEventListener("change", updateDeliveryTime);
-</script>
-
-<script>
-document.getElementById('signupForm').addEventListener('submit', async (e) => {
+document.getElementById('signupForm').addEventListener('submit', async (e) {
     e.preventDefault();
     const email = document.getElementById('email').value;
     const msg = document.getElementById('msg');
