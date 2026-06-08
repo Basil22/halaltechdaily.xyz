@@ -516,7 +516,7 @@ def api_check_custom_source():
             import re
             title_match = re.search(r'<title>(.*?)</title>', text, re.DOTALL)
             source_name = title_match.group(1).strip() if title_match else url.split("/")[2]
-            source_key, was_new = add_custom_source(sub_id, source_name, url, "rss")
+            source_key, was_new, reason = add_custom_source(sub_id, source_name, url, "rss")
             if was_new:
                 return jsonify({
                     "ok": True,
@@ -527,13 +527,19 @@ def api_check_custom_source():
                     "message": f"✅ '{source_name}' submitted for review! It'll appear in Community Sources once approved."
                 })
             else:
+                if reason == "pending_other":
+                    message = f"⏳ '{source_name}' is already pending review by another subscriber. You'll get access once it's approved!"
+                elif reason == "already_community":
+                    message = f"✅ '{source_name}' is already an approved community source!"
+                else:
+                    message = f"✅ '{source_name}' is already in your sources!"
                 return jsonify({
                     "ok": True,
                     "source_type": "rss",
                     "source_name": source_name,
                     "source_key": source_key,
                     "pending": False,
-                    "message": f"✅ '{source_name}' is already in your sources!"
+                    "message": message
                 })
 
         # Check if it's a regular webpage (we can try scraping)
@@ -542,7 +548,7 @@ def api_check_custom_source():
             import re
             title_match = re.search(r'<title>(.*?)</title>', text, re.DOTALL)
             source_name = title_match.group(1).strip() if title_match else url.split("/")[2]
-            source_key, was_new = add_custom_source(sub_id, source_name, url, "page")
+            source_key, was_new, reason = add_custom_source(sub_id, source_name, url, "page")
             if was_new:
                 return jsonify({
                     "ok": True,
@@ -553,13 +559,19 @@ def api_check_custom_source():
                     "message": f"✅ '{source_name}' submitted for review! It'll appear in Community Sources once approved."
                 })
             else:
+                if reason == "pending_other":
+                    message = f"⏳ '{source_name}' is already pending review by another subscriber. You'll get access once it's approved!"
+                elif reason == "already_community":
+                    message = f"✅ '{source_name}' is already an approved community source!"
+                else:
+                    message = f"✅ '{source_name}' is already in your sources!"
                 return jsonify({
                     "ok": True,
                     "source_type": "page",
                     "source_name": source_name,
                     "source_key": source_key,
                     "pending": False,
-                    "message": f"✅ '{source_name}' is already in your sources!"
+                    "message": message
                 })
 
         return jsonify({"error": "Could not detect a valid RSS feed or webpage at this URL. Make sure it's a valid website or feed URL."}), 400
