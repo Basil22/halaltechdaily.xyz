@@ -325,7 +325,7 @@ def send_resend_email(to, subject, html, retries=3):
     return False
 
 
-def run_pipeline():
+def run_pipeline(region_filter=None):
     now = datetime.now(IST)
     date_str = now.strftime("%A, %B %d, %Y")
     print(f"\n{'='*60}\nHalal Tech Daily — {date_str}\n{'='*60}")
@@ -493,10 +493,16 @@ def run_pipeline():
 
     # ── Region-aware sending ──────────────────────────────────────────────
     # Check which regions are currently in their 8:30 AM send window
-    active_regions = get_regions_for_current_hour()
+    if region_filter:
+        # Cron job targeted a specific region — only send to that region
+        active_regions = [region_filter] if region_filter in get_regions_for_current_hour() else []
+        if not active_regions:
+            print(f"\n⏰ {region_filter} is not in the 8:30 AM window right now. Skipping.")
+            return
+    else:
+        active_regions = get_regions_for_current_hour()
 
-    # Filter out regions already sent today (prevents duplicate sends when
-    # cron fires multiple times within the 8:00-9:00 window)
+    # Filter out regions already sent today (prevents duplicate sends)
     import json as _json
     sent_today_path = "/home/ec2-user/newsletter/.sent_today.json"
     try:
@@ -510,7 +516,9 @@ def run_pipeline():
     regions_to_send = [r for r in active_regions if r not in already_sent]
 
     if not regions_to_send:
-        if not active_regions:
+        if region_filter:
+            print(f"\n⏰ {region_filter} already sent today. Skipping.")
+        elif not active_regions:
             print(f"\n⏰ No regions in 8:30 AM window right now. Skipping send.")
         else:
             print(f"\n⏰ Regions {', '.join(active_regions)} already sent today. Skipping.")
@@ -646,4 +654,9 @@ def run_pipeline():
 
 
 if __name__ == "__main__":
-    run_pipeline()
+    import sys
+    region_filter = None
+    for i, arg in enumerate(sys.argv):
+        if arg == "--region" and i + 1 < len(sys.argv):
+            region_filter = sys.argv[i + 1]
+    run_pipeline(region_filter=region_filter)
