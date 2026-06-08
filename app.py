@@ -1,7 +1,7 @@
 import hashlib
 import time
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta
 from flask import Flask, request, jsonify, render_template, Response, redirect
 import requests
 
@@ -17,7 +17,8 @@ from db import (
     get_community_sources, get_pending_community_sources,
     review_community_source, get_subscriber_community_sources,
     save_newsletter_to_archive, get_archive_newsletters, get_archived_newsletter,
-    get_subscriber_region_counts, REGIONS,
+    get_subscriber_region_counts, REGIONS, get_newsletter_send_report,
+    log_newsletter_send,
 )
 
 app = Flask(__name__, template_folder="templates")
@@ -169,15 +170,20 @@ def admin():
         if count > 0:
             region_stats_html += f'<div class="stat-box"><div class="number">{count}</div><div class="label">{region}</div></div>'
 
-    row_html = ""
+    confirmed_rows_html = ""
+    pending_rows_html = ""
     for r in rows:
-        status = '<span class="badge confirmed">Confirmed</span>' if r["confirmed"] else '<span class="badge pending">Pending</span>'
         created = datetime.fromtimestamp(r["created_at"]).strftime("%Y-%m-%d %H:%M") if r["created_at"] else "-"
-        confirmed_at = datetime.fromtimestamp(r["confirmed_at"]).strftime("%Y-%m-%d %H:%M") if r["confirmed_at"] else "-"
         region = r["region"] or "—"
-        row_html += f"<tr><td>{r['id']}</td><td>{r['email']}</td><td>{region}</td><td>{status}</td><td>{created}</td><td>{confirmed_at}</td></tr>"
+        if r["confirmed"] == 1:
+            confirmed_at = datetime.fromtimestamp(r["confirmed_at"]).strftime("%Y-%m-%d %H:%M") if r["confirmed_at"] else "-"
+            confirmed_rows_html += f"<tr><td>{r['id']}</td><td>{r['email']}</td><td>{region}</td><td>{created}</td><td>{confirmed_at}</td></tr>"
+        else:
+            pending_rows_html += f"<tr><td>{r['id']}</td><td>{r['email']}</td><td>{region}</td><td>{created}</td></tr>"
 
-    return render_template("admin.html", confirmed=confirmed, pending=pending, total=total, rows=row_html, region_stats=region_stats_html)
+    return render_template("admin.html", confirmed=confirmed, pending=pending, total=total,
+                           confirmed_rows=confirmed_rows_html, pending_rows=pending_rows_html,
+                           region_stats=region_stats_html)
 
 
 @app.route("/admin/community-sources")
@@ -703,6 +709,133 @@ def admin_flags_review():
     return redirect("/admin/flags")
 
 
+def _handle_report_callback(callback_query, action, date_str):
+    """Handle report callback — show date picker or send report for a specific date."""
+    bot_token = ADMIN_TELEGRAM_BOT_TOKEN
+    answer_url = f"https://api.telegram.org/bot{bot_token}/answerCallbackQuery"
+    edit_url = f"https://api.telegram.org/bot{bot_token}/editMessageText"
+    send_url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
+    chat_id = callback_query.get("message", {}).get("chat", {}).get("id")
+    message_id = callback_query.get("message", {}).get("message_id")
+    cb_id = callback_query.get("id")
+
+    if action == "menu":
+        # Show date picker menu
+        today = datetime.now().strftime("%Y-%m-%d")
+        yesterday = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d")
+        two_days_ago = (datetime.now() - timedelta(days=2)).strftime("%Y-%m-%d")
+
+        keyboard = {
+            "inline_keyboard": [
+                [
+                    {"text": f"📅 Today ({today})", "callback_data": f"report:date:{today}"},
+                    {"text": f"📅 Yesterday ({yesterday})", "callback_data": f"report:date:{yesterday}"},
+                ],
+                [
+                    {"text": f"📅 {two_days_ago}", "callback_data": f"report:date:{two_days_ago}"},
+                ],
+                [
+                    {"text": "🔙 Back", "callback_data": "report:back"},
+                ],
+            ]
+        }
+
+        requests.post(answer_url, json={"callback_query_id": cb_id, "text": "📊 Pick a date"}, timeout=10)
+        if chat_id and message_id:
+            requests.post(edit_url, json={
+                "chat_id": chat_id,
+                "message_id": message_id,
+                "text": "📊 <b>Newsletter Send Report</b>\n\nPick a date to view the send report:",
+                "parse_mode": "HTML",
+                "reply_markup": keyboard,
+            }, timeout=10)
+
+    elif action == "date":
+        # Send the report for the specified date
+        report = get_newsletter_send_report(date_str)
+        report_text = _build_report_text(report)
+
+        requests.post(answer_url, json={"callback_query_id": cb_id, "text": f"📊 Report for {date_str}"}, timeout=10)
+        if chat_id:
+            requests.post(send_url, json={
+                "chat_id": chat_id,
+                "text": report_text,
+                "parse_mode": "HTML",
+                "disable_web_page_preview": True,
+            }, timeout=15)
+
+    elif action == "back":
+        requests.post(answer_url, json={"callback_query_id": cb_id, "text": "🔙 Back to menu"}, timeout=10)
+        if chat_id and message_id:
+            requests.post(edit_url, json={
+                "chat_id": chat_id,
+                "message_id": message_id,
+                "text": "🔔 <b>Halal Tech Daily — Admin Panel</b>\n\nSelect an option:",
+                "parse_mode": "HTML",
+                "reply_markup": {
+                    "inline_keyboard": [[
+                        {"text": "📊 Get Send Report", "callback_data": "report:menu"},
+                    ]]
+                },
+            }, timeout=10)
+
+
+def _build_report_text(report):
+    """Build a formatted Telegram message from a send report dict."""
+    date = report["date"]
+    total = report["total_subscribers"]
+    sent_count = len(report["sent"])
+    failed_count = len(report["failed"])
+    not_sent_count = len(report["not_sent"])
+
+    if failed_count == 0 and not_sent_count == 0:
+        status_emoji = "✅"
+    elif failed_count > 0:
+        status_emoji = "⚠️"
+    else:
+        status_emoji = "📊"
+
+    lines = [
+        f"{status_emoji} <b>Newsletter Send Report — {date}</b>",
+        f"",
+        f"📬 Sent: <b>{sent_count}/{total}</b>",
+    ]
+
+    if failed_count > 0:
+        lines.append(f"❌ Failed: <b>{failed_count}</b>")
+    if not_sent_count > 0:
+        lines.append(f"⏳ Not sent: <b>{not_sent_count}</b>")
+
+    # Group sent by region
+    if report["sent"]:
+        lines.append("")
+        region_groups = {}
+        for s in report["sent"]:
+            region = s.get("region", "Unknown")
+            if region not in region_groups:
+                region_groups[region] = []
+            region_groups[region].append(s["email"])
+        for region, emails in sorted(region_groups.items()):
+            lines.append(f"✅ <b>{region}</b> ({len(emails)}):")
+            for email in emails:
+                lines.append(f"  • {email}")
+
+    if report["failed"]:
+        lines.append("")
+        lines.append("❌ <b>Failed:</b>")
+        for s in report["failed"]:
+            error = s.get("error", "Unknown error")
+            lines.append(f"  • {s['email']} ({s.get('region', '?')}) — {error}")
+
+    if report["not_sent"]:
+        lines.append("")
+        lines.append("⏳ <b>Not sent (outside window):</b>")
+        for s in report["not_sent"]:
+            lines.append(f"  • {s['email']} ({s.get('region', '?')})")
+
+    return "\n".join(lines)
+
+
 @app.route("/api/telegram/callback", methods=["POST"])
 def telegram_callback():
     """Handle Telegram inline button callbacks for admin approval/rejection.
@@ -734,10 +867,16 @@ def telegram_callback():
         return jsonify({"ok": False, "error": "Invalid callback data"}), 400
 
     parts = callback_data.split(":", 2)
-    if len(parts) != 3:
-        return jsonify({"ok": False, "error": f"Invalid callback data: {callback_data}"}), 400
-    action_type, action, item_id_str = parts
-    # action_type is "source" or "flag"; action is "approve" or "reject"
+    action_type = parts[0]
+    action = parts[1] if len(parts) > 1 else ""
+    item_id_str = parts[2] if len(parts) > 2 else ""
+
+    # Handle report callbacks first (item_id_str is a date, not an integer)
+    if action_type == "report":
+        _handle_report_callback(callback_query, action, item_id_str)
+        return jsonify({"ok": True})
+
+    # For source/flag callbacks, item_id must be an integer
     item_id = int(item_id_str)
     new_status = "approved" if action == "approve" else "rejected"
 
