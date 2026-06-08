@@ -22,8 +22,28 @@ from db import (
 )
 
 app = Flask(__name__, template_folder="templates")
+app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 3600  # 1 hour static file cache
 init_db()
 init_flagged_items_table()
+
+
+@app.after_request
+def add_cache_headers(response):
+    """Add performance-oriented cache headers."""
+    # Static-ish pages: cache for 5 minutes in browser, no revalidation needed
+    if request.path in ("/", "/unsubscribe", "/preview"):
+        response.cache_control.public = True
+        response.cache_control.max_age = 300
+        response.cache_control.must_revalidate = False
+    # API responses: no cache (dynamic data)
+    elif request.path.startswith("/api/"):
+        response.cache_control.no_store = True
+        response.cache_control.no_cache = True
+    # Admin pages: no cache (sensitive data)
+    elif request.path.startswith("/admin"):
+        response.cache_control.no_store = True
+        response.cache_control.no_cache = True
+    return response
 
 
 def send_email(to, subject, html):
@@ -838,30 +858,47 @@ def _build_report_text(report):
 
 @app.route("/api/telegram/callback", methods=["POST"])
 def telegram_callback():
-    """Handle Telegram inline button callbacks for admin approval/rejection.
+    """Handle Telegram webhooks — inline button callbacks AND bot commands.
 
-    Telegram webhooks don't require signature verification — the token in
-    the HTTPS URL is sufficient. If you want extra security, add an
-    X-Telegram-Bot-Api-Secret-Token header check (configured via setWebhook).
-
-    Callback data formats:
-      source_approve:<id>  — approve a community source
-      source_reject:<id>   — reject a community source
-      flag_approve:<id>    — approve a flagged item
-      flag_reject:<id>     — reject a flagged item
+    Supports:
+      - Callback queries: source/report/flag actions
+      - Bot commands: /report [date] — send newsletter send report
 
     Setup:
-      # One-time: set the webhook
       curl -X POST "https://api.telegram.org/bot<TOKEN>/setWebhook" \\
            -H "Content-Type: application/json" \\
            -d '{"url": "https://halaltechdaily.xyz/api/telegram/callback"}'
+
+      # Register bot commands:
+      curl -X POST "https://api.telegram.org/bot<TOKEN>/setMyCommands" \\
+           -H "Content-Type: application/json" \\
+           -d '{"commands": [{"command": "report", "description": "Get newsletter send report (usage: /report [YYYY-MM-DD])"}]}''
     """
     data = request.json or {}
-    callback_query = data.get("callback_query", {})
-    callback_data = callback_query.get("data", "")
-    message = callback_query.get("message", {})
-    message_id = message.get("message_id")
+
+    # ── Handle inline button callbacks ──
+    callback_query = data.get("callback_query")
+    if callback_query:
+        return _handle_callback_query(callback_query)
+
+    # ── Handle bot commands (messages) ──
+    message = data.get("message", {})
+    text = message.get("text", "")
     chat_id = message.get("chat", {}).get("id")
+
+    if text and text.startswith("/report"):
+        return _handle_report_command(text, message)
+
+    # Unknown message — silently ignore
+    return jsonify({"ok": True})
+
+
+def _handle_callback_query(callback_query):
+    """Handle inline button callback queries."""
+    callback_data = callback_query.get("data", "")
+    cb_message = callback_query.get("message", {})
+    message_id = cb_message.get("message_id")
+    chat_id = cb_message.get("chat", {}).get("id")
 
     if not callback_data or ":" not in callback_data:
         return jsonify({"ok": False, "error": "Invalid callback data"}), 400
@@ -871,16 +908,19 @@ def telegram_callback():
     action = parts[1] if len(parts) > 1 else ""
     item_id_str = parts[2] if len(parts) > 2 else ""
 
-    # Handle report callbacks first (item_id_str is a date, not an integer)
+    # Handle report callbacks
     if action_type == "report":
         _handle_report_callback(callback_query, action, item_id_str)
         return jsonify({"ok": True})
 
-    # For source/flag callbacks, item_id must be an integer
-    item_id = int(item_id_str)
+    # Source/flag callbacks require integer ID
+    try:
+        item_id = int(item_id_str)
+    except (ValueError, TypeError):
+        return jsonify({"ok": False, "error": f"Invalid ID: {item_id_str}"}), 400
+
     new_status = "approved" if action == "approve" else "rejected"
 
-    # Perform the review in the database
     if action_type == "source":
         review_community_source(item_id, new_status)
     elif action_type == "flag":
@@ -888,24 +928,61 @@ def telegram_callback():
     else:
         return jsonify({"ok": False, "error": "Unknown action type"}), 400
 
-    # Answer the callback query (removes the "loading" spinner on the button)
+    # Answer the callback query (removes the "loading" spinner)
     answer_url = f"https://api.telegram.org/bot{ADMIN_TELEGRAM_BOT_TOKEN}/answerCallbackQuery"
     requests.post(answer_url, json={
         "callback_query_id": callback_query.get("id"),
         "text": f"{'✅ Approved' if action == 'approve' else '❌ Rejected'}!",
     }, timeout=10)
 
-    # Update the original message to reflect the action taken
+    # Update the original message
     if chat_id and message_id:
         edit_url = f"https://api.telegram.org/bot{ADMIN_TELEGRAM_BOT_TOKEN}/editMessageText"
         requests.post(edit_url, json={
             "chat_id": chat_id,
             "message_id": message_id,
-            "text": f"{message.get('text', '')}\n\n<i>✓ Reviewed: <b>{'Approved' if action == 'approve' else 'Rejected'}</b> (ID {item_id})</i>",
+            "text": f"{cb_message.get('text', '')}\n\n<i>✓ Reviewed: <b>{'Approved' if action == 'approve' else 'Rejected'}</b> (ID {item_id})</i>",
             "parse_mode": "HTML",
         }, timeout=10)
 
     return jsonify({"ok": True})
+
+
+def _handle_report_command(text, message):
+    """Handle /report [YYYY-MM-DD] slash command from Telegram."""
+    chat_id = message.get("chat", {}).get("id")
+    bot_token = ADMIN_TELEGRAM_BOT_TOKEN
+
+    # Parse date from command: /report 2026-06-08 or just /report (defaults to today)
+    parts = text.strip().split()
+    date_str = parts[1] if len(parts) > 1 else None
+
+    if date_str:
+        # Validate date format
+        try:
+            datetime.strptime(date_str, "%Y-%m-%d")
+        except ValueError:
+            _bot_send(bot_token, chat_id, "❌ Invalid date format. Use: <code>/report YYYY-MM-DD</code>\n\nExample: <code>/report 2026-06-08</code>")
+            return jsonify({"ok": True})
+
+    report = get_newsletter_send_report(date_str)
+    display_date = date_str or report["date"]
+    report_text = _build_report_text(report)
+    report_text_with_hint = report_text + f"\n\n💡 Tip: Type <code>/report YYYY-MM-DD</code> for any date"
+
+    _bot_send(bot_token, chat_id, report_text_with_hint)
+    return jsonify({"ok": True})
+
+
+def _bot_send(bot_token, chat_id, text):
+    """Send a Telegram message via bot API."""
+    url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
+    requests.post(url, json={
+        "chat_id": chat_id,
+        "text": text,
+        "parse_mode": "HTML",
+        "disable_web_page_preview": True,
+    }, timeout=15)
 
 
 if __name__ == "__main__":
