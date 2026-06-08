@@ -236,14 +236,32 @@ def main():
         return
 
     if not all_messages:
-        # Force mode with nothing to report
-        send_telegram_message("✅ <b>Halal Tech Daily — Daily Check</b>\n\nNo pending items. All clear!")
+        # Force mode with nothing to report — still show report button
+        send_telegram_message(
+            "✅ <b>Halal Tech Daily — Daily Check</b>\n\nNo pending items. All clear!",
+            {
+                "inline_keyboard": [[
+                    {
+                        "text": "📊 Get Send Report",
+                        "callback_data": "report:menu",
+                    }
+                ]]
+            }
+        )
         return
 
-    # Send header
+    # Send header with report button
     total = len(sources) + len(flags)
     header = f"🔔 <b>Halal Tech Daily — Admin Review</b>\n\n<b>{total} item(s)</b> pending your review:"
-    send_telegram_message(header)
+    header_keyboard = {
+        "inline_keyboard": [[
+            {
+                "text": "📊 Get Send Report",
+                "callback_data": "report:menu",
+            }
+        ]]
+    }
+    send_telegram_message(header, header_keyboard)
 
     # Send each item as a separate message with its own buttons
     sent = 0

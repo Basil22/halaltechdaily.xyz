@@ -15,6 +15,7 @@
 - [x] Resend email delivery
 - [x] Content pipeline (5+ sources) + halal filter
 - [x] Telegram Admin Bot (@halal_tech_admin_bot)
+- [x] Telegram Admin "Get Send Report" button — date picker, per-region breakdown
 - [x] EC2 24/7 — AWS scheduler deleted
 - [x] Staging workflow (port 8081)
 - [x] "What's New" section in email
