@@ -13,7 +13,7 @@ from collections import defaultdict, deque
 from datetime import datetime, timezone, timedelta
 
 from config import RESEND_API_KEY, FROM_EMAIL
-from db import get_confirmed_subscribers, get_db, get_subscriber_token, get_approved_flags, save_newsletter_to_archive, get_subscribers_by_region, get_regions_for_current_hour
+from db import get_confirmed_subscribers, get_db, get_subscriber_token, get_approved_flags, save_newsletter_to_archive, get_subscribers_by_region, get_regions_for_current_hour, log_newsletter_send, init_newsletter_sends_table
 from data.hadiths import HADITHS
 from data.haram_keywords import is_halal_friendly, HARAM_TITLE_KEYWORDS
 
@@ -330,6 +330,9 @@ def run_pipeline(region_filter=None):
     date_str = now.strftime("%A, %B %d, %Y")
     print(f"\n{'='*60}\nHalal Tech Daily — {date_str}\n{'='*60}")
 
+    # Initialize send tracking table
+    init_newsletter_sends_table()
+
     all_articles = []
     sources = [
         ("Hacker News", lambda: fetch_hn(limit=20)),
@@ -633,6 +636,9 @@ def run_pipeline(region_filter=None):
 
             if send_resend_email(sub["email"], subject, html):
                 sent += 1
+                log_newsletter_send(sub["id"], region, date_str, status="sent")
+            else:
+                log_newsletter_send(sub["id"], region, date_str, status="failed", error_message="Resend API failed")
             time.sleep(0.6)
 
     print(f"\n✅ Done! Sent to {sent}/{total_targeted} subscribers across {len(regions_to_send)} region(s).")

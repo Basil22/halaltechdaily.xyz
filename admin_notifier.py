@@ -5,14 +5,16 @@ admin_notifier.py — Check for pending admin items and send Telegram notificati
 Queries the Halal Tech Daily SQLite DB for:
   - Pending community sources (custom_sources where status='pending')
   - Pending flagged items (flagged_items where status='pending')
+  - Daily newsletter send report (newsletter_sends)
 
 Sends a formatted message to the admin Telegram chat with inline
 Approve/Reject buttons for each item.
 
 Usage:
-  python3 admin_notifier.py            # send notification if pending items exist
-  python3 admin_notifier.py --force    # send even if nothing pending
-  python3 admin_notifier.py --check    # just print counts, don't send
+  python3 admin_notifier.py                  # send notification if pending items exist
+  python3 admin_notifier.py --force          # send even if nothing pending
+  python3 admin_notifier.py --check          # just print counts, don't send
+  python3 admin_notifier.py --send-report    # send daily newsletter send report
 """
 
 import argparse
@@ -27,6 +29,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SCRIPT_DIR)
 
 from config import DB_PATH, ADMIN_TELEGRAM_BOT_TOKEN, ADMIN_TELEGRAM_CHAT_ID
+from db import get_newsletter_send_report
 
 # ── DB helpers (inline to avoid Flask app context) ──────────────────
 
@@ -141,13 +144,75 @@ def build_flag_messages(flags):
     return messages
 
 
+# ── Send Report ─────────────────────────────────────────────────────
+
+def build_send_report(date_str=None):
+    """Build a Telegram message with the daily newsletter send report."""
+    report = get_newsletter_send_report(date_str)
+    date = report["date"]
+    total = report["total_subscribers"]
+    sent_count = len(report["sent"])
+    failed_count = len(report["failed"])
+    not_sent_count = len(report["not_sent"])
+
+    # Status emoji
+    if failed_count == 0 and not_sent_count == 0:
+        status_emoji = "✅"
+    elif failed_count > 0:
+        status_emoji = "⚠️"
+    else:
+        status_emoji = "📊"
+
+    lines = [
+        f"{status_emoji} <b>Newsletter Send Report — {date}</b>",
+        f"",
+        f"📬 Sent: <b>{sent_count}/{total}</b>",
+    ]
+
+    if failed_count > 0:
+        lines.append(f"❌ Failed: <b>{failed_count}</b>")
+    if not_sent_count > 0:
+        lines.append(f"⏳ Not sent: <b>{not_sent_count}</b>")
+
+    # List sent subscribers
+    if report["sent"]:
+        lines.append(f"\n✅ <b>Sent to:</b>")
+        for s in report["sent"]:
+            lines.append(f"  • {s['email']} ({s['region']})")
+
+    # List failed subscribers
+    if report["failed"]:
+        lines.append(f"\n❌ <b>Failed:</b>")
+        for s in report["failed"]:
+            error = s.get("error", "Unknown error")
+            lines.append(f"  • {s['email']} ({s['region']}) — {error}")
+
+    # List not sent (pending regions)
+    if report["not_sent"]:
+        lines.append(f"\n⏳ <b>Pending (not in window yet):</b>")
+        for s in report["not_sent"]:
+            lines.append(f"  • {s['email']} ({s['region']})")
+
+    return "\n".join(lines)
+
+
 # ── Main ────────────────────────────────────────────────────────────
 
 def main():
     parser = argparse.ArgumentParser(description="Admin notifier for Halal Tech Daily")
     parser.add_argument("--force", action="store_true", help="Send even if no pending items")
     parser.add_argument("--check", action="store_true", help="Only print counts, don't send")
+    parser.add_argument("--send-report", action="store_true", help="Send daily newsletter send report")
     args = parser.parse_args()
+
+    if args.send_report:
+        report_text = build_send_report()
+        if send_telegram_message(report_text):
+            print("Send report sent successfully.")
+        else:
+            print("Failed to send report.", file=sys.stderr)
+            sys.exit(1)
+        return
 
     sources = get_pending_sources()
     flags = get_pending_flags()
