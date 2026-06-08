@@ -241,7 +241,7 @@ def add_custom_source(subscriber_id, source_name, source_url, source_type="rss")
         )
         conn.commit()
         conn.close()
-        return key, False  # not new, already a community source
+        return key, False, "already_community"
 
     # Check if this subscriber already added this URL
     existing = conn.execute(
@@ -251,7 +251,23 @@ def add_custom_source(subscriber_id, source_name, source_url, source_type="rss")
     if existing:
         conn.close()
         key = source_name.lower().replace(" ", "_").replace("-", "_")
-        return key, False  # already exists for this subscriber
+        return key, False, "already_added"
+
+    # Check if this URL is already pending from another subscriber (prevent duplicate requests)
+    existing_pending = conn.execute(
+        "SELECT id FROM custom_sources WHERE source_url = ? AND status = 'pending' AND subscriber_id != ?",
+        (source_url, subscriber_id)
+    ).fetchone()
+    if existing_pending:
+        # Same URL already pending from another user — don't create duplicate request
+        key = source_name.lower().replace(" ", "_").replace("-", "_")
+        conn.execute(
+            "INSERT OR IGNORE INTO subscriber_preferences (subscriber_id, preference_type, preference_key, enabled) VALUES (?, 'source', ?, 0)",
+            (subscriber_id, key)
+        )
+        conn.commit()
+        conn.close()
+        return key, False, "pending_other"
 
     # Insert as pending
     conn.execute(
@@ -267,7 +283,7 @@ def add_custom_source(subscriber_id, source_name, source_url, source_type="rss")
     )
     conn.commit()
     conn.close()
-    return key, True
+    return key, True, "new"
 
 
 def get_custom_sources(subscriber_id):
@@ -320,7 +336,13 @@ def get_community_sources():
         ORDER BY created_at DESC
     """).fetchall()
     conn.close()
-    return [dict(r) for r in rows]
+    result = []
+    for r in rows:
+        d = dict(r)
+        if not d.get('source_name') or not d['source_name'].strip():
+            d['source_name'] = d['source_url']
+        result.append(d)
+    return result
 
 
 def get_pending_community_sources():
@@ -350,7 +372,13 @@ def get_pending_community_sources():
         ORDER BY cs.created_at ASC
     """).fetchall()
     conn.close()
-    return [dict(r) for r in rows]
+    result = []
+    for r in rows:
+        d = dict(r)
+        if not d.get('source_name') or not d['source_name'].strip():
+            d['source_name'] = d['source_url']
+        result.append(d)
+    return result
 
 
 def review_community_source(source_id, action):
@@ -381,7 +409,14 @@ def get_subscriber_community_sources(subscriber_id):
         ORDER BY cs.source_name
     """, (subscriber_id,)).fetchall()
     conn.close()
-    return [dict(r) for r in rows]
+    result = []
+    for r in rows:
+        d = dict(r)
+        # If source_name is empty, use the URL as display name
+        if not d.get('source_name') or not d['source_name'].strip():
+            d['source_name'] = d['source_url']
+        result.append(d)
+    return result
 
 
 # ── Flagged items (community flagging) ──────────────────────────────
@@ -486,7 +521,13 @@ def get_all_custom_sources():
         ORDER BY cs.created_at DESC
     """).fetchall()
     conn.close()
-    return [dict(r) for r in rows]
+    result = []
+    for r in rows:
+        d = dict(r)
+        if not d.get('source_name') or not d['source_name'].strip():
+            d['source_name'] = d['source_url']
+        result.append(d)
+    return result
 
 
 # ── Newsletter Archive ───────────────────────────────────────────────

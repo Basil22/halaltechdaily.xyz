@@ -79,7 +79,7 @@
         </tr>
         {% for s in active %}
         <tr>
-            <td><strong>{{ s.source_name }}</strong></td>
+            <td><strong>{{ s.source_name or s.source_url }}</strong></td>
             <td class="source-url">{{ s.source_url }}</td>
             <td class="source-type">{{ s.source_type }}</td>
             <td><span class="badge {{ s.status }}">{{ s.status }}</span></td>
@@ -114,7 +114,7 @@
         </tr>
         {% for s in removed %}
         <tr>
-            <td><strong>{{ s.source_name }}</strong></td>
+            <td><strong>{{ s.source_name or s.source_url }}</strong></td>
             <td class="source-url">{{ s.source_url }}</td>
             <td class="source-type">{{ s.source_type }}</td>
             <td>{{ s.subscriber_email }}</td>
