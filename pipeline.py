@@ -328,6 +328,7 @@ def send_resend_email(to, subject, html, retries=3):
 def run_pipeline(region_filter=None):
     now = datetime.now(IST)
     date_str = now.strftime("%A, %B %d, %Y")
+    date_key = now.strftime("%Y-%m-%d")
     print(f"\n{'='*60}\nHalal Tech Daily — {date_str}\n{'='*60}")
 
     # Initialize send tracking table
@@ -636,9 +637,9 @@ def run_pipeline(region_filter=None):
 
             if send_resend_email(sub["email"], subject, html):
                 sent += 1
-                log_newsletter_send(sub["id"], region, date_str, status="sent")
+                log_newsletter_send(sub["id"], region, date_key, status="sent")
             else:
-                log_newsletter_send(sub["id"], region, date_str, status="failed", error_message="Resend API failed")
+                log_newsletter_send(sub["id"], region, date_key, status="failed", error_message="Resend API failed")
             time.sleep(0.6)
 
     print(f"\n✅ Done! Sent to {sent}/{total_targeted} subscribers across {len(regions_to_send)} region(s).")
