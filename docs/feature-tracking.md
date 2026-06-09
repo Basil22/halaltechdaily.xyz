@@ -1,13 +1,15 @@
 # Halal Tech Daily — Feature Tracking
 # Last updated: June 7, 2026
 
-## Deployment Workflow
+## Deployment Workflow (MANDATORY — NO EXCEPTIONS)
 1. Create feature branch
 2. Test on EC2 port 8081 (staging) — `./staging.sh start`
-3. Basil approves
+3. Basil tests and explicitly approves
 4. Create PR on GitHub
 5. Merge to main
 6. Deploy to production (port 8080) — `sudo systemctl restart newsletter`
+
+⚠️ **NEVER push directly to main or deploy to production without Basil's explicit approval. No exceptions — not even for "small" fixes.**
 
 ## Infrastructure
 - [x] Landing page + signup + double opt-in
