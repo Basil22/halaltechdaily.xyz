@@ -23,11 +23,8 @@ IST = timezone(timedelta(hours=5, minutes=30))
 # Set active announcement here. Leave empty to show nothing.
 # expires_at is a UTC timestamp — after this, the banner auto-disables.
 WHATS_NEW = {
-    "title": "🌍 Regional Send Times",
-    "description": "Pick your region and get the newsletter at 8:30 AM in your part of the world.",
-    "link_text": "Set your region →",
-    "link_url": "https://halaltechdaily.xyz/preferences",
-    "expires_at": None,  # set to e.g. int(time.time()) + 172800 for 2 days
+    # Disabled until next feature announcement
+    # Set active announcement above. Leave title empty to show nothing.
 }
 
 
