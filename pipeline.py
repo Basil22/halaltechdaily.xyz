@@ -499,7 +499,11 @@ def run_pipeline(region_filter=None):
     # Check which regions are currently in their 8:30 AM send window
     if region_filter:
         # Cron job targeted a specific region — only send to that region
-        active_regions = [region_filter] if region_filter in get_regions_for_current_hour() else []
+        force_send = "--force" in sys.argv
+        if force_send or region_filter in get_regions_for_current_hour():
+            active_regions = [region_filter]
+        else:
+            active_regions = []
         if not active_regions:
             print(f"\n⏰ {region_filter} is not in the 8:30 AM window right now. Skipping.")
             return
