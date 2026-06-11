@@ -1,6 +1,6 @@
 """
-Friday (Jumu'ah) content for the Halal Tech Daily newsletter.
-Includes hadith, sunnah reminders, and blessings of Friday.
+Friday content for the Halal Tech Daily newsletter.
+Includes hadith, sunnah reminders, and blessings.
 """
 
 # Main hadith for the Friday header
