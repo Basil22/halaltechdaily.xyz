@@ -24,8 +24,8 @@ IST = timezone(timedelta(hours=5, minutes=30))
 # Set active announcement here. Leave empty to show nothing.
 # expires_at is a UTC timestamp — after this, the banner auto-disables.
 WHATS_NEW = {
-    "title": "🕌 Friday Jumu'ah Reminders",
-    "description": "Every Friday, you'll now see a special Jumu'ah Mubarak section with sunnah reminders and blessings. If you don't need it, you can turn it off in your preferences.",
+    "title": "🕌 Friday Reminder",
+    "description": "Every Friday, you'll now see a special Friday section with sunnah reminders and blessings. If you don't need it, you can turn it off in your preferences.",
     "link_url": "https://halaltechdaily.xyz/preferences",
     "link_text": "Manage preferences →",
     "expires_at": 1781784890,  # Expires June 18, 2026 (1 week)
@@ -52,7 +52,7 @@ def get_whats_new_html(prefs_url=None):
 
 
 def get_friday_html(friday_enabled=True):
-    """Return HTML for the Friday Jumu'ah section, or empty string if not Friday or disabled."""
+    """Return HTML for the Friday section, or empty string if not Friday or disabled."""
     if not friday_enabled:
         return ""
     now = datetime.now(IST)
@@ -83,7 +83,7 @@ def get_friday_html(friday_enabled=True):
     return f"""
         <tr><td style="padding:8px 0 16px 0;">
             <table width="100%" cellpadding="0" cellspacing="0"><tr><td style="background:linear-gradient(135deg, #0f1f0f 0%, #1a1a0f 100%); border:1px solid #2a3a1a; border-radius:8px; padding:18px 24px;">
-                <p style="color:#fbbf24; font-size:11px; font-weight:700; margin:0 0 4px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; text-transform:uppercase; letter-spacing:1.5px;">🕌 Jumu'ah Mubarak</p>
+                <p style="color:#fbbf24; font-size:11px; font-weight:700; margin:0 0 4px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; text-transform:uppercase; letter-spacing:1.5px;">🕌 Friday Reminder</p>
                 <p style="color:#ccc; font-size:13px; margin:0 0 12px; line-height:1.6; font-family:Georgia,'Times New Roman',serif;">"<em>{FRIDAY_HADITH["text"]}</em>" &mdash; {FRIDAY_HADITH["source"]}</p>
                 <p style="color:#888; font-size:12px; margin:0 0 14px; line-height:1.5; font-family:Georgia,'Times New Roman',serif;">{FRIDAY_QURAN["text"]} &mdash; <em>{FRIDAY_QURAN["source"]} {FRIDAY_QURAN["ref"]}</em></p>
                 <p style="color:#fbbf24; font-size:12px; font-weight:700; margin:0 0 8px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; text-transform:uppercase; letter-spacing:1px;">Easy Sunnah for Great Reward</p>
