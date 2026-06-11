@@ -118,6 +118,9 @@ def insert_subscriber(email, token, region="South Asia"):
     conn.commit()
     conn.close()
 
+    # Run migrations
+    migrate_friday_preference()
+
 
 def get_subscriber_by_email(email):
     conn = get_db()
@@ -146,7 +149,7 @@ def delete_subscriber(email):
 
 # ── Preference helpers ──────────────────────────────────────────────
 
-DEFAULT_TOPICS = ["tech", "startups", "devtools", "security", "bigtech", "cloud", "general", "spotlight", "hadith"]
+DEFAULT_TOPICS = ["tech", "startups", "devtools", "security", "bigtech", "cloud", "general", "spotlight", "hadith", "friday"]
 
 DEFAULT_SOURCES = [
     "hacker_news", "techcrunch", "ars_technica", "lobsters", "inc42",
@@ -185,6 +188,30 @@ def set_default_preferences(subscriber_id):
         )
     conn.commit()
     conn.close()
+
+
+def migrate_friday_preference():
+    """One-time migration: enable 'friday' topic for all existing subscribers."""
+    conn = get_db()
+    # Get all confirmed subscriber IDs
+    subs = conn.execute("SELECT id FROM subscribers WHERE confirmed = 1").fetchall()
+    count = 0
+    for sub in subs:
+        # Check if they already have a friday preference set
+        existing = conn.execute(
+            "SELECT 1 FROM subscriber_preferences WHERE subscriber_id = ? AND preference_type = 'topic' AND preference_key = 'friday'",
+            (sub["id"],)
+        ).fetchone()
+        if not existing:
+            conn.execute(
+                "INSERT INTO subscriber_preferences (subscriber_id, preference_type, preference_key, enabled) VALUES (?, 'topic', 'friday', 1)",
+                (sub["id"],)
+            )
+            count += 1
+    conn.commit()
+    conn.close()
+    if count > 0:
+        print(f"  ✓ Migrated {count} subscribers: added 'friday' topic preference (enabled)")
 
 
 def get_subscriber_token(subscriber_id):

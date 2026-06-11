@@ -24,8 +24,11 @@ IST = timezone(timedelta(hours=5, minutes=30))
 # Set active announcement here. Leave empty to show nothing.
 # expires_at is a UTC timestamp — after this, the banner auto-disables.
 WHATS_NEW = {
-    # Disabled until next feature announcement
-    # Set active announcement above. Leave title empty to show nothing.
+    "title": "🕌 Friday Jumu'ah Reminders",
+    "description": "Every Friday, you'll now see a special Jumu'ah Mubarak section with sunnah reminders and blessings. If you don't need it, you can turn it off in your <a href=\"https://halaltechdaily.xyz/preferences\" style=\"color:#4ade80; text-decoration:none; font-weight:600;\">preferences</a>.",
+    "link_url": "https://halaltechdaily.xyz/preferences",
+    "link_text": "Manage preferences →",
+    "expires_at": 1750377600,  # Expires June 20, 2026 (1 week)
 }
 
 
@@ -47,8 +50,10 @@ def get_whats_new_html():
         </td></tr>"""
 
 
-def get_friday_html():
-    """Return HTML for the Friday Jumu'ah section, or empty string if not Friday."""
+def get_friday_html(friday_enabled=True):
+    """Return HTML for the Friday Jumu'ah section, or empty string if not Friday or disabled."""
+    if not friday_enabled:
+        return ""
     now = datetime.now(IST)
     if now.weekday() != 4:  # 4 = Friday
         return ""
@@ -606,9 +611,6 @@ def run_pipeline(region_filter=None):
     # Generate What's New HTML once (shared across all regions)
     whats_new_html = get_whats_new_html()
 
-    # Generate Friday Jumu'ah HTML once (shared across all regions)
-    friday_html = get_friday_html()
-
     for region in regions_to_send:
         region_subs = get_subscribers_by_region(region)
         if not region_subs:
@@ -691,11 +693,14 @@ def run_pipeline(region_filter=None):
             # Hadith
             email_hadith = hadith if topic_prefs.get("hadith") is not False else None
 
+            # Friday Jumu'ah box (per-subscriber preference)
+            sub_friday_html = get_friday_html(friday_enabled=topic_prefs.get("friday") is not False)
+
             # Build personalized email
             sub_token = get_subscriber_token(sub["id"])
             prefs_url = f"https://halaltechdaily.xyz/preferences?token={sub_token}" if sub_token else f"https://halaltechdaily.xyz/preferences?email={sub['email']}"
             unsub_url = f"https://halaltechdaily.xyz/unsubscribe?email={sub['email']}"
-            html = build_email(sections_html, spotlight_html, date_str, email_hadith, prefs_url, unsub_url, whats_new_html=whats_new_html, friday_html=friday_html)
+            html = build_email(sections_html, spotlight_html, date_str, email_hadith, prefs_url, unsub_url, whats_new_html=whats_new_html, friday_html=sub_friday_html)
 
             if send_resend_email(sub["email"], subject, html):
                 sent += 1
@@ -715,7 +720,8 @@ def run_pipeline(region_filter=None):
 
     # Save to archive (use a generic version without personal links)
     try:
-        archive_html = build_email(_archive_sections, _archive_spotlight, date_str, hadith, preview_mode=True, whats_new_html=whats_new_html, friday_html=friday_html)
+        archive_friday_html = get_friday_html(friday_enabled=True)
+        archive_html = build_email(_archive_sections, _archive_spotlight, date_str, hadith, preview_mode=True, whats_new_html=whats_new_html, friday_html=archive_friday_html)
         save_newsletter_to_archive(date_str, archive_html, article_count=_archive_article_num)
         print(f"📦 Archived edition for {date_str}")
     except Exception as e:
