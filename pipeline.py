@@ -321,18 +321,18 @@ def build_email(sections_html, spotlight_html, date_str, hadith, prefs_url=None,
             flags=re.DOTALL
         )
 
-    # Replace Friday Jumu'ah section
+    # Replace Friday section
     if friday_html:
         template = re.sub(
-            r"<!-- Friday Jumu'ah -->.*?<!-- /Friday Jumu'ah -->",
-            f"<!-- Friday Jumu'ah -->{friday_html}<!-- /Friday Jumu'ah -->",
+            r"<!-- Friday section -->.*?<!-- /Friday section -->",
+            f"<!-- Friday section -->{friday_html}<!-- /Friday section -->",
             template,
             flags=re.DOTALL
         )
     else:
         # Remove the Friday section entirely if empty (not Friday)
         template = re.sub(
-            r"<!-- Friday Jumu'ah -->.*?<!-- /Friday Jumu'ah -->",
+            r"<!-- Friday section -->.*?<!-- /Friday section -->",
             '',
             template,
             flags=re.DOTALL
