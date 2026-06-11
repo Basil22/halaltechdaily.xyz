@@ -41,14 +41,12 @@ def get_whats_new_html(prefs_url=None):
         return ""
     link = prefs_url or WHATS_NEW.get("link_url", "https://halaltechdaily.xyz/preferences")
     link_text = WHATS_NEW.get("link_text", "Manage preferences →")
-    # Build a proper button link
-    button_html = f"""<a href="{link}" style="display:inline-block;margin-top:12px;padding:8px 20px;background:#4ade80;color:#0a0a0a;border-radius:6px;font-size:13px;font-weight:600;text-decoration:none;font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">{link_text}</a>"""
     return f"""
         <tr><td style="padding:8px 0 16px 0;">
-            <table width="100%" cellpadding="0" cellspacing="0"><tr><td style="background:#0f1a0f; border:1px solid #1a3a1a; border-radius:8px; padding:18px 24px; text-align:center;">
-                <p style="color:#4ade80; font-size:11px; font-weight:700; margin:0 0 8px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; text-transform:uppercase; letter-spacing:1.5px;">✨ What's New</p>
-                <p style="color:#ccc; font-size:14px; margin:0 0 4px; line-height:1.6; font-family:Georgia,'Times New Roman',serif;">{WHATS_NEW["description"]}</p>
-                <div style="text-align:center;">{button_html}</div>
+            <table width="100%" cellpadding="0" cellspacing="0"><tr><td style="text-align:center;">
+                <p style="color:#4ade80; font-size:11px; font-weight:700; margin:0 0 6px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; text-transform:uppercase; letter-spacing:1.5px;">✨ What's New</p>
+                <p style="color:#ccc; font-size:14px; margin:0 0 10px; line-height:1.6; font-family:Georgia,'Times New Roman',serif;">{WHATS_NEW["description"]}</p>
+                <a href="{link}" style="display:inline-block;padding:7px 18px;background:#4ade80;color:#0a0a0a;border-radius:6px;font-size:13px;font-weight:600;text-decoration:none;font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">{link_text}</a>
             </td></tr></table>
         </td></tr>"""
 
