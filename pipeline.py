@@ -16,6 +16,7 @@ from config import RESEND_API_KEY, FROM_EMAIL
 from db import get_confirmed_subscribers, get_db, get_subscriber_token, get_approved_flags, save_newsletter_to_archive, get_subscribers_by_region, get_regions_for_current_hour, log_newsletter_send, init_newsletter_sends_table
 from data.hadiths import HADITHS
 from data.haram_keywords import is_halal_friendly, HARAM_TITLE_KEYWORDS
+from data.friday import FRIDAY_HADITH, FRIDAY_QURAN, SUNNAH_ACTIONS, FRIDAY_BLESSINGS
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
@@ -42,6 +43,46 @@ def get_whats_new_html():
             <table width="100%" cellpadding="0" cellspacing="0"><tr><td style="background:#0f1a0f; border:1px solid #1a3a1a; border-radius:8px; padding:18px 24px;">
                 <p style="color:#4ade80; font-size:11px; font-weight:700; margin:0 0 8px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; text-transform:uppercase; letter-spacing:1.5px;">✨ What's New</p>
                 <p style="color:#ccc; font-size:14px; margin:0; line-height:1.6; font-family:Georgia,'Times New Roman',serif;">{WHATS_NEW["description"]} <a href="{link}" style="color:#4ade80; text-decoration:none; font-weight:600;">{WHATS_NEW.get("link_text", "Learn more →")}</a></p>
+            </td></tr></table>
+        </td></tr>"""
+
+
+def get_friday_html():
+    """Return HTML for the Friday Jumu'ah section, or empty string if not Friday."""
+    now = datetime.now(IST)
+    if now.weekday() != 4:  # 4 = Friday
+        return ""
+
+    # Build sunnah items
+    sunnah_items = ""
+    for item in SUNNAH_ACTIONS:
+        sunnah_items += f"""
+            <tr><td style="padding:8px 0; border-bottom:1px solid #1a2a1a;">
+                <table width="100%" cellpadding="0" cellspacing="0">
+                    <tr>
+                        <td style="font-size:16px; width:28px; vertical-align:top;">{item["icon"]}</td>
+                        <td style="color:#e0e0e0; font-size:14px; line-height:1.5; font-family:Georgia,'Times New Roman',serif;">{item["action"]}</td>
+                    </tr>
+                    <tr>
+                        <td></td>
+                        <td style="color:#666; font-size:11px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; padding-bottom:4px;">{item["reference"]}</td>
+                    </tr>
+                </table>
+            </td></tr>"""
+
+    # Pick a random blessing for variety
+    import random
+    blessing = random.choice(FRIDAY_BLESSINGS)
+
+    return f"""
+        <tr><td style="padding:8px 0 16px 0;">
+            <table width="100%" cellpadding="0" cellspacing="0"><tr><td style="background:linear-gradient(135deg, #0f1f0f 0%, #1a1a0f 100%); border:1px solid #2a3a1a; border-radius:8px; padding:18px 24px;">
+                <p style="color:#fbbf24; font-size:11px; font-weight:700; margin:0 0 4px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; text-transform:uppercase; letter-spacing:1.5px;">🕌 Jumu'ah Mubarak</p>
+                <p style="color:#ccc; font-size:13px; margin:0 0 12px; line-height:1.6; font-family:Georgia,'Times New Roman',serif;">"<em>{FRIDAY_HADITH["text"]}</em>" &mdash; {FRIDAY_HADITH["source"]}</p>
+                <p style="color:#888; font-size:12px; margin:0 0 14px; line-height:1.5; font-family:Georgia,'Times New Roman',serif;">{FRIDAY_QURAN["text"]} &mdash; <em>{FRIDAY_QURAN["source"]} {FRIDAY_QURAN["ref"]}</em></p>
+                <p style="color:#fbbf24; font-size:12px; font-weight:700; margin:0 0 8px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; text-transform:uppercase; letter-spacing:1px;">Easy Sunnah for Great Reward</p>
+                <table width="100%" cellpadding="0" cellspacing="0">{sunnah_items}</table>
+                <p style="color:#666; font-size:12px; margin:12px 0 0; line-height:1.5; font-family:Georgia,'Times New Roman',serif; font-style:italic;">"{blessing["text"]}" &mdash; <em>{blessing["source"]}</em></p>
             </td></tr></table>
         </td></tr>"""
 
@@ -214,7 +255,7 @@ SOURCE_KEY_MAP = {
 }
 
 
-def build_email(sections_html, spotlight_html, date_str, hadith, prefs_url=None, unsub_url=None, preview_mode=False, whats_new_html=""):
+def build_email(sections_html, spotlight_html, date_str, hadith, prefs_url=None, unsub_url=None, preview_mode=False, whats_new_html="", friday_html=""):
     with open("/home/ec2-user/newsletter/email_templates/newsletter.html") as f:
         template = f.read()
     hadith_html = ""
@@ -260,15 +301,32 @@ def build_email(sections_html, spotlight_html, date_str, hadith, prefs_url=None,
     # Replace What's New section
     if whats_new_html:
         template = re.sub(
-            r'<!-- What\'s New -->.*?<!-- /What\'s New -->',
-            f'<!-- What\'s New -->{whats_new_html}<!-- /What\'s New -->',
+            r"<!-- What's New -->.*?<!-- /What's New -->",
+            f"<!-- What's New -->{whats_new_html}<!-- /What's New -->",
             template,
             flags=re.DOTALL
         )
     else:
         # Remove the What's New section entirely if empty
         template = re.sub(
-            r'<!-- What\'s New -->.*?<!-- /What\'s New -->',
+            r"<!-- What's New -->.*?<!-- /What's New -->",
+            '',
+            template,
+            flags=re.DOTALL
+        )
+
+    # Replace Friday Jumu'ah section
+    if friday_html:
+        template = re.sub(
+            r"<!-- Friday Jumu'ah -->.*?<!-- /Friday Jumu'ah -->",
+            f"<!-- Friday Jumu'ah -->{friday_html}<!-- /Friday Jumu'ah -->",
+            template,
+            flags=re.DOTALL
+        )
+    else:
+        # Remove the Friday section entirely if empty (not Friday)
+        template = re.sub(
+            r"<!-- Friday Jumu'ah -->.*?<!-- /Friday Jumu'ah -->",
             '',
             template,
             flags=re.DOTALL
@@ -548,6 +606,9 @@ def run_pipeline(region_filter=None):
     # Generate What's New HTML once (shared across all regions)
     whats_new_html = get_whats_new_html()
 
+    # Generate Friday Jumu'ah HTML once (shared across all regions)
+    friday_html = get_friday_html()
+
     for region in regions_to_send:
         region_subs = get_subscribers_by_region(region)
         if not region_subs:
@@ -634,7 +695,7 @@ def run_pipeline(region_filter=None):
             sub_token = get_subscriber_token(sub["id"])
             prefs_url = f"https://halaltechdaily.xyz/preferences?token={sub_token}" if sub_token else f"https://halaltechdaily.xyz/preferences?email={sub['email']}"
             unsub_url = f"https://halaltechdaily.xyz/unsubscribe?email={sub['email']}"
-            html = build_email(sections_html, spotlight_html, date_str, email_hadith, prefs_url, unsub_url, whats_new_html=whats_new_html)
+            html = build_email(sections_html, spotlight_html, date_str, email_hadith, prefs_url, unsub_url, whats_new_html=whats_new_html, friday_html=friday_html)
 
             if send_resend_email(sub["email"], subject, html):
                 sent += 1
@@ -654,7 +715,7 @@ def run_pipeline(region_filter=None):
 
     # Save to archive (use a generic version without personal links)
     try:
-        archive_html = build_email(_archive_sections, _archive_spotlight, date_str, hadith, preview_mode=True, whats_new_html=whats_new_html)
+        archive_html = build_email(_archive_sections, _archive_spotlight, date_str, hadith, preview_mode=True, whats_new_html=whats_new_html, friday_html=friday_html)
         save_newsletter_to_archive(date_str, archive_html, article_count=_archive_article_num)
         print(f"📦 Archived edition for {date_str}")
     except Exception as e:
