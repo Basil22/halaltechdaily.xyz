@@ -28,7 +28,7 @@ WHATS_NEW = {
     "description": "Every Friday, you'll now see a special Jumu'ah Mubarak section with sunnah reminders and blessings. If you don't need it, you can turn it off in your <a href=\"https://halaltechdaily.xyz/preferences\" style=\"color:#4ade80; text-decoration:none; font-weight:600;\">preferences</a>.",
     "link_url": "https://halaltechdaily.xyz/preferences",
     "link_text": "Manage preferences →",
-    "expires_at": 1750377600,  # Expires June 20, 2026 (1 week)
+    "expires_at": 1781784890,  # Expires June 18, 2026 (1 week)
 }
 
 
