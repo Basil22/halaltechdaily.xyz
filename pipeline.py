@@ -25,27 +25,30 @@ IST = timezone(timedelta(hours=5, minutes=30))
 # expires_at is a UTC timestamp — after this, the banner auto-disables.
 WHATS_NEW = {
     "title": "🕌 Friday Jumu'ah Reminders",
-    "description": "Every Friday, you'll now see a special Jumu'ah Mubarak section with sunnah reminders and blessings. If you don't need it, you can turn it off in your <a href=\"https://halaltechdaily.xyz/preferences\" style=\"color:#4ade80; text-decoration:none; font-weight:600;\">preferences</a>.",
+    "description": "Every Friday, you'll now see a special Jumu'ah Mubarak section with sunnah reminders and blessings. If you don't need it, you can turn it off in your preferences.",
     "link_url": "https://halaltechdaily.xyz/preferences",
     "link_text": "Manage preferences →",
     "expires_at": 1781784890,  # Expires June 18, 2026 (1 week)
 }
 
 
-def get_whats_new_html():
+def get_whats_new_html(prefs_url=None):
     """Return HTML for the What's New section, or empty string if expired/inactive."""
     import time as _time
     if not WHATS_NEW or not WHATS_NEW.get("title"):
         return ""
     if WHATS_NEW.get("expires_at") and _time.time() > WHATS_NEW["expires_at"]:
         return ""
-    link = WHATS_NEW.get("link_url", "")
-    link_html = f'<a href="{link}" style="color:#4ade80; text-decoration:none; font-weight:600;">{WHATS_NEW.get("link_text", "Learn more →")}</a>' if link else ""
+    link = prefs_url or WHATS_NEW.get("link_url", "https://halaltechdaily.xyz/preferences")
+    link_text = WHATS_NEW.get("link_text", "Manage preferences →")
+    # Build a proper button link
+    button_html = f"""<a href="{link}" style="display:inline-block;margin-top:12px;padding:8px 20px;background:#4ade80;color:#0a0a0a;border-radius:6px;font-size:13px;font-weight:600;text-decoration:none;font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">{link_text}</a>"""
     return f"""
         <tr><td style="padding:8px 0 16px 0;">
-            <table width="100%" cellpadding="0" cellspacing="0"><tr><td style="background:#0f1a0f; border:1px solid #1a3a1a; border-radius:8px; padding:18px 24px;">
+            <table width="100%" cellpadding="0" cellspacing="0"><tr><td style="background:#0f1a0f; border:1px solid #1a3a1a; border-radius:8px; padding:18px 24px; text-align:center;">
                 <p style="color:#4ade80; font-size:11px; font-weight:700; margin:0 0 8px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; text-transform:uppercase; letter-spacing:1.5px;">✨ What's New</p>
-                <p style="color:#ccc; font-size:14px; margin:0; line-height:1.6; font-family:Georgia,'Times New Roman',serif;">{WHATS_NEW["description"]} <a href="{link}" style="color:#4ade80; text-decoration:none; font-weight:600;">{WHATS_NEW.get("link_text", "Learn more →")}</a></p>
+                <p style="color:#ccc; font-size:14px; margin:0 0 4px; line-height:1.6; font-family:Georgia,'Times New Roman',serif;">{WHATS_NEW["description"]}</p>
+                <div style="text-align:center;">{button_html}</div>
             </td></tr></table>
         </td></tr>"""
 
@@ -608,8 +611,8 @@ def run_pipeline(region_filter=None):
     total_targeted = 0
     subject = f"☀️ Halal Tech Daily — {date_str}"
 
-    # Generate What's New HTML once (shared across all regions)
-    whats_new_html = get_whats_new_html()
+    # Generate What's New HTML once (shared across all regions, without prefs link)
+    whats_new_html_base = get_whats_new_html()
 
     for region in regions_to_send:
         region_subs = get_subscribers_by_region(region)
@@ -700,7 +703,9 @@ def run_pipeline(region_filter=None):
             sub_token = get_subscriber_token(sub["id"])
             prefs_url = f"https://halaltechdaily.xyz/preferences?token={sub_token}" if sub_token else f"https://halaltechdaily.xyz/preferences?email={sub['email']}"
             unsub_url = f"https://halaltechdaily.xyz/unsubscribe?email={sub['email']}"
-            html = build_email(sections_html, spotlight_html, date_str, email_hadith, prefs_url, unsub_url, whats_new_html=whats_new_html, friday_html=sub_friday_html)
+            # Per-subscriber What's New with their personal preferences link
+            sub_whats_new_html = get_whats_new_html(prefs_url=prefs_url)
+            html = build_email(sections_html, spotlight_html, date_str, email_hadith, prefs_url, unsub_url, whats_new_html=sub_whats_new_html, friday_html=sub_friday_html)
 
             if send_resend_email(sub["email"], subject, html):
                 sent += 1
@@ -721,7 +726,7 @@ def run_pipeline(region_filter=None):
     # Save to archive (use a generic version without personal links)
     try:
         archive_friday_html = get_friday_html(friday_enabled=True)
-        archive_html = build_email(_archive_sections, _archive_spotlight, date_str, hadith, preview_mode=True, whats_new_html=whats_new_html, friday_html=archive_friday_html)
+        archive_html = build_email(_archive_sections, _archive_spotlight, date_str, hadith, preview_mode=True, whats_new_html=whats_new_html_base, friday_html=archive_friday_html)
         save_newsletter_to_archive(date_str, archive_html, article_count=_archive_article_num)
         print(f"📦 Archived edition for {date_str}")
     except Exception as e:
