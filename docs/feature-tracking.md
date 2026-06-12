@@ -53,7 +53,8 @@
   - Editor (content sections)
 
 ## Analytics
-- [ ] Email open/click tracking
+- [ ] Email open/click tracking — click-through rate per source, topic, and article; weekly + monthly admin report
+- [ ] Per-subscriber engagement score — identify most/least engaged readers over time
 
 ## Security
 - [ ] Weekly API key rotation — cron reminder to rotate keys every 7 days
