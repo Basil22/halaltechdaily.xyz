@@ -33,9 +33,15 @@
 - [ ] Muslim Creator of the Week — spotlight section
 - [ ] Discord channel news source
 
+## Bugs
+- [ ] Muslim Tech Wire RSS feed is dead (no new articles since May 2024) — replace with active Muslim tech sources (e.g. IlmFeed, The Muslim Vibe, Middle East Eye)
+- [ ] Community approved sources not fetched by pipeline — pipeline only uses hardcoded 10 sources, ignores `custom_sources` DB table. Subscribers who added sources never see articles from them.
+- [ ] Archive page shows per-user article personalization — archipelago detail pages show articles filtered by the first subscriber's prefs, not the general archive version
+
 ## Content & Curation
 - [x] Region-based send times — 8:30 AM per subscriber's region
 - [ ] Region-based curation — tag sources by region, 2x weight
+- [ ] RSS feed — static feed.xml, full content per item, feed discovery tag
 
 ## Delivery Channels
 - [x] Email (Resend)
@@ -53,7 +59,8 @@
   - Editor (content sections)
 
 ## Analytics
-- [ ] Email open/click tracking
+- [ ] Email open/click tracking — CTR per source, topic, and article; weekly + monthly admin report
+- [ ] Per-subscriber engagement score — identify most/least engaged readers over time
 
 ## Security
 - [ ] Weekly API key rotation — cron reminder to rotate keys every 7 days
