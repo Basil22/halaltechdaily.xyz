@@ -725,8 +725,9 @@ def run_pipeline(region_filter=None):
     try:
         archive_friday_html = get_friday_html(friday_enabled=True)
         archive_html = build_email(_archive_sections, _archive_spotlight, date_str, hadith, preview_mode=True, whats_new_html=whats_new_html_base, friday_html=archive_friday_html)
-        save_newsletter_to_archive(date_str, archive_html, article_count=_archive_article_num)
-        print(f"📦 Archived edition for {date_str}")
+        archive_date_str = now.strftime("%B %d, %Y")
+        save_newsletter_to_archive(archive_date_str, archive_html, article_count=_archive_article_num)
+        print(f"📦 Archived edition for {archive_date_str}")
     except Exception as e:
         print(f"⚠️ Archive save failed: {e}")
 

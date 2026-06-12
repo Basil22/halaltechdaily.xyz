@@ -311,12 +311,22 @@ def archive_listing():
     from collections import defaultdict
     grouped = defaultdict(list)
     for n in newsletters:
-        # date format: "June 05, 2026"
+        # date format: "June 05, 2026" (preferred) or "Friday, June 05, 2026" (legacy)
+        date_raw = n["date"]
         try:
-            dt = datetime.strptime(n["date"], "%B %d, %Y")
-            key = dt.strftime("%B %Y")  # e.g. "June 2026"
+            # Try without day name first
+            dt = datetime.strptime(date_raw, "%B %d, %Y")
         except ValueError:
-            key = n["date"]
+            try:
+                # Try with day name prefix
+                dt = datetime.strptime(date_raw, "%A, %B %d, %Y")
+            except ValueError:
+                key = date_raw
+                grouped[key].append(n)
+                continue
+        key = dt.strftime("%B %Y")  # e.g. "June 2026"
+        # Store a clean display date (without day name) for the template
+        n["date"] = dt.strftime("%B %d, %Y")
         grouped[key].append(n)
     return render_template("archive.html", grouped=grouped, total=len(newsletters))
 
@@ -324,13 +334,19 @@ def archive_listing():
 @app.route("/archive/<date_str>")
 def archive_detail(date_str):
     """View a specific archived newsletter edition."""
-    # date_str format: "June-05-2026" (URL-friendly)
-    # Convert to "June 05, 2026"
+    # date_str format: "June-05-2026" (URL-friendly) or "Friday,-June-05,-2026" (legacy)
     try:
         dt = datetime.strptime(date_str, "%B-%d-%Y")
-        date_formatted = dt.strftime("%B %d, %Y")
     except ValueError:
-        date_formatted = date_str.replace("-", " ")
+        try:
+            dt = datetime.strptime(date_str, "%A,-%B-%d-%Y")
+        except ValueError:
+            date_formatted = date_str.replace("-", " ").replace(",", "")
+            newsletter = get_archived_newsletter(date_formatted)
+            if not newsletter:
+                return render_template("archive.html", grouped={}, total=0, error="Edition not found."), 404
+            return render_template("archive_detail.html", newsletter=newsletter, date_str=date_formatted)
+    date_formatted = dt.strftime("%B %d, %Y")
     newsletter = get_archived_newsletter(date_formatted)
     if not newsletter:
         return render_template("archive.html", grouped={}, total=0, error="Edition not found."), 404
