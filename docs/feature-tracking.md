@@ -1,5 +1,5 @@
 # Halal Tech Daily — Feature Tracking
-# Last updated: June 7, 2026
+# Last updated: June 12, 2026
 
 ## Deployment Workflow (MANDATORY — NO EXCEPTIONS)
 1. Create feature branch
@@ -21,6 +21,10 @@
 - [x] EC2 24/7 — AWS scheduler deleted
 - [x] Staging workflow (port 8081)
 - [x] "What's New" section in email
+- [ ] Static landing page on S3/CloudFront (site stays up when EC2 is off)
+- [ ] PostgreSQL via RDS (managed DB with automated backups)
+- [ ] Search functionality
+- [ ] API rate limiting
 
 ## Community Features
 - [x] Subscriber preferences (topic + source toggles)
@@ -35,6 +39,7 @@
 
 ## Delivery Channels
 - [x] Email (Resend)
+- [ ] RSS feed — static feed.xml, full content per item, feed discovery tag
 - [ ] Telegram newsletter delivery
 - [ ] WhatsApp newsletter delivery
 
@@ -47,6 +52,13 @@
   - Community Manager (sources + subscriber count, no emails)
   - Editor (content sections)
 
+## Analytics
+- [ ] Email open/click tracking
+
+## Security
+- [ ] Weekly API key rotation — cron reminder to rotate keys every 7 days
+- [ ] Switch to direct provider (Anthropic/OpenAI) when monetizing
+
 ## Regions for Send Times
 - South Asia (Asia/Kolkata)
 - Middle East (Asia/Dubai)
@@ -58,10 +70,6 @@
 - East Asia (Asia/Tokyo)
 - Southeast Asia (Asia/Singapore)
 - Oceania (Australia/Sydney)
-
-## Security
-- [ ] Weekly API key rotation — cron reminder to rotate keys every 7 days
-- [ ] Switch to direct provider (Anthropic/OpenAI) when monetizing
 
 ## Notes
 - All features must have .md documentation in /docs
