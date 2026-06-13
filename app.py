@@ -14,11 +14,12 @@ from db import (
     add_custom_source, get_custom_sources, get_all_custom_sources,
     init_flagged_items_table, add_flagged_item, get_flagged_items,
     review_flagged_item,
-    get_community_sources, get_pending_community_sources,
-    review_community_source, get_subscriber_community_sources,
+    get_pending_community_sources, review_community_source,
+    get_subscriber_community_sources,
     save_newsletter_to_archive, get_archive_newsletters, get_archived_newsletter,
     get_subscriber_region_counts, REGIONS, get_newsletter_send_report,
     log_newsletter_send,
+    get_all_sources, admin_add_source, disable_source, enable_source,
 )
 
 app = Flask(__name__, template_folder="templates")
@@ -206,16 +207,17 @@ def admin():
                            region_stats=region_stats_html)
 
 
-@app.route("/admin/community-sources")
-def admin_community_sources():
-    """Admin page to review pending community source submissions."""
+@app.route("/admin/sources")
+def admin_sources():
+    """Admin page to manage all sources — add, enable, disable."""
     auth = request.authorization
     if not auth or auth.username != ADMIN_USER or auth.password != ADMIN_PASS:
         return unauthorized()
 
+    all_src = get_all_sources()
     pending = get_pending_community_sources()
-    approved = get_community_sources()
 
+    # Build pending HTML
     pending_html = ""
     for s in pending:
         created = datetime.fromtimestamp(s["created_at"]).strftime("%Y-%m-%d %H:%M") if s["created_at"] else "-"
@@ -243,25 +245,56 @@ def admin_community_sources():
             </td>
         </tr>"""
 
-    approved_html = ""
-    for s in approved:
-        created = datetime.fromtimestamp(s["created_at"]).strftime("%Y-%m-%d %H:%M") if s["created_at"] else "-"
-        type_badge = "📡 RSS" if s["source_type"] == "rss" else "🌐 Page"
-        name = s["source_name"] or s["source_url"]
-        approved_html += f"""
-        <tr>
-            <td><strong>{name}</strong></td>
-            <td style="color:#666;font-size:11px;word-break:break-all;">{s['source_url']}</td>
-            <td>{type_badge}</td>
-            <td>{created}</td>
-        </tr>"""
+    active_count = sum(1 for s in all_src if s["status"] == "active")
+    disabled_count = sum(1 for s in all_src if s["status"] == "disabled")
+    community_count = sum(1 for s in all_src if s["is_community"] == 1 and s["status"] == "active")
 
-    return render_template("admin_community_sources.html",
+    return render_template("admin_sources.html",
+        all_sources=all_src,
         pending_rows=pending_html,
-        approved_rows=approved_html,
         pending_count=len(pending),
-        approved_count=len(approved),
+        active_count=active_count,
+        disabled_count=disabled_count,
+        community_count=community_count,
+        total_count=len(all_src),
     )
+
+
+@app.route("/admin/sources/add", methods=["POST"])
+def admin_sources_add():
+    """Add a new source from the admin form."""
+    auth = request.authorization
+    if not auth or auth.username != ADMIN_USER or auth.password != ADMIN_PASS:
+        return unauthorized()
+
+    name = request.form.get("name", "").strip()
+    url = request.form.get("url", "").strip()
+    source_type = request.form.get("source_type", "rss").strip()
+    fetch_limit = int(request.form.get("fetch_limit", 8))
+
+    if not name or not url:
+        return "Name and URL required", 400
+
+    admin_add_source(name, url, source_type, fetch_limit)
+    return redirect("/admin/sources")
+
+
+@app.route("/admin/sources/toggle", methods=["POST"])
+def admin_sources_toggle():
+    """Enable or disable a source."""
+    auth = request.authorization
+    if not auth or auth.username != ADMIN_USER or auth.password != ADMIN_PASS:
+        return unauthorized()
+
+    source_id = int(request.form.get("source_id", 0))
+    action = request.form.get("action", "")
+
+    if action == "disable":
+        disable_source(source_id)
+    elif action == "enable":
+        enable_source(source_id)
+
+    return redirect("/admin/sources")
 
 
 @app.route("/admin/community-sources/review", methods=["POST"])
@@ -353,39 +386,7 @@ def archive_detail(date_str):
     return render_template("archive_detail.html", newsletter=newsletter, date_str=date_formatted)
 
 
-@app.route("/admin/sources")
-def admin_sources():
-    auth = request.authorization
-    if not auth or auth.username != ADMIN_USER or auth.password != ADMIN_PASS:
-        return unauthorized()
 
-    sources = get_all_custom_sources()
-    active = [s for s in sources if s["enabled"] == 1]
-    removed = [s for s in sources if s["enabled"] == 0]
-
-    return render_template("admin_sources.html", active=active, removed=removed, total=len(sources), datetime=datetime)
-
-
-@app.route("/admin/sources/toggle", methods=["POST"])
-def admin_sources_toggle():
-    """Toggle a custom source's enabled status (remove/restore)."""
-    auth = request.authorization
-    if not auth or auth.username != ADMIN_USER or auth.password != ADMIN_PASS:
-        return unauthorized()
-
-    source_id = int(request.form.get("source_id", 0))
-    action = request.form.get("action", "")
-    if not source_id or action not in ("remove", "restore"):
-        return jsonify({"error": "Invalid request"}), 400
-
-    conn = get_db()
-    if action == "remove":
-        conn.execute("UPDATE custom_sources SET enabled = 0 WHERE id = ?", (source_id,))
-    else:
-        conn.execute("UPDATE custom_sources SET enabled = 1 WHERE id = ?", (source_id,))
-    conn.commit()
-    conn.close()
-    return redirect("/admin/sources")
 
 
 @app.route("/preview")
