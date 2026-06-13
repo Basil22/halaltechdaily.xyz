@@ -20,7 +20,10 @@ cat_order = ["🤖 AI & Agents", "🚀 Startups & Funding", "🌍 MENA & Asia Te
 
 # Get Basil's actual token for the preferences link
 _token = get_subscriber_token(1)  # basilrasheed24@gmail.com has id=1
-PREFS_URL = f"https://halaltechdaily.xyz/preferences?token={_token}" if _token else "https://halaltechdaily.xyz/preferences"
+if _token:
+    PREFS_URL = f"https://halaltechdaily.xyz/preferences?token={_token}"
+else:
+    PREFS_URL = "https://halaltechdaily.xyz/preferences"
 UNSUB_URL = "https://halaltechdaily.xyz/unsubscribe?email=basilrasheed24@gmail.com"
 
 from datetime import datetime

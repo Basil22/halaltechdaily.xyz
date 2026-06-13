@@ -82,6 +82,13 @@
     <div class="msg error">{{ error }}</div>
     {% endif %}
 
+    {% if show_resend %}
+    <div class="msg" style="background:#111; border:1px solid #333; color:#888; display:block;">
+        <p style="margin-bottom:12px;">To manage your preferences, please use the link from your newsletter email.</p>
+        <p style="font-size:12px;">Can't find the email? <a href="/" style="color:#4ade80;">Subscribe</a> again and we'll send you a new one.</p>
+    </div>
+    {% endif %}
+
     {% if just_confirmed %}
     <div class="msg success">✅ You're subscribed! Choose what you want to receive below.</div>
     {% endif %}

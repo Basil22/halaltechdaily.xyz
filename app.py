@@ -179,8 +179,8 @@ def admin():
         return unauthorized()
 
     rows = get_all_subscribers()
-    confirmed = sum(1 for r in rows if r["confirmed"] == 1)
-    pending = sum(1 for r in rows if r["confirmed"] == 0)
+    confirmed_count = sum(1 for r in rows if r["confirmed"] == 1)
+    pending_count = sum(1 for r in rows if r["confirmed"] == 0)
     total = len(rows)
 
     # Region breakdown
@@ -191,56 +191,90 @@ def admin():
         if count > 0:
             region_stats_html += f'<div class="stat-box"><div class="number">{count}</div><div class="label">{region}</div></div>'
 
+    # Subscriber tables with serial numbers (not user IDs)
     confirmed_rows_html = ""
     pending_rows_html = ""
+    confirmed_serial = 0
+    pending_serial = 0
     for r in rows:
         created = datetime.fromtimestamp(r["created_at"]).strftime("%Y-%m-%d %H:%M") if r["created_at"] else "-"
         region = r["region"] or "—"
         if r["confirmed"] == 1:
+            confirmed_serial += 1
             confirmed_at = datetime.fromtimestamp(r["confirmed_at"]).strftime("%Y-%m-%d %H:%M") if r["confirmed_at"] else "-"
-            confirmed_rows_html += f"<tr><td>{r['id']}</td><td>{r['email']}</td><td>{region}</td><td>{created}</td><td>{confirmed_at}</td></tr>"
+            confirmed_rows_html += f"<tr><td>{confirmed_serial}</td><td>{r['email']}</td><td>{region}</td><td>{created}</td><td>{confirmed_at}</td></tr>"
         else:
-            pending_rows_html += f"<tr><td>{r['id']}</td><td>{r['email']}</td><td>{region}</td><td>{created}</td></tr>"
+            pending_serial += 1
+            pending_rows_html += f"<tr><td>{pending_serial}</td><td>{r['email']}</td><td>{region}</td><td>{created}</td></tr>"
 
-    return render_template("admin.html", confirmed=confirmed, pending=pending, total=total,
-                           confirmed_rows=confirmed_rows_html, pending_rows=pending_rows_html,
-                           region_stats=region_stats_html)
+    # Source stats
+    all_sources = get_all_sources()
+    active_sources = sum(1 for s in all_sources if s["status"] == "active")
+    community_sources = sum(1 for s in all_sources if s["is_community"] == 1 and s["status"] == "active")
+    pending_sources = len(get_pending_community_sources())
+
+    return render_template("admin.html",
+        confirmed=confirmed_count, pending=pending_count, total=total,
+        confirmed_rows=confirmed_rows_html, pending_rows=pending_rows_html,
+        region_stats=region_stats_html,
+        active_sources=active_sources, community_sources=community_sources,
+        pending_sources=pending_sources)
 
 
 @app.route("/admin/sources")
 def admin_sources():
-    """Admin page to manage all sources — add, enable, disable."""
+    """Admin page to manage all sources — active + removed tables."""
     auth = request.authorization
     if not auth or auth.username != ADMIN_USER or auth.password != ADMIN_PASS:
         return unauthorized()
 
     all_src = get_all_sources()
-    pending = get_pending_community_sources()
 
-    # Build pending HTML
-    pending_html = ""
-    for s in pending:
-        created = datetime.fromtimestamp(s["created_at"]).strftime("%Y-%m-%d %H:%M") if s["created_at"] else "-"
-        type_badge = "📡 RSS" if s["source_type"] == "rss" else "🌐 Page"
-        name = s["source_name"] or s["source_url"]
-        pending_html += f"""
+    # Build active sources HTML with serial numbers
+    active_html = ""
+    active_serial = 0
+    for s in all_src:
+        if s["status"] != "active":
+            continue
+        active_serial += 1
+        origin_tag = '<span class="tag tag-community">Community</span>' if s["is_community"] else '<span class="tag tag-default">Default</span>'
+        active_html += f"""
         <tr>
-            <td>{s['id']}</td>
-            <td><strong>{name}</strong></td>
-            <td style="color:#666;font-size:11px;word-break:break-all;">{s['source_url']}</td>
-            <td>{type_badge}</td>
-            <td>{s['subscriber_email']}</td>
-            <td>{created}</td>
+            <td>{active_serial}</td>
+            <td><strong>{s['name']}</strong></td>
+            <td style="color:#666;font-size:11px;word-break:break-all;max-width:250px;">{s['url'] or ''}</td>
+            <td>{s['source_type']}</td>
+            <td>{s['fetch_limit']}</td>
+            <td>{origin_tag}</td>
             <td>
-                <form method="POST" action="/admin/community-sources/review" style="display:inline;">
+                <form method="POST" action="/admin/sources/toggle" style="display:inline;">
                     <input type="hidden" name="source_id" value="{s['id']}">
-                    <input type="hidden" name="action" value="approved">
-                    <button type="submit" class="btn-approve">✓ Approve</button>
+                    <input type="hidden" name="action" value="disable">
+                    <button type="submit" class="btn-remove">Remove</button>
                 </form>
-                <form method="POST" action="/admin/community-sources/review" style="display:inline;">
+            </td>
+        </tr>"""
+
+    # Build removed/disabled sources HTML with serial numbers
+    disabled_html = ""
+    disabled_serial = 0
+    for s in all_src:
+        if s["status"] != "disabled":
+            continue
+        disabled_serial += 1
+        origin_tag = '<span class="tag tag-community">Community</span>' if s["is_community"] else '<span class="tag tag-default">Default</span>'
+        disabled_html += f"""
+        <tr>
+            <td>{disabled_serial}</td>
+            <td><strong>{s['name']}</strong></td>
+            <td style="color:#666;font-size:11px;word-break:break-all;max-width:250px;">{s['url'] or ''}</td>
+            <td>{s['source_type']}</td>
+            <td>{origin_tag}</td>
+            <td>
+                <form method="POST" action="/admin/sources/toggle" style="display:inline;">
                     <input type="hidden" name="source_id" value="{s['id']}">
-                    <input type="hidden" name="action" value="rejected">
-                    <button type="submit" class="btn-reject">✗ Reject</button>
+                    <input type="hidden" name="action" value="enable">
+                    <button type="submit" class="btn-restore">Restore</button>
                 </form>
             </td>
         </tr>"""
@@ -250,33 +284,12 @@ def admin_sources():
     community_count = sum(1 for s in all_src if s["is_community"] == 1 and s["status"] == "active")
 
     return render_template("admin_sources.html",
-        all_sources=all_src,
-        pending_rows=pending_html,
-        pending_count=len(pending),
+        active_rows=active_html,
+        disabled_rows=disabled_html,
         active_count=active_count,
         disabled_count=disabled_count,
         community_count=community_count,
-        total_count=len(all_src),
     )
-
-
-@app.route("/admin/sources/add", methods=["POST"])
-def admin_sources_add():
-    """Add a new source from the admin form."""
-    auth = request.authorization
-    if not auth or auth.username != ADMIN_USER or auth.password != ADMIN_PASS:
-        return unauthorized()
-
-    name = request.form.get("name", "").strip()
-    url = request.form.get("url", "").strip()
-    source_type = request.form.get("source_type", "rss").strip()
-    fetch_limit = int(request.form.get("fetch_limit", 8))
-
-    if not name or not url:
-        return "Name and URL required", 400
-
-    admin_add_source(name, url, source_type, fetch_limit)
-    return redirect("/admin/sources")
 
 
 @app.route("/admin/sources/toggle", methods=["POST"])
@@ -297,6 +310,76 @@ def admin_sources_toggle():
     return redirect("/admin/sources")
 
 
+@app.route("/admin/community-sources")
+def admin_community_sources():
+    """Admin page to add sources and approve/reject pending submissions."""
+    auth = request.authorization
+    if not auth or auth.username != ADMIN_USER or auth.password != ADMIN_PASS:
+        return unauthorized()
+
+    message = request.args.get("message", None)
+
+    # Get pending community sources
+    pending = get_pending_community_sources()
+
+    # Build pending approvals HTML with serial numbers
+    pending_html = ""
+    pending_serial = 0
+    for s in pending:
+        pending_serial += 1
+        created = datetime.fromtimestamp(s["created_at"]).strftime("%Y-%m-%d %H:%M") if s["created_at"] else "-"
+        type_badge = "📡 RSS" if s["source_type"] == "rss" else "🌐 Page"
+        name = s["source_name"] or s["source_url"]
+        pending_html += f"""
+        <tr>
+            <td>{pending_serial}</td>
+            <td><strong>{name}</strong></td>
+            <td style="color:#666;font-size:11px;word-break:break-all;">{s['source_url']}</td>
+            <td>{type_badge}</td>
+            <td>{s['subscriber_email']}</td>
+            <td>{created}</td>
+            <td>
+                <form method="POST" action="/admin/community-sources/review" style="display:inline;">
+                    <input type="hidden" name="source_id" value="{s['id']}">
+                    <input type="hidden" name="action" value="approved">
+                    <button type="submit" class="btn-approve">✓ Approve</button>
+                </form>
+                <form method="POST" action="/admin/community-sources/review" style="display:inline;">
+                    <input type="hidden" name="source_id" value="{s['id']}">
+                    <input type="hidden" name="action" value="rejected">
+                    <button type="submit" class="btn-reject">✗ Reject</button>
+                </form>
+            </td>
+        </tr>"""
+
+    return render_template("admin_add_source.html",
+        message=message,
+        pending_rows=pending_html,
+        pending_count=len(pending),
+    )
+
+
+@app.route("/admin/community-sources/add", methods=["POST"])
+def admin_community_sources_add():
+    """Add a new source from the admin form (goes directly to newsletter_sources as active)."""
+    auth = request.authorization
+    if not auth or auth.username != ADMIN_USER or auth.password != ADMIN_PASS:
+        return unauthorized()
+
+    name = request.form.get("name", "").strip()
+    url = request.form.get("url", "").strip()
+
+    if not name or not url:
+        return redirect("/admin/community-sources")
+
+    # Add directly to newsletter_sources as active (admin-added, not community)
+    try:
+        admin_add_source(name, url, "rss", 6)
+        return redirect("/admin/community-sources?message=✅ Source added successfully!")
+    except Exception:
+        return redirect("/admin/community-sources?message=❌ Error adding source.")
+
+
 @app.route("/admin/community-sources/review", methods=["POST"])
 def admin_community_sources_review():
     """Approve or reject a community source submission."""
@@ -312,7 +395,8 @@ def admin_community_sources_review():
         return "Missing source ID", 400
 
     review_community_source(source_id, action)
-    return redirect("/admin/community-sources")
+    msg = "✅ Source approved!" if action == "approved" else "🗑 Source rejected."
+    return redirect(f"/admin/community-sources?message={msg}")
 
 
 @app.route("/api/community-sources")
@@ -419,6 +503,9 @@ def preferences_page():
         row = None
     conn.close()
     if not row:
+        # No token/email provided — show a friendly message with a link to resend
+        if not token and not email:
+            return render_template("preferences.html", error=None, email="", prefs=None, show_resend=True)
         return render_template("preferences.html", error="Please use the link from your email.", email=email, prefs=None)
     prefs = get_preferences(row["id"])
     return render_template("preferences.html", email=row["email"], token=token, prefs=prefs)
