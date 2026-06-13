@@ -431,12 +431,31 @@ def get_pending_community_sources():
 
 
 def review_community_source(source_id, action):
-    """Approve or reject a community source. action: 'approved' or 'rejected'."""
+    """Approve or reject a community source. action: 'approved' or 'rejected'.
+    When approved, also adds to newsletter_sources table for pipeline fetching."""
     conn = get_db()
     conn.execute(
         "UPDATE custom_sources SET status = ?, reviewed_at = ? WHERE id = ?",
         (action, int(__import__("time").time()), source_id)
     )
+
+    # If approved, add to newsletter_sources for pipeline fetching
+    if action == "approved":
+        row = conn.execute(
+            "SELECT source_name, source_url, source_type, subscriber_id FROM custom_sources WHERE id = ?",
+            (source_id,)
+        ).fetchone()
+        if row:
+            now = int(__import__("time").time())
+            conn.execute(
+                """INSERT OR IGNORE INTO newsletter_sources
+                   (name, url, source_type, fetch_limit, is_community, status,
+                    added_by_subscriber_id, created_at)
+                   VALUES (?, ?, ?, ?, 1, 'active', ?, ?)""",
+                (row["source_name"], row["source_url"], row["source_type"], 8,
+                 row["subscriber_id"], now)
+            )
+
     conn.commit()
     conn.close()
 
@@ -910,4 +929,33 @@ def get_default_source_keys():
             key = key.replace("__", "_")
         keys.append(key)
     return keys
+
+
+def get_all_sources():
+    """Get all sources (active + disabled) for admin page.
+    Returns list of dicts: {id, name, url, source_type, fetch_limit, is_community, status}"""
+    conn = get_db()
+    rows = conn.execute("""
+        SELECT id, name, url, source_type, fetch_limit, is_community, status
+        FROM newsletter_sources
+        ORDER BY is_community ASC, status ASC, id ASC
+    """).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def admin_add_source(name, url, source_type="rss", fetch_limit=6):
+    """Add a new source from the admin page. Returns the new row id."""
+    conn = get_db()
+    now = int(__import__("time").time())
+    conn.execute(
+        """INSERT INTO newsletter_sources
+           (name, url, source_type, fetch_limit, is_community, status, created_at)
+           VALUES (?, ?, ?, ?, 0, 'active', ?)""",
+        (name, url, source_type, fetch_limit, now)
+    )
+    conn.commit()
+    row_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+    conn.close()
+    return row_id
 
