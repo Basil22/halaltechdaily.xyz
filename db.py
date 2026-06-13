@@ -72,6 +72,21 @@ def init_db():
             created_at INTEGER NOT NULL
         )
     """)
+    # Create unified sources table
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS newsletter_sources (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            url TEXT,
+            source_type TEXT DEFAULT 'rss' CHECK(source_type IN ('rss', 'hn', 'api')),
+            fetch_limit INTEGER DEFAULT 6,
+            is_community INTEGER DEFAULT 0,
+            status TEXT DEFAULT 'active' CHECK(status IN ('active', 'disabled', 'pending')),
+            added_by_subscriber_id INTEGER,
+            created_at INTEGER NOT NULL,
+            FOREIGN KEY (added_by_subscriber_id) REFERENCES subscribers(id) ON DELETE SET NULL
+        )
+    """)
     conn.commit()
     conn.close()
 
@@ -174,14 +189,21 @@ def get_preferences(subscriber_id):
 
 
 def set_default_preferences(subscriber_id):
-    """Set all default topics and sources to enabled for a new subscriber."""
+    """Set all default topics and sources to enabled for a new subscriber.
+    Sources are pulled dynamically from newsletter_sources table."""
     conn = get_db()
+    # Topics are still static
+    DEFAULT_TOPICS = ["tech", "startups", "devtools", "security", "bigtech",
+                      "cloud", "general", "spotlight", "hadith", "friday"]
     for key in DEFAULT_TOPICS:
         conn.execute(
             "INSERT OR IGNORE INTO subscriber_preferences (subscriber_id, preference_type, preference_key, enabled) VALUES (?, 'topic', ?, 1)",
             (subscriber_id, key)
         )
-    for key in DEFAULT_SOURCES:
+    # Sources come from the DB — all active sources (default + approved community)
+    # Use get_source_key_map() which returns {name: key} for all active sources
+    source_key_map = get_source_key_map()
+    for key in source_key_map.values():
         conn.execute(
             "INSERT OR IGNORE INTO subscriber_preferences (subscriber_id, preference_type, preference_key, enabled) VALUES (?, 'source', ?, 1)",
             (subscriber_id, key)
@@ -769,4 +791,123 @@ def get_newsletter_send_report(date_str=None):
             report["not_sent"].append(sub_dict)
 
     return report
+
+
+# ── Unified Source Management (newsletter_sources table) ─────────────
+
+def init_newsletter_sources_table():
+    """Create the newsletter_sources table if it doesn't exist."""
+    conn = get_db()
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS newsletter_sources (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            url TEXT,
+            source_type TEXT DEFAULT 'rss' CHECK(source_type IN ('rss', 'hn', 'api')),
+            fetch_limit INTEGER DEFAULT 6,
+            is_community INTEGER DEFAULT 0,
+            status TEXT DEFAULT 'active' CHECK(status IN ('active', 'disabled', 'pending')),
+            added_by_subscriber_id INTEGER,
+            created_at INTEGER NOT NULL,
+            FOREIGN KEY (added_by_subscriber_id) REFERENCES subscribers(id) ON DELETE SET NULL
+        )
+    """)
+    conn.commit()
+    conn.close()
+
+
+def get_all_active_sources():
+    """Get all active sources (default + approved community).
+    Returns list of dicts: {id, name, url, source_type, fetch_limit, is_community}"""
+    conn = get_db()
+    rows = conn.execute("""
+        SELECT id, name, url, source_type, fetch_limit, is_community
+        FROM newsletter_sources
+        WHERE status = 'active'
+        ORDER BY is_community ASC, id ASC
+    """).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def get_source_by_name(name):
+    """Get a source by name. Returns dict or None."""
+    conn = get_db()
+    row = conn.execute(
+        "SELECT * FROM newsletter_sources WHERE name = ?", (name,)
+    ).fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def add_newsletter_source(name, url, source_type="rss", fetch_limit=6,
+                          is_community=False, added_by_subscriber_id=None):
+    """Add a new source to newsletter_sources. Returns the new row id."""
+    conn = get_db()
+    now = int(__import__("time").time())
+    conn.execute(
+        """INSERT INTO newsletter_sources
+           (name, url, source_type, fetch_limit, is_community, status,
+            added_by_subscriber_id, created_at)
+           VALUES (?, ?, ?, ?, ?, 'active', ?, ?)""",
+        (name, url, source_type, fetch_limit, 1 if is_community else 0,
+         added_by_subscriber_id, now)
+    )
+    conn.commit()
+    row_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+    conn.close()
+    return row_id
+
+
+def disable_source(source_id):
+    """Disable a source (soft delete). status='disabled'."""
+    conn = get_db()
+    conn.execute(
+        "UPDATE newsletter_sources SET status = 'disabled' WHERE id = ?",
+        (source_id,)
+    )
+    conn.commit()
+    conn.close()
+
+
+def enable_source(source_id):
+    """Re-enable a disabled source."""
+    conn = get_db()
+    conn.execute(
+        "UPDATE newsletter_sources SET status = 'active' WHERE id = ?",
+        (source_id,)
+    )
+    conn.commit()
+    conn.close()
+
+
+def get_source_key_map():
+    """Return dict mapping source name → preference key for subscriber_preferences.
+    e.g. {'Hacker News': 'hacker_news', 'TechCrunch': 'techcrunch', ...}"""
+    sources = get_all_active_sources()
+    m = {}
+    for s in sources:
+        key = s["name"].lower().replace(" ", "_").replace("-", "_").replace("&", "and")
+        # Clean up multiple underscores
+        while "__" in key:
+            key = key.replace("__", "_")
+        m[s["name"]] = key
+    return m
+
+
+def get_default_source_keys():
+    """Return list of preference keys for all active default (non-community) sources."""
+    conn = get_db()
+    rows = conn.execute("""
+        SELECT name FROM newsletter_sources
+        WHERE status = 'active' AND is_community = 0
+    """).fetchall()
+    conn.close()
+    keys = []
+    for r in rows:
+        key = r["name"].lower().replace(" ", "_").replace("-", "_").replace("&", "and")
+        while "__" in key:
+            key = key.replace("__", "_")
+        keys.append(key)
+    return keys
 
