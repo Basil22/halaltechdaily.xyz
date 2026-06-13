@@ -357,16 +357,20 @@ Edit `email_templates/newsletter.html` for email design changes. Uses inline CSS
 
 ## Future Improvements
 
-- [x] ~~Community sources — shared source pool with admin approval~~
-- [x] ~~Timezone-aware delivery time on landing page~~
-- [ ] Static landing page on S3/CloudFront (site stays up when EC2 is off)
-- [ ] PostgreSQL via RDS (managed DB with automated backups)
-- [ ] Archive page (`/archive`) for past newsletters
-- [ ] Muslim Creator of the Week section
-- [ ] Region-based article curation
-- [ ] Search functionality
-- [ ] API rate limiting
-- [ ] Email open/click tracking
+See **[docs/feature-tracking.md](docs/feature-tracking.md)** for the full consolidated feature checklist.
+
+Completed:
+- [x] Community sources — shared source pool with admin approval
+- [x] Timezone-aware delivery time on landing page
+
+Pending (16 items across 7 categories):
+- Infrastructure: Static landing page (S3/CloudFront), PostgreSQL (RDS), Search, API rate limiting
+- Community: Muslim Creator of the Week, Discord news source
+- Content: Region-based curation
+- Delivery: RSS feed, Telegram, WhatsApp
+- Admin: Role-based access control
+- Analytics: Email open/click tracking
+- Security: Weekly API key rotation, switch to direct provider
 
 ---
 
