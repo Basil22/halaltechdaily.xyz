@@ -1,5 +1,5 @@
 # Halal Tech Daily — Feature Tracking
-# Last updated: June 12, 2026
+# Last updated: June 13, 2026
 
 ## Deployment Workflow (MANDATORY — NO EXCEPTIONS)
 1. Create feature branch
@@ -34,9 +34,17 @@
 - [ ] Discord channel news source
 
 ## Bugs
-- [ ] Muslim Tech Wire RSS feed is dead (no new articles since May 2024) — replace with active Muslim tech sources (e.g. IlmFeed, The Muslim Vibe, Middle East Eye)
-- [ ] Community approved sources not fetched by pipeline — pipeline only uses hardcoded 10 sources, ignores `custom_sources` DB table. Subscribers who added sources never see articles from them.
-- [ ] Archive page shows per-user article personalization — archipelago detail pages show articles filtered by the first subscriber's prefs, not the general archive version
+- [x] Muslim Tech Wire RSS feed is dead — replaced with 5 active Muslim/MENA news sources (Islamic Voice, The Islamic Information, Islam Awareness, Muslim Matters, Islamic College). Muslim Tech Wire disabled in DB.
+- [x] Community approved sources not fetched by pipeline — pipeline now uses dynamic `newsletter_sources` table. All 20 sources (9 default + 11 community) fetched automatically.
+- [ ] Archive page shows per-user article personalization — archive detail pages show articles filtered by the first subscriber's prefs, not the general archive version
+
+## Sources
+- [x] Dynamic sources from DB — `newsletter_sources` table with `is_community`, `status`, `fetch_limit` columns
+- [x] Replaced hardcoded sources list in pipeline.py with `get_all_active_sources()`
+- [x] Sources cleanup — disabled dead Muslim Tech Wire + Y Combinator, fixed 6 community source URLs, removed test entries
+- [x] Added 5 Muslim/MENA news sources with 2-week fetch window (limit 10-15)
+- [x] Matrimonial filter — `FILTERED_TITLE_KEYWORDS` added to haram_keywords.py (wanted groom/bride, matrimonial, matchmaking, etc.)
+- [x] What's New expiration reduced to 2 days max
 
 ## Content & Curation
 - [x] Region-based send times — 8:30 AM per subscriber's region
