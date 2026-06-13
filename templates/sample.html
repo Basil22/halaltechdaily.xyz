@@ -23,6 +23,7 @@
     .cta-bar button { padding: 12px 24px; background: #4ade80; color: #000; border: none; border-radius: 8px; font-size: 15px; font-weight: 600; cursor: pointer; white-space: nowrap; }
     .cta-bar button:hover { background: #22c55e; }
     .footer { text-align: center; padding: 30px 20px; color: #555; font-size: 12px; }
+    .subscribe-button {width: 600px;}
     @media (max-width: 600px) {
         .cta-bar { margin: 0 12px 24px; padding: 16px; }
         .cta-bar form { flex-direction: column; }
@@ -47,11 +48,10 @@
 </div>
 
 <div class="cta-bar">
-    <p>Like what you see? Get this in your inbox every morning at <span id="preview-delivery-time">8:30 AM your local time</span>.</p>
+    <p>Like what you see? Get this in your inbox every morning around <span id="preview-delivery-time">8:30 AM based on your selected region.</span>.</p>
     <form id="signupForm" action="/api/subscribe" method="POST">
         <input type="email" id="email" name="email" placeholder="you@example.com" required>
-        <input type="hidden" name="region" value="South Asia">
-        <button type="submit">Subscribe — free</button>
+        <button class="subscribe-button" type="submit">Subscribe — free</button>
     </form>
     <div id="msg" style="margin-top:12px;font-size:13px;display:none;"></div>
 </div>
