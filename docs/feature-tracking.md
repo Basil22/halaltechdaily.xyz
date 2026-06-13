@@ -81,6 +81,5 @@
 ## Notes
 - All features must have .md documentation in /docs
 - Every feature tested on staging before production
-- Cron runs every 30 min, sends to regions in their 8:30 AM window
-- One template per day, sent to all regions at their local time
+- One-time email to existing users when regional send times launch
 - No paid services until newsletter generates income
