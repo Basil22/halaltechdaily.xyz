@@ -13,7 +13,11 @@ from collections import defaultdict, deque
 from datetime import datetime, timezone, timedelta
 
 from config import RESEND_API_KEY, FROM_EMAIL
-from db import get_confirmed_subscribers, get_db, get_subscriber_token, get_approved_flags, save_newsletter_to_archive, get_subscribers_by_region, get_regions_for_current_hour, log_newsletter_send, init_newsletter_sends_table
+from db import (get_confirmed_subscribers, get_db, get_subscriber_token,
+                get_approved_flags, save_newsletter_to_archive,
+                get_subscribers_by_region, get_regions_for_current_hour,
+                log_newsletter_send, init_newsletter_sends_table,
+                get_all_active_sources, get_source_key_map)
 from data.hadiths import HADITHS
 from data.haram_keywords import is_halal_friendly, HARAM_TITLE_KEYWORDS
 from data.friday import FRIDAY_HADITH, FRIDAY_QURAN, SUNNAH_ACTIONS, FRIDAY_BLESSINGS
@@ -28,7 +32,7 @@ WHATS_NEW = {
     "description": "Every Friday, you'll now see a special Friday section with sunnah reminders and blessings. If you don't need it, you can turn it off in your preferences.",
     "link_url": "https://halaltechdaily.xyz/preferences",
     "link_text": "Manage preferences →",
-    "expires_at": 1781784890,  # Expires June 18, 2026 (1 week)
+    "expires_at": 1781481599,  # Expires end of day Sunday June 14, 2026 (2 days max)
 }
 
 
@@ -246,19 +250,7 @@ def categorize(title):
     return "📰 General Tech", "general"
 
 
-# Map source names to preference keys
-SOURCE_KEY_MAP = {
-    "Hacker News": "hacker_news",
-    "TechCrunch": "techcrunch",
-    "Ars Technica": "ars_technica",
-    "Lobste.rs": "lobsters",
-    "Inc42": "inc42",
-    "The Verge": "the_verge",
-    "Wired": "wired",
-    "Rest of World": "rest_of_world",
-    "Muslim Tech Wire": "muslim_tech_wire",
-    "Fintechnews ME": "fintechnews_me",
-}
+    return "📰 General Tech", "general"
 
 
 def build_email(sections_html, spotlight_html, date_str, hadith, prefs_url=None, unsub_url=None, preview_mode=False, whats_new_html="", friday_html=""):
@@ -395,25 +387,29 @@ def run_pipeline(region_filter=None):
     # Initialize send tracking table
     init_newsletter_sends_table()
 
+    # ── Fetch articles from all active sources (DB-driven) ─────────────────
     all_articles = []
-    sources = [
-        ("Hacker News", lambda: fetch_hn(limit=20)),
-        ("TechCrunch", lambda: fetch_rss("https://techcrunch.com/feed/", "TechCrunch", 8)),
-        ("Ars Technica", lambda: fetch_rss("https://feeds.arstechnica.com/arstechnica/index", "Ars Technica", 8)),
-        ("Lobste.rs", lambda: fetch_rss("https://lobste.rs/rss", "Lobste.rs", 8)),
-        ("Inc42", lambda: fetch_rss("https://inc42.com/feed/", "Inc42", 6)),
-        ("The Verge", lambda: fetch_rss("https://www.theverge.com/rss/index.xml", "The Verge", 6)),
-        ("Wired", lambda: fetch_rss("https://www.wired.com/feed/rss", "Wired", 6)),
-        ("Rest of World", lambda: fetch_rss("https://restofworld.org/feed/", "Rest of World", 4)),
-        ("Muslim Tech Wire", lambda: fetch_rss("https://www.muslimtechwire.com/rss.xml", "Muslim Tech Wire", 4)),
-        ("Fintechnews ME", lambda: fetch_rss("https://fintechnews.ae/feed/", "Fintechnews ME", 4)),
-    ]
+    db_sources = get_all_active_sources()
+    source_key_map = get_source_key_map()
 
-    for name, fetcher in sources:
-        print(f"  → {name}...")
-        articles = fetcher()
-        all_articles.extend(articles)
-        print(f"    Got {len(articles)} articles")
+    if not db_sources:
+        print("No active sources found in DB. Skipping.")
+        return
+
+    for src in db_sources:
+        name = src["name"]
+        stype = src["source_type"]
+        limit = src["fetch_limit"]
+        print(f"  → {name}...{' [community]' if src['is_community'] else ''}")
+        try:
+            if stype == "hn":
+                articles = fetch_hn(limit=limit)
+            else:
+                articles = fetch_rss(src["url"], name, limit)
+            all_articles.extend(articles)
+            print(f"    Got {len(articles)} articles")
+        except Exception as e:
+            print(f"    ✗ Error: {e}")
 
     seen = set()
     unique = []
@@ -428,7 +424,7 @@ def run_pipeline(region_filter=None):
         source_queues[a.get("source", "Unknown")].append(a)
 
     ordered = []
-    src_names = [s[0] for s in sources]
+    src_names = [s["name"] for s in db_sources]
     while len(ordered) < 20:
         added = False
         for src in src_names:
@@ -640,7 +636,7 @@ def run_pipeline(region_filter=None):
 
                 articles_html = ""
                 for a in cat_articles[:3]:
-                    src_key = SOURCE_KEY_MAP.get(a.get("source", ""), "")
+                    src_key = source_key_map.get(a.get("source", ""), "")
                     if src_key and source_prefs.get(src_key) is False:
                         continue
 
