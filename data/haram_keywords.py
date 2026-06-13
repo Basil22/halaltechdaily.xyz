@@ -36,10 +36,28 @@ HARAM_TITLE_KEYWORDS = [
     "box office",
 ]
 
+# Not haram but not relevant for the newsletter
+FILTERED_TITLE_KEYWORDS = [
+    # Matrimonial / matchmaking
+    "wanted groom",
+    "wanted bride",
+    "matrimonial",
+    "matchmaking",
+    "nikah",
+    "rishta",
+    "bride wanted",
+    "groom wanted",
+    "marriage proposal",
+    "matrimony",
+]
+
 
 def is_halal_friendly(title, summary=""):
     text = (title + " " + summary).lower()
     for kw in HARAM_TITLE_KEYWORDS:
+        if kw in text:
+            return False
+    for kw in FILTERED_TITLE_KEYWORDS:
         if kw in text:
             return False
     return True
