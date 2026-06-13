@@ -287,7 +287,8 @@ def build_email(sections_html, spotlight_html, date_str, hadith, prefs_url=None,
         )
     # Replace {token} placeholder in footer (for preferences + flag links in template)
     if prefs_url and "token=" in prefs_url:
-        template = template.replace("{token}", prefs_url.split("token=")[1])
+        extracted_token = prefs_url.split("token=")[1]
+        template = template.replace("{token}", extracted_token)
         # Also update What's New link to include token
         if whats_new_html:
             whats_new_html = whats_new_html.replace(
@@ -695,7 +696,10 @@ def run_pipeline(region_filter=None):
 
             # Build personalized email
             sub_token = get_subscriber_token(sub["id"])
-            prefs_url = f"https://halaltechdaily.xyz/preferences?token={sub_token}" if sub_token else f"https://halaltechdaily.xyz/preferences?email={sub['email']}"
+            if sub_token:
+                prefs_url = f"https://halaltechdaily.xyz/preferences?token={sub_token}"
+            else:
+                prefs_url = f"https://halaltechdaily.xyz/preferences?email={sub['email']}"
             unsub_url = f"https://halaltechdaily.xyz/unsubscribe?email={sub['email']}"
             # Per-subscriber What's New with their personal preferences link
             sub_whats_new_html = get_whats_new_html(prefs_url=prefs_url)
@@ -717,10 +721,10 @@ def run_pipeline(region_filter=None):
             _json.dump(sent_today, f)
         print(f"📝 Recorded sent regions for {today_key}: {', '.join(regions_to_send)}")
 
-    # Save to archive (use a generic version without personal links)
+    # Save to archive (use a generic version without personal links or time-sensitive announcements)
     try:
         archive_friday_html = get_friday_html(friday_enabled=True)
-        archive_html = build_email(_archive_sections, _archive_spotlight, date_str, hadith, preview_mode=True, whats_new_html=whats_new_html_base, friday_html=archive_friday_html)
+        archive_html = build_email(_archive_sections, _archive_spotlight, date_str, hadith, preview_mode=True, whats_new_html="", friday_html=archive_friday_html)
         archive_date_str = now.strftime("%B %d, %Y")
         save_newsletter_to_archive(archive_date_str, archive_html, article_count=_archive_article_num)
         print(f"📦 Archived edition for {archive_date_str}")

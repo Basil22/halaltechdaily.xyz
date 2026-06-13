@@ -11,11 +11,16 @@
     .container { max-width: 900px; margin: 0 auto; }
     h1 { color: #4ade80; font-size: 24px; margin-bottom: 5px; }
     .subtitle { color: #666; font-size: 13px; margin-bottom: 30px; }
-    .stats { display: flex; gap: 20px; margin-bottom: 30px; }
-    .stat-box { background: #111; border: 1px solid #1a1a1a; border-radius: 8px; padding: 20px; flex: 1; text-align: center; }
+    .stats { display: flex; gap: 20px; margin-bottom: 30px; flex-wrap: wrap; }
+    .stat-box { background: #111; border: 1px solid #1a1a1a; border-radius: 8px; padding: 20px; flex: 1; min-width: 120px; text-align: center; }
     .stat-box .number { font-size: 36px; font-weight: 700; color: #4ade80; }
+    .stat-box .number.blue { color: #60a5fa; }
+    .stat-box .number.orange { color: #f59e0b; }
+    .stat-box .number.red { color: #f87171; }
     .stat-box .label { font-size: 12px; color: #888; text-transform: uppercase; letter-spacing: 1px; margin-top: 5px; }
     h2 { color: #fff; font-size: 16px; margin: 30px 0 15px; padding-bottom: 8px; border-bottom: 1px solid #222; }
+    h2 .count { color: #666; font-weight: 400; font-size: 13px; }
+    .table-wrapper { overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; }
     th { text-align: left; color: #888; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; padding: 10px 12px; border-bottom: 1px solid #333; }
     td { padding: 10px 12px; border-bottom: 1px solid #1a1a1a; font-size: 13px; }
@@ -25,6 +30,10 @@
     .pending { background: #2e2a05; color: #fbbf24; }
     .schema { background: #111; border: 1px solid #1a1a1a; border-radius: 8px; padding: 15px; font-family: 'Courier New', monospace; font-size: 12px; color: #888; white-space: pre; }
     .logout { float: right; color: #f87171; text-decoration: none; font-size: 13px; }
+    .quick-links { margin-top: 10px; }
+    .quick-links a { color: #4ade80; text-decoration: none; font-size: 14px; }
+    .quick-links a:hover { text-decoration: underline; }
+    .quick-links .sep { color: #333; margin: 0 8px; }
     @media (max-width: 768px) {
         body { padding: 16px; }
         .container { max-width: 100%; }
@@ -51,12 +60,24 @@
             <div class="label">Confirmed</div>
         </div>
         <div class="stat-box">
-            <div class="number">{{ pending }}</div>
+            <div class="number orange">{{ pending }}</div>
             <div class="label">Pending</div>
         </div>
         <div class="stat-box">
             <div class="number">{{ total }}</div>
-            <div class="label">Total</div>
+            <div class="label">Total Subs</div>
+        </div>
+        <div class="stat-box">
+            <div class="number blue">{{ active_sources }}</div>
+            <div class="label">Active Sources</div>
+        </div>
+        <div class="stat-box">
+            <div class="number orange">{{ community_sources }}</div>
+            <div class="label">Community Sources</div>
+        </div>
+        <div class="stat-box">
+            <div class="number red">{{ pending_sources }}</div>
+            <div class="label">Pending Approval</div>
         </div>
     </div>
 
@@ -67,11 +88,11 @@
     </div>
     {% endif %}
 
-    <h2>Confirmed Subscribers ({{ confirmed }})</h2>
+    <h2>Confirmed Subscribers <span class="count">({{ confirmed }})</span></h2>
     <div class="table-wrapper">
     <table>
         <tr>
-            <th>ID</th>
+            <th>#</th>
             <th>Email</th>
             <th>Region</th>
             <th>Signed Up</th>
@@ -81,11 +102,11 @@
     </table>
     </div>
 
-    <h2>Pending Subscribers ({{ pending }})</h2>
+    <h2>Pending Subscribers <span class="count">({{ pending }})</span></h2>
     <div class="table-wrapper">
     <table>
         <tr>
-            <th>ID</th>
+            <th>#</th>
             <th>Email</th>
             <th>Region</th>
             <th>Signed Up</th>
@@ -94,23 +115,13 @@
     </table>
     </div>
 
-    <h2>Database Schema</h2>
-    <div class="schema">CREATE TABLE subscribers (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    email TEXT UNIQUE NOT NULL,
-    name TEXT,
-    token TEXT NOT NULL,
-    region TEXT DEFAULT 'South Asia',
-    confirmed INTEGER DEFAULT 0,
-    created_at INTEGER NOT NULL,
-    confirmed_at INTEGER
-);</div>
-
     <h2>Quick Links</h2>
-    <p style="margin-top:10px;">
-        <a href="/admin/flags" style="color:#4ade80; text-decoration:none; font-size:14px;">🚩 Review Flagged Items</a>
-        &nbsp;&nbsp;·&nbsp;&nbsp;
-        <a href="/admin/sources" style="color:#4ade80; text-decoration:none; font-size:14px;">📡 Sources</a>
+    <p class="quick-links">
+        <a href="/admin/flags">🚩 Review Flagged Items</a>
+        <span class="sep">·</span>
+        <a href="/admin/sources">📡 All Sources</a>
+        <span class="sep">·</span>
+        <a href="/admin/community-sources">➕ Add Source</a>
     </p>
 </div>
 </body>
