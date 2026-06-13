@@ -66,21 +66,6 @@
 </div>
 
 <script>
-// Show "8:30 AM" with the user's browser-detected timezone
-(function() {
-    try {
-        const now = new Date();
-        const tzAbbr = new Intl.DateTimeFormat("en-US", {
-            timeZoneName: "short",
-        }).formatToParts(now).find(p => p.type === "timeZoneName")?.value || "";
-        const el = document.getElementById("preview-delivery-time");
-        el.textContent = `8:30 AM ${tzAbbr}`;
-        el.title = "Newsletter is sent at 8:30 AM in your selected region";
-    } catch (e) {}
-})();
-</script>
-
-<script>
 document.getElementById('signupForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const email = document.getElementById('email').value;
@@ -91,7 +76,7 @@ document.getElementById('signupForm').addEventListener('submit', async (e) => {
             headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({
                 email,
-                region: document.getElementById('region').value
+                region: "South Asia"
             })
         });
         const data = await resp.json();

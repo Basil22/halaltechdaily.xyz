@@ -1,7 +1,7 @@
 import hashlib
 import time
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta
 from flask import Flask, request, jsonify, render_template, Response, redirect
 import requests
 
@@ -17,12 +17,33 @@ from db import (
     get_community_sources, get_pending_community_sources,
     review_community_source, get_subscriber_community_sources,
     save_newsletter_to_archive, get_archive_newsletters, get_archived_newsletter,
-    get_subscriber_region_counts, REGIONS,
+    get_subscriber_region_counts, REGIONS, get_newsletter_send_report,
+    log_newsletter_send,
 )
 
 app = Flask(__name__, template_folder="templates")
+app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 3600  # 1 hour static file cache
 init_db()
 init_flagged_items_table()
+
+
+@app.after_request
+def add_cache_headers(response):
+    """Add performance-oriented cache headers."""
+    # Static-ish pages: cache for 5 minutes in browser, no revalidation needed
+    if request.path in ("/", "/unsubscribe", "/preview"):
+        response.cache_control.public = True
+        response.cache_control.max_age = 300
+        response.cache_control.must_revalidate = False
+    # API responses: no cache (dynamic data)
+    elif request.path.startswith("/api/"):
+        response.cache_control.no_store = True
+        response.cache_control.no_cache = True
+    # Admin pages: no cache (sensitive data)
+    elif request.path.startswith("/admin"):
+        response.cache_control.no_store = True
+        response.cache_control.no_cache = True
+    return response
 
 
 def send_email(to, subject, html):
@@ -169,15 +190,20 @@ def admin():
         if count > 0:
             region_stats_html += f'<div class="stat-box"><div class="number">{count}</div><div class="label">{region}</div></div>'
 
-    row_html = ""
+    confirmed_rows_html = ""
+    pending_rows_html = ""
     for r in rows:
-        status = '<span class="badge confirmed">Confirmed</span>' if r["confirmed"] else '<span class="badge pending">Pending</span>'
         created = datetime.fromtimestamp(r["created_at"]).strftime("%Y-%m-%d %H:%M") if r["created_at"] else "-"
-        confirmed_at = datetime.fromtimestamp(r["confirmed_at"]).strftime("%Y-%m-%d %H:%M") if r["confirmed_at"] else "-"
         region = r["region"] or "—"
-        row_html += f"<tr><td>{r['id']}</td><td>{r['email']}</td><td>{region}</td><td>{status}</td><td>{created}</td><td>{confirmed_at}</td></tr>"
+        if r["confirmed"] == 1:
+            confirmed_at = datetime.fromtimestamp(r["confirmed_at"]).strftime("%Y-%m-%d %H:%M") if r["confirmed_at"] else "-"
+            confirmed_rows_html += f"<tr><td>{r['id']}</td><td>{r['email']}</td><td>{region}</td><td>{created}</td><td>{confirmed_at}</td></tr>"
+        else:
+            pending_rows_html += f"<tr><td>{r['id']}</td><td>{r['email']}</td><td>{region}</td><td>{created}</td></tr>"
 
-    return render_template("admin.html", confirmed=confirmed, pending=pending, total=total, rows=row_html, region_stats=region_stats_html)
+    return render_template("admin.html", confirmed=confirmed, pending=pending, total=total,
+                           confirmed_rows=confirmed_rows_html, pending_rows=pending_rows_html,
+                           region_stats=region_stats_html)
 
 
 @app.route("/admin/community-sources")
@@ -194,10 +220,11 @@ def admin_community_sources():
     for s in pending:
         created = datetime.fromtimestamp(s["created_at"]).strftime("%Y-%m-%d %H:%M") if s["created_at"] else "-"
         type_badge = "📡 RSS" if s["source_type"] == "rss" else "🌐 Page"
+        name = s["source_name"] or s["source_url"]
         pending_html += f"""
         <tr>
             <td>{s['id']}</td>
-            <td><strong>{s['source_name']}</strong></td>
+            <td><strong>{name}</strong></td>
             <td style="color:#666;font-size:11px;word-break:break-all;">{s['source_url']}</td>
             <td>{type_badge}</td>
             <td>{s['subscriber_email']}</td>
@@ -220,9 +247,10 @@ def admin_community_sources():
     for s in approved:
         created = datetime.fromtimestamp(s["created_at"]).strftime("%Y-%m-%d %H:%M") if s["created_at"] else "-"
         type_badge = "📡 RSS" if s["source_type"] == "rss" else "🌐 Page"
+        name = s["source_name"] or s["source_url"]
         approved_html += f"""
         <tr>
-            <td><strong>{s['source_name']}</strong></td>
+            <td><strong>{name}</strong></td>
             <td style="color:#666;font-size:11px;word-break:break-all;">{s['source_url']}</td>
             <td>{type_badge}</td>
             <td>{created}</td>
@@ -283,12 +311,22 @@ def archive_listing():
     from collections import defaultdict
     grouped = defaultdict(list)
     for n in newsletters:
-        # date format: "June 05, 2026"
+        # date format: "June 05, 2026" (preferred) or "Friday, June 05, 2026" (legacy)
+        date_raw = n["date"]
         try:
-            dt = datetime.strptime(n["date"], "%B %d, %Y")
-            key = dt.strftime("%B %Y")  # e.g. "June 2026"
+            # Try without day name first
+            dt = datetime.strptime(date_raw, "%B %d, %Y")
         except ValueError:
-            key = n["date"]
+            try:
+                # Try with day name prefix
+                dt = datetime.strptime(date_raw, "%A, %B %d, %Y")
+            except ValueError:
+                key = date_raw
+                grouped[key].append(n)
+                continue
+        key = dt.strftime("%B %Y")  # e.g. "June 2026"
+        # Store a clean display date (without day name) for the template
+        n["date"] = dt.strftime("%B %d, %Y")
         grouped[key].append(n)
     return render_template("archive.html", grouped=grouped, total=len(newsletters))
 
@@ -296,13 +334,19 @@ def archive_listing():
 @app.route("/archive/<date_str>")
 def archive_detail(date_str):
     """View a specific archived newsletter edition."""
-    # date_str format: "June-05-2026" (URL-friendly)
-    # Convert to "June 05, 2026"
+    # date_str format: "June-05-2026" (URL-friendly) or "Friday,-June-05,-2026" (legacy)
     try:
         dt = datetime.strptime(date_str, "%B-%d-%Y")
-        date_formatted = dt.strftime("%B %d, %Y")
     except ValueError:
-        date_formatted = date_str.replace("-", " ")
+        try:
+            dt = datetime.strptime(date_str, "%A,-%B-%d-%Y")
+        except ValueError:
+            date_formatted = date_str.replace("-", " ").replace(",", "")
+            newsletter = get_archived_newsletter(date_formatted)
+            if not newsletter:
+                return render_template("archive.html", grouped={}, total=0, error="Edition not found."), 404
+            return render_template("archive_detail.html", newsletter=newsletter, date_str=date_formatted)
+    date_formatted = dt.strftime("%B %d, %Y")
     newsletter = get_archived_newsletter(date_formatted)
     if not newsletter:
         return render_template("archive.html", grouped={}, total=0, error="Edition not found."), 404
@@ -320,6 +364,28 @@ def admin_sources():
     removed = [s for s in sources if s["enabled"] == 0]
 
     return render_template("admin_sources.html", active=active, removed=removed, total=len(sources), datetime=datetime)
+
+
+@app.route("/admin/sources/toggle", methods=["POST"])
+def admin_sources_toggle():
+    """Toggle a custom source's enabled status (remove/restore)."""
+    auth = request.authorization
+    if not auth or auth.username != ADMIN_USER or auth.password != ADMIN_PASS:
+        return unauthorized()
+
+    source_id = int(request.form.get("source_id", 0))
+    action = request.form.get("action", "")
+    if not source_id or action not in ("remove", "restore"):
+        return jsonify({"error": "Invalid request"}), 400
+
+    conn = get_db()
+    if action == "remove":
+        conn.execute("UPDATE custom_sources SET enabled = 0 WHERE id = ?", (source_id,))
+    else:
+        conn.execute("UPDATE custom_sources SET enabled = 1 WHERE id = ?", (source_id,))
+    conn.commit()
+    conn.close()
+    return redirect("/admin/sources")
 
 
 @app.route("/preview")
@@ -492,7 +558,7 @@ def api_check_custom_source():
             import re
             title_match = re.search(r'<title>(.*?)</title>', text, re.DOTALL)
             source_name = title_match.group(1).strip() if title_match else url.split("/")[2]
-            source_key, was_new = add_custom_source(sub_id, source_name, url, "rss")
+            source_key, was_new, reason = add_custom_source(sub_id, source_name, url, "rss")
             if was_new:
                 return jsonify({
                     "ok": True,
@@ -503,13 +569,19 @@ def api_check_custom_source():
                     "message": f"✅ '{source_name}' submitted for review! It'll appear in Community Sources once approved."
                 })
             else:
+                if reason == "pending_other":
+                    message = f"⏳ '{source_name}' is already pending review by another subscriber. You'll get access once it's approved!"
+                elif reason == "already_community":
+                    message = f"✅ '{source_name}' is already an approved community source!"
+                else:
+                    message = f"✅ '{source_name}' is already in your sources!"
                 return jsonify({
                     "ok": True,
                     "source_type": "rss",
                     "source_name": source_name,
                     "source_key": source_key,
                     "pending": False,
-                    "message": f"✅ '{source_name}' is already in your sources!"
+                    "message": message
                 })
 
         # Check if it's a regular webpage (we can try scraping)
@@ -518,7 +590,7 @@ def api_check_custom_source():
             import re
             title_match = re.search(r'<title>(.*?)</title>', text, re.DOTALL)
             source_name = title_match.group(1).strip() if title_match else url.split("/")[2]
-            source_key, was_new = add_custom_source(sub_id, source_name, url, "page")
+            source_key, was_new, reason = add_custom_source(sub_id, source_name, url, "page")
             if was_new:
                 return jsonify({
                     "ok": True,
@@ -529,13 +601,19 @@ def api_check_custom_source():
                     "message": f"✅ '{source_name}' submitted for review! It'll appear in Community Sources once approved."
                 })
             else:
+                if reason == "pending_other":
+                    message = f"⏳ '{source_name}' is already pending review by another subscriber. You'll get access once it's approved!"
+                elif reason == "already_community":
+                    message = f"✅ '{source_name}' is already an approved community source!"
+                else:
+                    message = f"✅ '{source_name}' is already in your sources!"
                 return jsonify({
                     "ok": True,
                     "source_type": "page",
                     "source_name": source_name,
                     "source_key": source_key,
                     "pending": False,
-                    "message": f"✅ '{source_name}' is already in your sources!"
+                    "message": message
                 })
 
         return jsonify({"error": "Could not detect a valid RSS feed or webpage at this URL. Make sure it's a valid website or feed URL."}), 400
@@ -667,45 +745,198 @@ def admin_flags_review():
     return redirect("/admin/flags")
 
 
+def _handle_report_callback(callback_query, action, date_str):
+    """Handle report callback — show date picker or send report for a specific date."""
+    bot_token = ADMIN_TELEGRAM_BOT_TOKEN
+    answer_url = f"https://api.telegram.org/bot{bot_token}/answerCallbackQuery"
+    edit_url = f"https://api.telegram.org/bot{bot_token}/editMessageText"
+    send_url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
+    chat_id = callback_query.get("message", {}).get("chat", {}).get("id")
+    message_id = callback_query.get("message", {}).get("message_id")
+    cb_id = callback_query.get("id")
+
+    if action == "menu":
+        # Show date picker menu
+        today = datetime.now().strftime("%Y-%m-%d")
+        yesterday = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d")
+        two_days_ago = (datetime.now() - timedelta(days=2)).strftime("%Y-%m-%d")
+
+        keyboard = {
+            "inline_keyboard": [
+                [
+                    {"text": f"📅 Today ({today})", "callback_data": f"report:date:{today}"},
+                    {"text": f"📅 Yesterday ({yesterday})", "callback_data": f"report:date:{yesterday}"},
+                ],
+                [
+                    {"text": f"📅 {two_days_ago}", "callback_data": f"report:date:{two_days_ago}"},
+                ],
+                [
+                    {"text": "🔙 Back", "callback_data": "report:back"},
+                ],
+            ]
+        }
+
+        requests.post(answer_url, json={"callback_query_id": cb_id, "text": "📊 Pick a date"}, timeout=10)
+        if chat_id and message_id:
+            requests.post(edit_url, json={
+                "chat_id": chat_id,
+                "message_id": message_id,
+                "text": "📊 <b>Newsletter Send Report</b>\n\nPick a date to view the send report:",
+                "parse_mode": "HTML",
+                "reply_markup": keyboard,
+            }, timeout=10)
+
+    elif action == "date":
+        # Send the report for the specified date
+        report = get_newsletter_send_report(date_str)
+        report_text = _build_report_text(report)
+
+        requests.post(answer_url, json={"callback_query_id": cb_id, "text": f"📊 Report for {date_str}"}, timeout=10)
+        if chat_id:
+            requests.post(send_url, json={
+                "chat_id": chat_id,
+                "text": report_text,
+                "parse_mode": "HTML",
+                "disable_web_page_preview": True,
+            }, timeout=15)
+
+    elif action == "back":
+        requests.post(answer_url, json={"callback_query_id": cb_id, "text": "🔙 Back to menu"}, timeout=10)
+        if chat_id and message_id:
+            requests.post(edit_url, json={
+                "chat_id": chat_id,
+                "message_id": message_id,
+                "text": "🔔 <b>Halal Tech Daily — Admin Panel</b>\n\nSelect an option:",
+                "parse_mode": "HTML",
+                "reply_markup": {
+                    "inline_keyboard": [[
+                        {"text": "📊 Get Send Report", "callback_data": "report:menu"},
+                    ]]
+                },
+            }, timeout=10)
+
+
+def _build_report_text(report):
+    """Build a formatted Telegram message from a send report dict."""
+    date = report["date"]
+    total = report["total_subscribers"]
+    sent_count = len(report["sent"])
+    failed_count = len(report["failed"])
+    not_sent_count = len(report["not_sent"])
+
+    if failed_count == 0 and not_sent_count == 0:
+        status_emoji = "✅"
+    elif failed_count > 0:
+        status_emoji = "⚠️"
+    else:
+        status_emoji = "📊"
+
+    lines = [
+        f"{status_emoji} <b>Newsletter Send Report — {date}</b>",
+        f"",
+        f"📬 Sent: <b>{sent_count}/{total}</b>",
+    ]
+
+    if failed_count > 0:
+        lines.append(f"❌ Failed: <b>{failed_count}</b>")
+    if not_sent_count > 0:
+        lines.append(f"⏳ Not sent: <b>{not_sent_count}</b>")
+
+    # Group sent by region
+    if report["sent"]:
+        lines.append("")
+        region_groups = {}
+        for s in report["sent"]:
+            region = s.get("region", "Unknown")
+            if region not in region_groups:
+                region_groups[region] = []
+            region_groups[region].append(s["email"])
+        for region, emails in sorted(region_groups.items()):
+            lines.append(f"✅ <b>{region}</b> ({len(emails)}):")
+            for email in emails:
+                lines.append(f"  • {email}")
+
+    if report["failed"]:
+        lines.append("")
+        lines.append("❌ <b>Failed:</b>")
+        for s in report["failed"]:
+            error = s.get("error", "Unknown error")
+            lines.append(f"  • {s['email']} ({s.get('region', '?')}) — {error}")
+
+    if report["not_sent"]:
+        lines.append("")
+        lines.append("⏳ <b>Not sent (outside window):</b>")
+        for s in report["not_sent"]:
+            lines.append(f"  • {s['email']} ({s.get('region', '?')})")
+
+    return "\n".join(lines)
+
+
 @app.route("/api/telegram/callback", methods=["POST"])
 def telegram_callback():
-    """Handle Telegram inline button callbacks for admin approval/rejection.
+    """Handle Telegram webhooks — inline button callbacks AND bot commands.
 
-    Telegram webhooks don't require signature verification — the token in
-    the HTTPS URL is sufficient. If you want extra security, add an
-    X-Telegram-Bot-Api-Secret-Token header check (configured via setWebhook).
-
-    Callback data formats:
-      source_approve:<id>  — approve a community source
-      source_reject:<id>   — reject a community source
-      flag_approve:<id>    — approve a flagged item
-      flag_reject:<id>     — reject a flagged item
+    Supports:
+      - Callback queries: source/report/flag actions
+      - Bot commands: /report [date] — send newsletter send report
 
     Setup:
-      # One-time: set the webhook
       curl -X POST "https://api.telegram.org/bot<TOKEN>/setWebhook" \\
            -H "Content-Type: application/json" \\
            -d '{"url": "https://halaltechdaily.xyz/api/telegram/callback"}'
+
+      # Register bot commands:
+      curl -X POST "https://api.telegram.org/bot<TOKEN>/setMyCommands" \\
+           -H "Content-Type: application/json" \\
+           -d '{"commands": [{"command": "report", "description": "Get newsletter send report (usage: /report [YYYY-MM-DD])"}]}''
     """
     data = request.json or {}
-    callback_query = data.get("callback_query", {})
-    callback_data = callback_query.get("data", "")
-    message = callback_query.get("message", {})
-    message_id = message.get("message_id")
+
+    # ── Handle inline button callbacks ──
+    callback_query = data.get("callback_query")
+    if callback_query:
+        return _handle_callback_query(callback_query)
+
+    # ── Handle bot commands (messages) ──
+    message = data.get("message", {})
+    text = message.get("text", "")
     chat_id = message.get("chat", {}).get("id")
+
+    if text and text.startswith("/report"):
+        return _handle_report_command(text, message)
+
+    # Unknown message — silently ignore
+    return jsonify({"ok": True})
+
+
+def _handle_callback_query(callback_query):
+    """Handle inline button callback queries."""
+    callback_data = callback_query.get("data", "")
+    cb_message = callback_query.get("message", {})
+    message_id = cb_message.get("message_id")
+    chat_id = cb_message.get("chat", {}).get("id")
 
     if not callback_data or ":" not in callback_data:
         return jsonify({"ok": False, "error": "Invalid callback data"}), 400
 
     parts = callback_data.split(":", 2)
-    if len(parts) != 3:
-        return jsonify({"ok": False, "error": f"Invalid callback data: {callback_data}"}), 400
-    action_type, action, item_id_str = parts
-    # action_type is "source" or "flag"; action is "approve" or "reject"
-    item_id = int(item_id_str)
+    action_type = parts[0]
+    action = parts[1] if len(parts) > 1 else ""
+    item_id_str = parts[2] if len(parts) > 2 else ""
+
+    # Handle report callbacks
+    if action_type == "report":
+        _handle_report_callback(callback_query, action, item_id_str)
+        return jsonify({"ok": True})
+
+    # Source/flag callbacks require integer ID
+    try:
+        item_id = int(item_id_str)
+    except (ValueError, TypeError):
+        return jsonify({"ok": False, "error": f"Invalid ID: {item_id_str}"}), 400
+
     new_status = "approved" if action == "approve" else "rejected"
 
-    # Perform the review in the database
     if action_type == "source":
         review_community_source(item_id, new_status)
     elif action_type == "flag":
@@ -713,24 +944,61 @@ def telegram_callback():
     else:
         return jsonify({"ok": False, "error": "Unknown action type"}), 400
 
-    # Answer the callback query (removes the "loading" spinner on the button)
+    # Answer the callback query (removes the "loading" spinner)
     answer_url = f"https://api.telegram.org/bot{ADMIN_TELEGRAM_BOT_TOKEN}/answerCallbackQuery"
     requests.post(answer_url, json={
         "callback_query_id": callback_query.get("id"),
         "text": f"{'✅ Approved' if action == 'approve' else '❌ Rejected'}!",
     }, timeout=10)
 
-    # Update the original message to reflect the action taken
+    # Update the original message
     if chat_id and message_id:
         edit_url = f"https://api.telegram.org/bot{ADMIN_TELEGRAM_BOT_TOKEN}/editMessageText"
         requests.post(edit_url, json={
             "chat_id": chat_id,
             "message_id": message_id,
-            "text": f"{message.get('text', '')}\n\n<i>✓ Reviewed: <b>{'Approved' if action == 'approve' else 'Rejected'}</b> (ID {item_id})</i>",
+            "text": f"{cb_message.get('text', '')}\n\n<i>✓ Reviewed: <b>{'Approved' if action == 'approve' else 'Rejected'}</b> (ID {item_id})</i>",
             "parse_mode": "HTML",
         }, timeout=10)
 
     return jsonify({"ok": True})
+
+
+def _handle_report_command(text, message):
+    """Handle /report [YYYY-MM-DD] slash command from Telegram."""
+    chat_id = message.get("chat", {}).get("id")
+    bot_token = ADMIN_TELEGRAM_BOT_TOKEN
+
+    # Parse date from command: /report 2026-06-08 or just /report (defaults to today)
+    parts = text.strip().split()
+    date_str = parts[1] if len(parts) > 1 else None
+
+    if date_str:
+        # Validate date format
+        try:
+            datetime.strptime(date_str, "%Y-%m-%d")
+        except ValueError:
+            _bot_send(bot_token, chat_id, "❌ Invalid date format. Use: <code>/report YYYY-MM-DD</code>\n\nExample: <code>/report 2026-06-08</code>")
+            return jsonify({"ok": True})
+
+    report = get_newsletter_send_report(date_str)
+    display_date = date_str or report["date"]
+    report_text = _build_report_text(report)
+    report_text_with_hint = report_text + f"\n\n💡 Tip: Type <code>/report YYYY-MM-DD</code> for any date"
+
+    _bot_send(bot_token, chat_id, report_text_with_hint)
+    return jsonify({"ok": True})
+
+
+def _bot_send(bot_token, chat_id, text):
+    """Send a Telegram message via bot API."""
+    url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
+    requests.post(url, json={
+        "chat_id": chat_id,
+        "text": text,
+        "parse_mode": "HTML",
+        "disable_web_page_preview": True,
+    }, timeout=15)
 
 
 if __name__ == "__main__":

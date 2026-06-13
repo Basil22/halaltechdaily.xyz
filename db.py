@@ -118,6 +118,9 @@ def insert_subscriber(email, token, region="South Asia"):
     conn.commit()
     conn.close()
 
+    # Run migrations
+    migrate_friday_preference()
+
 
 def get_subscriber_by_email(email):
     conn = get_db()
@@ -146,7 +149,7 @@ def delete_subscriber(email):
 
 # ── Preference helpers ──────────────────────────────────────────────
 
-DEFAULT_TOPICS = ["tech", "startups", "devtools", "security", "bigtech", "cloud", "general", "spotlight", "hadith"]
+DEFAULT_TOPICS = ["tech", "startups", "devtools", "security", "bigtech", "cloud", "general", "spotlight", "hadith", "friday"]
 
 DEFAULT_SOURCES = [
     "hacker_news", "techcrunch", "ars_technica", "lobsters", "inc42",
@@ -185,6 +188,30 @@ def set_default_preferences(subscriber_id):
         )
     conn.commit()
     conn.close()
+
+
+def migrate_friday_preference():
+    """One-time migration: enable 'friday' topic for all existing subscribers."""
+    conn = get_db()
+    # Get all confirmed subscriber IDs
+    subs = conn.execute("SELECT id FROM subscribers WHERE confirmed = 1").fetchall()
+    count = 0
+    for sub in subs:
+        # Check if they already have a friday preference set
+        existing = conn.execute(
+            "SELECT 1 FROM subscriber_preferences WHERE subscriber_id = ? AND preference_type = 'topic' AND preference_key = 'friday'",
+            (sub["id"],)
+        ).fetchone()
+        if not existing:
+            conn.execute(
+                "INSERT INTO subscriber_preferences (subscriber_id, preference_type, preference_key, enabled) VALUES (?, 'topic', 'friday', 1)",
+                (sub["id"],)
+            )
+            count += 1
+    conn.commit()
+    conn.close()
+    if count > 0:
+        print(f"  ✓ Migrated {count} subscribers: added 'friday' topic preference (enabled)")
 
 
 def get_subscriber_token(subscriber_id):
@@ -241,7 +268,7 @@ def add_custom_source(subscriber_id, source_name, source_url, source_type="rss")
         )
         conn.commit()
         conn.close()
-        return key, False  # not new, already a community source
+        return key, False, "already_community"
 
     # Check if this subscriber already added this URL
     existing = conn.execute(
@@ -251,7 +278,23 @@ def add_custom_source(subscriber_id, source_name, source_url, source_type="rss")
     if existing:
         conn.close()
         key = source_name.lower().replace(" ", "_").replace("-", "_")
-        return key, False  # already exists for this subscriber
+        return key, False, "already_added"
+
+    # Check if this URL is already pending from another subscriber (prevent duplicate requests)
+    existing_pending = conn.execute(
+        "SELECT id FROM custom_sources WHERE source_url = ? AND status = 'pending' AND subscriber_id != ?",
+        (source_url, subscriber_id)
+    ).fetchone()
+    if existing_pending:
+        # Same URL already pending from another user — don't create duplicate request
+        key = source_name.lower().replace(" ", "_").replace("-", "_")
+        conn.execute(
+            "INSERT OR IGNORE INTO subscriber_preferences (subscriber_id, preference_type, preference_key, enabled) VALUES (?, 'source', ?, 0)",
+            (subscriber_id, key)
+        )
+        conn.commit()
+        conn.close()
+        return key, False, "pending_other"
 
     # Insert as pending
     conn.execute(
@@ -267,7 +310,7 @@ def add_custom_source(subscriber_id, source_name, source_url, source_type="rss")
     )
     conn.commit()
     conn.close()
-    return key, True
+    return key, True, "new"
 
 
 def get_custom_sources(subscriber_id):
@@ -320,7 +363,13 @@ def get_community_sources():
         ORDER BY created_at DESC
     """).fetchall()
     conn.close()
-    return [dict(r) for r in rows]
+    result = []
+    for r in rows:
+        d = dict(r)
+        if not d.get('source_name') or not d['source_name'].strip():
+            d['source_name'] = d['source_url']
+        result.append(d)
+    return result
 
 
 def get_pending_community_sources():
@@ -350,7 +399,13 @@ def get_pending_community_sources():
         ORDER BY cs.created_at ASC
     """).fetchall()
     conn.close()
-    return [dict(r) for r in rows]
+    result = []
+    for r in rows:
+        d = dict(r)
+        if not d.get('source_name') or not d['source_name'].strip():
+            d['source_name'] = d['source_url']
+        result.append(d)
+    return result
 
 
 def review_community_source(source_id, action):
@@ -381,7 +436,14 @@ def get_subscriber_community_sources(subscriber_id):
         ORDER BY cs.source_name
     """, (subscriber_id,)).fetchall()
     conn.close()
-    return [dict(r) for r in rows]
+    result = []
+    for r in rows:
+        d = dict(r)
+        # If source_name is empty, use the URL as display name
+        if not d.get('source_name') or not d['source_name'].strip():
+            d['source_name'] = d['source_url']
+        result.append(d)
+    return result
 
 
 # ── Flagged items (community flagging) ──────────────────────────────
@@ -486,7 +548,13 @@ def get_all_custom_sources():
         ORDER BY cs.created_at DESC
     """).fetchall()
     conn.close()
-    return [dict(r) for r in rows]
+    result = []
+    for r in rows:
+        d = dict(r)
+        if not d.get('source_name') or not d['source_name'].strip():
+            d['source_name'] = d['source_url']
+        result.append(d)
+    return result
 
 
 # ── Newsletter Archive ───────────────────────────────────────────────
@@ -624,4 +692,81 @@ def get_regions_for_current_hour():
         if 8.0 <= local_hour < 9.0:
             matching.append(region)
     return matching
+
+
+# ── Newsletter Send Tracking ──────────────────────────────────────────
+
+def init_newsletter_sends_table():
+    """Create the newsletter_sends table if it doesn't exist."""
+    conn = get_db()
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS newsletter_sends (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            subscriber_id INTEGER NOT NULL,
+            region TEXT NOT NULL,
+            date TEXT NOT NULL,
+            sent_at INTEGER NOT NULL,
+            status TEXT DEFAULT 'sent' CHECK(status IN ('sent', 'failed', 'bounced')),
+            error_message TEXT,
+            FOREIGN KEY (subscriber_id) REFERENCES subscribers(id) ON DELETE CASCADE
+        )
+    """)
+    conn.commit()
+    conn.close()
+
+
+def log_newsletter_send(subscriber_id, region, date_str, status='sent', error_message=None):
+    """Log a newsletter send attempt for a subscriber."""
+    conn = get_db()
+    conn.execute(
+        "INSERT INTO newsletter_sends (subscriber_id, region, date, sent_at, status, error_message) VALUES (?, ?, ?, ?, ?, ?)",
+        (subscriber_id, region, date_str, int(__import__("time").time()), status, error_message)
+    )
+    conn.commit()
+    conn.close()
+
+
+def get_newsletter_send_report(date_str=None):
+    """Get send report for a specific date. Returns dict with sent/failed/bounced counts and details."""
+    if not date_str:
+        from datetime import datetime
+        date_str = datetime.now().strftime("%Y-%m-%d")
+
+    conn = get_db()
+    # Get all confirmed subscribers with their region
+    subs = conn.execute(
+        "SELECT id, email, region FROM subscribers WHERE confirmed = 1"
+    ).fetchall()
+
+    # Get send records for the date
+    sends = conn.execute(
+        "SELECT subscriber_id, status, error_message FROM newsletter_sends WHERE date = ?",
+        (date_str,)
+    ).fetchall()
+    conn.close()
+
+    sent_ids = set(s["subscriber_id"] for s in sends if s["status"] == "sent")
+    failed_ids = set(s["subscriber_id"] for s in sends if s["status"] == "failed")
+
+    report = {
+        "date": date_str,
+        "total_subscribers": len(subs),
+        "sent": [],
+        "failed": [],
+        "not_sent": [],
+    }
+
+    for sub in subs:
+        sub_dict = {"email": sub["email"], "region": sub["region"], "id": sub["id"]}
+        if sub["id"] in sent_ids:
+            report["sent"].append(sub_dict)
+        elif sub["id"] in failed_ids:
+            # Find the error message
+            error = next((s["error_message"] for s in sends if s["subscriber_id"] == sub["id"] and s["status"] == "failed"), None)
+            sub_dict["error"] = error
+            report["failed"].append(sub_dict)
+        else:
+            report["not_sent"].append(sub_dict)
+
+    return report
 
