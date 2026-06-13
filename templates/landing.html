@@ -15,6 +15,8 @@
     label { display: block; color: #aaa; font-size: 13px; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px; }
     input[type="email"] { width: 100%; padding: 12px 16px; background: #1a1a1a; border: 1px solid #333; border-radius: 8px; color: #fff; font-size: 15px; outline: none; }
     input[type="email"]:focus { border-color: #4ade80; }
+    select { width: 100%; padding: 12px 16px; background: #1a1a1a; border: 1px solid #333; border-radius: 8px; color: #fff; font-size: 15px; outline: none; appearance: none; -webkit-appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23888' d='M6 8L1 3h10z'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 16px center; cursor: pointer; }
+    select:focus { border-color: #4ade80; }
     button { width: 100%; padding: 14px; background: #4ade80; color: #000; border: none; border-radius: 8px; font-size: 16px; font-weight: 600; cursor: pointer; margin-top: 6px; }
     button:hover { background: #22c55e; }
     .message { margin-top: 16px; padding: 12px; border-radius: 8px; font-size: 14px; display: none; }
@@ -29,8 +31,8 @@
 <body>
 <div class="container">
     <h1>☀️ Halal Tech Daily</h1>
-    <p class="subtitle">Daily tech news without the noise. No crypto shilling, no gambling, no clickbait. Just honest tech coverage — curated every morning at <span id="delivery-time">8:30 AM IST</span>.</p>
-    <p style="color: #666; font-size: 13px; margin-bottom: 24px; line-height: 1.5;">🔧 After signing up, you can customize which topics and sources you receive.</p>
+    <p class="subtitle">Daily tech news without the noise. No crypto shilling, no gambling, no clickbait. Just honest tech coverage — delivered every morning around 8:30 AM based on your selected region.</p>
+    <p style="color: #666; font-size: 13px; margin-bottom: 24px; line-height: 1.5;">🔧 After signing up, you can select your region and customize which topics and sources you receive.</p>
 
     <form id="signupForm">
         <div class="form-group">
@@ -43,7 +45,7 @@
     <div id="msg" class="message"></div>
 
     <div class="sources">
-        <h3>Sources we follow</h3>
+        <h3>Some sources we follow</h3>
         <ul>
             <li>Hacker News</li>
             <li>TechCrunch</li>
@@ -60,40 +62,14 @@
 
     <div style="margin-top: 24px; padding: 16px; background: #1a1a1a; border-radius: 8px; border: 1px solid #222; text-align: center;">
         <p style="color: #888; font-size: 13px; margin-bottom: 10px;">Want to see what you're signing up for?</p>
-        <a href="/preview" style="color: #4ade80; font-size: 14px; font-weight: 600; text-decoration: none;">📰 Read a sample edition →</a>
+        <a href="/preview" style="color: #4ade80; font-size: 14px; font-weight: 600; text-decoration: none;">📰 Read a sample edition</a>
         &nbsp;&nbsp;·&nbsp;&nbsp;
         <a href="/archive" style="color: #4ade80; font-size: 14px; font-weight: 600; text-decoration: none;">📦 Past editions</a>
     </div>
 </div>
 
 <script>
-// Convert 8:30 AM IST delivery time to user's local timezone
-(function() {
-    try {
-        // Build today's date at 8:30 AM IST (UTC+5:30)
-        const now = new Date();
-        const yyyy = now.getFullYear();
-        const mm = String(now.getMonth() + 1).padStart(2, '0');
-        const dd = String(now.getDate()).padStart(2, '0');
-        // Parse as UTC then subtract 5h30m to get the correct UTC instant
-        const istAsUtc = new Date(`${yyyy}-${mm}-${dd}T08:30:00+05:30`);
-
-        // Format in user's local timezone
-        const localStr = istAsUtc.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
-        const tzShort = istAsUtc.toLocaleTimeString('en-US', { timeZoneName: 'short' }).split(' ').pop();
-        const tzName = Intl.DateTimeFormat().resolvedOptions().timeZone;
-
-        const el = document.getElementById('delivery-time');
-        el.textContent = `${localStr} ${tzShort} (8:30 AM IST)`;
-        el.title = `Your timezone: ${tzName}`;
-    } catch(e) {
-        // Fallback: keep original "8:30 AM IST"
-    }
-})();
-</script>
-
-<script>
-document.getElementById('signupForm').addEventListener('submit', async (e) => {
+document.getElementById('signupForm').addEventListener('submit', async (e) {
     e.preventDefault();
     const email = document.getElementById('email').value;
     const msg = document.getElementById('msg');
@@ -101,7 +77,10 @@ document.getElementById('signupForm').addEventListener('submit', async (e) => {
         const resp = await fetch('/api/subscribe', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({email})
+            body: JSON.stringify({
+                email,
+                region: document.getElementById('region').value
+            })
         });
         const data = await resp.json();
         msg.style.display = 'block';

@@ -75,15 +75,23 @@
             <th>Status</th>
             <th>Added By</th>
             <th>Date</th>
+            <th>Actions</th>
         </tr>
         {% for s in active %}
         <tr>
-            <td><strong>{{ s.source_name }}</strong></td>
+            <td><strong>{{ s.source_name or s.source_url }}</strong></td>
             <td class="source-url">{{ s.source_url }}</td>
             <td class="source-type">{{ s.source_type }}</td>
             <td><span class="badge {{ s.status }}">{{ s.status }}</span></td>
             <td>{{ s.subscriber_email }}</td>
             <td>{% if s.created_at %}{{ datetime.fromtimestamp(s.created_at).strftime('%Y-%m-%d %H:%M') }}{% else %}-{% endif %}</td>
+            <td>
+                <form method="POST" action="/admin/sources/toggle" style="display:inline;">
+                    <input type="hidden" name="source_id" value="{{ s.id }}">
+                    <input type="hidden" name="action" value="remove">
+                    <button type="submit" class="btn-remove" style="background:#2e0505;color:#f87171;border:1px solid #3a1a1a;border-radius:4px;padding:4px 10px;font-size:11px;cursor:pointer;">✗ Remove</button>
+                </form>
+            </td>
         </tr>
         {% endfor %}
     </table>
@@ -102,14 +110,22 @@
             <th>Type</th>
             <th>Added By</th>
             <th>Date</th>
+            <th>Actions</th>
         </tr>
         {% for s in removed %}
         <tr>
-            <td><strong>{{ s.source_name }}</strong></td>
+            <td><strong>{{ s.source_name or s.source_url }}</strong></td>
             <td class="source-url">{{ s.source_url }}</td>
             <td class="source-type">{{ s.source_type }}</td>
             <td>{{ s.subscriber_email }}</td>
             <td>{% if s.created_at %}{{ datetime.fromtimestamp(s.created_at).strftime('%Y-%m-%d %H:%M') }}{% else %}-{% endif %}</td>
+            <td>
+                <form method="POST" action="/admin/sources/toggle" style="display:inline;">
+                    <input type="hidden" name="source_id" value="{{ s.id }}">
+                    <input type="hidden" name="action" value="restore">
+                    <button type="submit" style="background:#052e16;color:#4ade80;border:1px solid #1a3a1a;border-radius:4px;padding:4px 10px;font-size:11px;cursor:pointer;">✓ Restore</button>
+                </form>
+            </td>
         </tr>
         {% endfor %}
     </table>

@@ -60,17 +60,37 @@
         </div>
     </div>
 
-    <h2>Subscribers</h2>
+    {% if region_stats %}
+    <h2 style="margin-top: 20px;">By Region</h2>
+    <div class="stats" style="flex-wrap: wrap;">
+        {{ region_stats|safe }}
+    </div>
+    {% endif %}
+
+    <h2>Confirmed Subscribers ({{ confirmed }})</h2>
     <div class="table-wrapper">
     <table>
         <tr>
             <th>ID</th>
             <th>Email</th>
-            <th>Status</th>
+            <th>Region</th>
             <th>Signed Up</th>
             <th>Confirmed</th>
         </tr>
-        {{ rows|safe }}
+        {{ confirmed_rows|safe }}
+    </table>
+    </div>
+
+    <h2>Pending Subscribers ({{ pending }})</h2>
+    <div class="table-wrapper">
+    <table>
+        <tr>
+            <th>ID</th>
+            <th>Email</th>
+            <th>Region</th>
+            <th>Signed Up</th>
+        </tr>
+        {{ pending_rows|safe }}
     </table>
     </div>
 
@@ -80,6 +100,7 @@
     email TEXT UNIQUE NOT NULL,
     name TEXT,
     token TEXT NOT NULL,
+    region TEXT DEFAULT 'South Asia',
     confirmed INTEGER DEFAULT 0,
     created_at INTEGER NOT NULL,
     confirmed_at INTEGER
