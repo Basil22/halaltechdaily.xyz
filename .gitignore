@@ -8,3 +8,5 @@ subscribers.db-*
 .pytest_cache/
 venv/
 .venv/
+.sent_today.json
+preview.html

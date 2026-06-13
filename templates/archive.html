@@ -64,7 +64,7 @@
                     <div class="date">{{ item.date }}</div>
                     <div class="meta">{{ item.article_count }} article{{ 's' if item.article_count != 1 else '' }}</div>
                 </div>
-                <a href="/archive/{{ item.date | replace(' ', '-') }}" class="view-btn">View →</a>
+                <a href="/archive/{{ item.date | replace(' ', '-') | replace(',', '') }}" class="view-btn">View →</a>
             </li>
             {% endfor %}
         </ul>

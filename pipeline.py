@@ -13,9 +13,10 @@ from collections import defaultdict, deque
 from datetime import datetime, timezone, timedelta
 
 from config import RESEND_API_KEY, FROM_EMAIL
-from db import get_confirmed_subscribers, get_db, get_subscriber_token, get_approved_flags, save_newsletter_to_archive, get_subscribers_by_region, get_regions_for_current_hour
+from db import get_confirmed_subscribers, get_db, get_subscriber_token, get_approved_flags, save_newsletter_to_archive, get_subscribers_by_region, get_regions_for_current_hour, log_newsletter_send, init_newsletter_sends_table
 from data.hadiths import HADITHS
 from data.haram_keywords import is_halal_friendly, HARAM_TITLE_KEYWORDS
+from data.friday import FRIDAY_HADITH, FRIDAY_QURAN, SUNNAH_ACTIONS, FRIDAY_BLESSINGS
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
@@ -23,28 +24,71 @@ IST = timezone(timedelta(hours=5, minutes=30))
 # Set active announcement here. Leave empty to show nothing.
 # expires_at is a UTC timestamp — after this, the banner auto-disables.
 WHATS_NEW = {
-    "title": "🌍 Regional Send Times",
-    "description": "Pick your region and get the newsletter at 8:30 AM in your part of the world.",
-    "link_text": "Set your region →",
+    "title": "🕌 Friday Reminder",
+    "description": "Every Friday, you'll now see a special Friday section with sunnah reminders and blessings. If you don't need it, you can turn it off in your preferences.",
     "link_url": "https://halaltechdaily.xyz/preferences",
-    "expires_at": None,  # set to e.g. int(time.time()) + 172800 for 2 days
+    "link_text": "Manage preferences →",
+    "expires_at": 1781784890,  # Expires June 18, 2026 (1 week)
 }
 
 
-def get_whats_new_html():
+def get_whats_new_html(prefs_url=None):
     """Return HTML for the What's New section, or empty string if expired/inactive."""
     import time as _time
     if not WHATS_NEW or not WHATS_NEW.get("title"):
         return ""
     if WHATS_NEW.get("expires_at") and _time.time() > WHATS_NEW["expires_at"]:
         return ""
-    link = WHATS_NEW.get("link_url", "")
-    link_html = f'<a href="{link}" style="color:#4ade80; text-decoration:none; font-weight:600;">{WHATS_NEW.get("link_text", "Learn more →")}</a>' if link else ""
+    link = prefs_url or WHATS_NEW.get("link_url", "https://halaltechdaily.xyz/preferences")
+    link_text = WHATS_NEW.get("link_text", "Manage preferences →")
     return f"""
         <tr><td style="padding:8px 0 16px 0;">
-            <table width="100%" cellpadding="0" cellspacing="0"><tr><td style="background:#0f1a0f; border:1px solid #1a3a1a; border-radius:8px; padding:18px 24px;">
+            <table width="100%" cellpadding="0" cellspacing="0"><tr><td style="background:#0f1a0f; border:1px solid #1a3a1a; border-radius:8px; padding:18px 24px; text-align:center;">
                 <p style="color:#4ade80; font-size:11px; font-weight:700; margin:0 0 8px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; text-transform:uppercase; letter-spacing:1.5px;">✨ What's New</p>
-                <p style="color:#ccc; font-size:14px; margin:0; line-height:1.6; font-family:Georgia,'Times New Roman',serif;">{WHATS_NEW["description"]} <a href="{link}" style="color:#4ade80; text-decoration:none; font-weight:600;">{WHATS_NEW.get("link_text", "Learn more →")}</a></p>
+                <p style="color:#ccc; font-size:14px; margin:0 0 10px; line-height:1.6; font-family:Georgia,'Times New Roman',serif;">{WHATS_NEW["description"]}</p>
+                <a href="{link}" style="color:#4ade80; font-size:13px; font-weight:600; text-decoration:underline; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">{link_text}</a>
+            </td></tr></table>
+        </td></tr>"""
+
+
+def get_friday_html(friday_enabled=True):
+    """Return HTML for the Friday section, or empty string if not Friday or disabled."""
+    if not friday_enabled:
+        return ""
+    now = datetime.now(IST)
+    if now.weekday() != 4:  # 4 = Friday
+        return ""
+
+    # Build sunnah items
+    sunnah_items = ""
+    for item in SUNNAH_ACTIONS:
+        sunnah_items += f"""
+            <tr><td style="padding:8px 0; border-bottom:1px solid #1a2a1a;">
+                <table width="100%" cellpadding="0" cellspacing="0">
+                    <tr>
+                        <td style="font-size:16px; width:28px; vertical-align:top;">{item["icon"]}</td>
+                        <td style="color:#e0e0e0; font-size:14px; line-height:1.5; font-family:Georgia,'Times New Roman',serif;">{item["action"]}</td>
+                    </tr>
+                    <tr>
+                        <td></td>
+                        <td style="color:#666; font-size:11px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; padding-bottom:4px;">{item["reference"]}</td>
+                    </tr>
+                </table>
+            </td></tr>"""
+
+    # Pick a random blessing for variety
+    import random
+    blessing = random.choice(FRIDAY_BLESSINGS)
+
+    return f"""
+        <tr><td style="padding:8px 0 16px 0;">
+            <table width="100%" cellpadding="0" cellspacing="0"><tr><td style="background:linear-gradient(135deg, #0f1f0f 0%, #1a1a0f 100%); border:1px solid #2a3a1a; border-radius:8px; padding:18px 24px;">
+                <p style="color:#fbbf24; font-size:11px; font-weight:700; margin:0 0 4px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; text-transform:uppercase; letter-spacing:1.5px;">🕌 Friday Reminder</p>
+                <p style="color:#ccc; font-size:13px; margin:0 0 12px; line-height:1.6; font-family:Georgia,'Times New Roman',serif;">"<em>{FRIDAY_HADITH["text"]}</em>" &mdash; {FRIDAY_HADITH["source"]}</p>
+                <p style="color:#888; font-size:12px; margin:0 0 14px; line-height:1.5; font-family:Georgia,'Times New Roman',serif;">{FRIDAY_QURAN["text"]} &mdash; <em>{FRIDAY_QURAN["source"]} {FRIDAY_QURAN["ref"]}</em></p>
+                <p style="color:#fbbf24; font-size:12px; font-weight:700; margin:0 0 8px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; text-transform:uppercase; letter-spacing:1px;">Easy Sunnah for Great Reward</p>
+                <table width="100%" cellpadding="0" cellspacing="0">{sunnah_items}</table>
+                <p style="color:#666; font-size:12px; margin:12px 0 0; line-height:1.5; font-family:Georgia,'Times New Roman',serif; font-style:italic;">"{blessing["text"]}" &mdash; <em>{blessing["source"]}</em></p>
             </td></tr></table>
         </td></tr>"""
 
@@ -217,7 +261,7 @@ SOURCE_KEY_MAP = {
 }
 
 
-def build_email(sections_html, spotlight_html, date_str, hadith, prefs_url=None, unsub_url=None, preview_mode=False, whats_new_html=""):
+def build_email(sections_html, spotlight_html, date_str, hadith, prefs_url=None, unsub_url=None, preview_mode=False, whats_new_html="", friday_html=""):
     with open("/home/ec2-user/newsletter/email_templates/newsletter.html") as f:
         template = f.read()
     hadith_html = ""
@@ -263,15 +307,32 @@ def build_email(sections_html, spotlight_html, date_str, hadith, prefs_url=None,
     # Replace What's New section
     if whats_new_html:
         template = re.sub(
-            r'<!-- What\'s New -->.*?<!-- /What\'s New -->',
-            f'<!-- What\'s New -->{whats_new_html}<!-- /What\'s New -->',
+            r"<!-- What's New -->.*?<!-- /What's New -->",
+            f"<!-- What's New -->{whats_new_html}<!-- /What's New -->",
             template,
             flags=re.DOTALL
         )
     else:
         # Remove the What's New section entirely if empty
         template = re.sub(
-            r'<!-- What\'s New -->.*?<!-- /What\'s New -->',
+            r"<!-- What's New -->.*?<!-- /What's New -->",
+            '',
+            template,
+            flags=re.DOTALL
+        )
+
+    # Replace Friday section
+    if friday_html:
+        template = re.sub(
+            r"<!-- Friday section -->.*?<!-- /Friday section -->",
+            f"<!-- Friday section -->{friday_html}<!-- /Friday section -->",
+            template,
+            flags=re.DOTALL
+        )
+    else:
+        # Remove the Friday section entirely if empty (not Friday)
+        template = re.sub(
+            r"<!-- Friday section -->.*?<!-- /Friday section -->",
             '',
             template,
             flags=re.DOTALL
@@ -325,10 +386,14 @@ def send_resend_email(to, subject, html, retries=3):
     return False
 
 
-def run_pipeline():
+def run_pipeline(region_filter=None):
     now = datetime.now(IST)
     date_str = now.strftime("%A, %B %d, %Y")
+    date_key = now.strftime("%Y-%m-%d")
     print(f"\n{'='*60}\nHalal Tech Daily — {date_str}\n{'='*60}")
+
+    # Initialize send tracking table
+    init_newsletter_sends_table()
 
     all_articles = []
     sources = [
@@ -493,10 +558,20 @@ def run_pipeline():
 
     # ── Region-aware sending ──────────────────────────────────────────────
     # Check which regions are currently in their 8:30 AM send window
-    active_regions = get_regions_for_current_hour()
+    if region_filter:
+        # Cron job targeted a specific region — only send to that region
+        force_send = "--force" in sys.argv
+        if force_send or region_filter in get_regions_for_current_hour():
+            active_regions = [region_filter]
+        else:
+            active_regions = []
+        if not active_regions:
+            print(f"\n⏰ {region_filter} is not in the 8:30 AM window right now. Skipping.")
+            return
+    else:
+        active_regions = get_regions_for_current_hour()
 
-    # Filter out regions already sent today (prevents duplicate sends when
-    # cron fires multiple times within the 8:00-9:00 window)
+    # Filter out regions already sent today (prevents duplicate sends)
     import json as _json
     sent_today_path = "/home/ec2-user/newsletter/.sent_today.json"
     try:
@@ -510,7 +585,9 @@ def run_pipeline():
     regions_to_send = [r for r in active_regions if r not in already_sent]
 
     if not regions_to_send:
-        if not active_regions:
+        if region_filter:
+            print(f"\n⏰ {region_filter} already sent today. Skipping.")
+        elif not active_regions:
             print(f"\n⏰ No regions in 8:30 AM window right now. Skipping send.")
         else:
             print(f"\n⏰ Regions {', '.join(active_regions)} already sent today. Skipping.")
@@ -532,8 +609,8 @@ def run_pipeline():
     total_targeted = 0
     subject = f"☀️ Halal Tech Daily — {date_str}"
 
-    # Generate What's New HTML once (shared across all regions)
-    whats_new_html = get_whats_new_html()
+    # Generate What's New HTML once (shared across all regions, without prefs link)
+    whats_new_html_base = get_whats_new_html()
 
     for region in regions_to_send:
         region_subs = get_subscribers_by_region(region)
@@ -617,14 +694,22 @@ def run_pipeline():
             # Hadith
             email_hadith = hadith if topic_prefs.get("hadith") is not False else None
 
+            # Friday Jumu'ah box (per-subscriber preference)
+            sub_friday_html = get_friday_html(friday_enabled=topic_prefs.get("friday") is not False)
+
             # Build personalized email
             sub_token = get_subscriber_token(sub["id"])
             prefs_url = f"https://halaltechdaily.xyz/preferences?token={sub_token}" if sub_token else f"https://halaltechdaily.xyz/preferences?email={sub['email']}"
             unsub_url = f"https://halaltechdaily.xyz/unsubscribe?email={sub['email']}"
-            html = build_email(sections_html, spotlight_html, date_str, email_hadith, prefs_url, unsub_url, whats_new_html=whats_new_html)
+            # Per-subscriber What's New with their personal preferences link
+            sub_whats_new_html = get_whats_new_html(prefs_url=prefs_url)
+            html = build_email(sections_html, spotlight_html, date_str, email_hadith, prefs_url, unsub_url, whats_new_html=sub_whats_new_html, friday_html=sub_friday_html)
 
             if send_resend_email(sub["email"], subject, html):
                 sent += 1
+                log_newsletter_send(sub["id"], region, date_key, status="sent")
+            else:
+                log_newsletter_send(sub["id"], region, date_key, status="failed", error_message="Resend API failed")
             time.sleep(0.6)
 
     print(f"\n✅ Done! Sent to {sent}/{total_targeted} subscribers across {len(regions_to_send)} region(s).")
@@ -638,12 +723,19 @@ def run_pipeline():
 
     # Save to archive (use a generic version without personal links)
     try:
-        archive_html = build_email(_archive_sections, _archive_spotlight, date_str, hadith, preview_mode=True, whats_new_html=whats_new_html)
-        save_newsletter_to_archive(date_str, archive_html, article_count=_archive_article_num)
-        print(f"📦 Archived edition for {date_str}")
+        archive_friday_html = get_friday_html(friday_enabled=True)
+        archive_html = build_email(_archive_sections, _archive_spotlight, date_str, hadith, preview_mode=True, whats_new_html=whats_new_html_base, friday_html=archive_friday_html)
+        archive_date_str = now.strftime("%B %d, %Y")
+        save_newsletter_to_archive(archive_date_str, archive_html, article_count=_archive_article_num)
+        print(f"📦 Archived edition for {archive_date_str}")
     except Exception as e:
         print(f"⚠️ Archive save failed: {e}")
 
 
 if __name__ == "__main__":
-    run_pipeline()
+    import sys
+    region_filter = None
+    for i, arg in enumerate(sys.argv):
+        if arg == "--region" and i + 1 < len(sys.argv):
+            region_filter = sys.argv[i + 1]
+    run_pipeline(region_filter=region_filter)
