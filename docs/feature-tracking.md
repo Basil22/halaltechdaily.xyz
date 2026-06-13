@@ -59,7 +59,7 @@
   - Editor (content sections)
 
 ## Analytics
-- [ ] Email open/click tracking — CTR per source, topic, and article; weekly + monthly admin report
+- [ ] Email open/click tracking — click-through rate per source, topic, and article; weekly + monthly admin report
 - [ ] Per-subscriber engagement score — identify most/least engaged readers over time
 
 ## Security
