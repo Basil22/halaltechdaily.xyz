@@ -1,4 +1,7 @@
 #!/bin/bash
+# Staging server for Halal Tech Daily
+# Usage: ./staging.sh start|stop|status
+
 PORT=8081
 PIDFILE=/tmp/newsletter-staging.pid
 APP_DIR=/home/ec2-user/newsletter
