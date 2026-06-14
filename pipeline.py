@@ -299,12 +299,6 @@ def build_email(sections_html, spotlight_html, date_str, hadith, prefs_url=None,
     if prefs_url and "token=" in prefs_url:
         extracted_token = prefs_url.split("token=")[1]
         template = template.replace("{token}", extracted_token)
-        # Also update What's New link to include token
-        if whats_new_html:
-            whats_new_html = whats_new_html.replace(
-                "https://halaltechdaily.xyz/preferences",
-                prefs_url
-            )
     else:
         template = template.replace("{token}", "")
     # Replace What's New section
