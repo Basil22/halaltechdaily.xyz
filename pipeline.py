@@ -32,7 +32,7 @@ WHATS_NEW = {
     "description": "Every Friday, you'll now see a special Friday section with sunnah reminders and blessings. If you don't need it, you can turn it off in your preferences.",
     "link_url": "https://halaltechdaily.xyz/preferences",
     "link_text": "Manage preferences →",
-    "expires_at": 1781481599,  # Expires end of day Sunday June 14, 2026 (2 days max)
+    "expires_at": 1781461799,  # Expires end of day Saturday June 14, 2026 23:59:59 IST — only in today's mail
 }
 
 
@@ -140,6 +140,16 @@ def fetch_rss(url, source_name, limit=10):
         feed = feedparser.parse(resp.content)
         articles = []
         for entry in feed.entries[:limit]:
+            # Skip articles older than 24 hours
+            published = entry.get("published_parsed") or entry.get("updated_parsed")
+            if published:
+                try:
+                    import time as _time
+                    pub_ts = _time.mktime(published)  # type: ignore[arg-type]
+                    if pub_ts < _time.time() - 86400:
+                        continue
+                except (TypeError, ValueError, OverflowError):
+                    pass  # keep article if date is unparseable
             title = entry.get("title", "").strip()
             link = entry.get("link", "").strip()
             summary_raw = entry.get("summary", "") or entry.get("description", "")
@@ -289,12 +299,6 @@ def build_email(sections_html, spotlight_html, date_str, hadith, prefs_url=None,
     if prefs_url and "token=" in prefs_url:
         extracted_token = prefs_url.split("token=")[1]
         template = template.replace("{token}", extracted_token)
-        # Also update What's New link to include token
-        if whats_new_html:
-            whats_new_html = whats_new_html.replace(
-                "https://halaltechdaily.xyz/preferences",
-                prefs_url
-            )
     else:
         template = template.replace("{token}", "")
     # Replace What's New section
