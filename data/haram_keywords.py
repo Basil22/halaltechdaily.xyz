@@ -74,6 +74,25 @@ FILTERED_TITLE_KEYWORDS = [
     "fossil fuel",
     "coal",
     "refinery",
+    # Music / entertainment (not tech)
+    # Note: company names like "spotify" alone are NOT filtered — only
+    # clearly non-tech music content is caught here
+    "music streaming service",
+    "album release",
+    "new single",
+    "concert tour",
+    "music festival",
+    "billboard hot",
+    "grammy",
+    "songwriter",
+    "record label",
+    "apple music",
+    "tidal music",
+    "pandora",
+    "soundcloud",
+    "bandcamp",
+    "live nation",
+    "ticketmaster",
 ]
 
 
