@@ -49,24 +49,19 @@ FILTERED_TITLE_KEYWORDS = [
     "groom wanted",
     "marriage proposal",
     "matrimony",
-    # Health / medical (not tech)
+    # Health / medical — only filter clearly non-tech articles
+    # (allow health-tech, med-tech, AI in healthcare, etc.)
     "vaccine",
     "vaccination",
     "covid",
     "coronavirus",
     "pandemic",
     "clinical trial",
-    "fda approval",
     "drug trial",
+    "fda approval",
     "pharmaceutical",
     "health study",
     "medical study",
-    "patient",
-    "hospital",
-    "treatment for",
-    "therapy for",
-    "disease",
-    "infection",
     "outbreak",
     "who declares",
     # Non-tech manufacturing / energy
