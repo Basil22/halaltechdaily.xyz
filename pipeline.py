@@ -105,6 +105,8 @@ def get_daily_hadith():
 def fetch_hn(limit=20):
     try:
         resp = requests.get("https://hacker-news.firebaseio.com/v0/topstories.json", timeout=10)
+        if resp.status_code == 429:
+            return []
         ids = resp.json()[:limit]
         stories = []
         for sid in ids:
@@ -137,6 +139,10 @@ def fetch_rss(url, source_name, limit=10):
             "Accept": "application/rss+xml, application/xml, text/xml, */*",
         }
         resp = requests.get(url, timeout=15, headers=headers)
+        if resp.status_code == 429:
+            return []  # rate limited, skip silently
+        if resp.status_code >= 400:
+            return []  # skip feeds returning errors
         feed = feedparser.parse(resp.content)
         articles = []
         for entry in feed.entries[:limit]:
