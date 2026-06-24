@@ -20,7 +20,9 @@ from db import (
     get_subscriber_region_counts, REGIONS, get_newsletter_send_report,
     log_newsletter_send,
     get_all_sources, admin_add_source, disable_source, enable_source,
+    create_admin_user, get_admin_by_username, get_all_admins, delete_admin_user, update_admin_role,
 )
+from admin_auth import require_role, hash_password
 
 app = Flask(__name__, template_folder="templates")
 app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 3600  # 1 hour static file cache
@@ -173,11 +175,8 @@ def robots():
 
 
 @app.route("/admin")
+@require_role("viewer")
 def admin():
-    auth = request.authorization
-    if not auth or auth.username != ADMIN_USER or auth.password != ADMIN_PASS:
-        return unauthorized()
-
     rows = get_all_subscribers()
     confirmed_count = sum(1 for r in rows if r["confirmed"] == 1)
     pending_count = sum(1 for r in rows if r["confirmed"] == 0)
@@ -222,12 +221,9 @@ def admin():
 
 
 @app.route("/admin/sources")
+@require_role("moderator")
 def admin_sources():
     """Admin page to manage all sources — active + removed tables."""
-    auth = request.authorization
-    if not auth or auth.username != ADMIN_USER or auth.password != ADMIN_PASS:
-        return unauthorized()
-
     all_src = get_all_sources()
 
     # Build active sources HTML with serial numbers
@@ -293,12 +289,9 @@ def admin_sources():
 
 
 @app.route("/admin/sources/toggle", methods=["POST"])
+@require_role("moderator")
 def admin_sources_toggle():
     """Enable or disable a source."""
-    auth = request.authorization
-    if not auth or auth.username != ADMIN_USER or auth.password != ADMIN_PASS:
-        return unauthorized()
-
     source_id = int(request.form.get("source_id", 0))
     action = request.form.get("action", "")
 
@@ -311,12 +304,9 @@ def admin_sources_toggle():
 
 
 @app.route("/admin/community-sources")
+@require_role("moderator")
 def admin_community_sources():
     """Admin page to add sources and approve/reject pending submissions."""
-    auth = request.authorization
-    if not auth or auth.username != ADMIN_USER or auth.password != ADMIN_PASS:
-        return unauthorized()
-
     message = request.args.get("message", None)
 
     # Get pending community sources
@@ -360,12 +350,9 @@ def admin_community_sources():
 
 
 @app.route("/admin/community-sources/add", methods=["POST"])
+@require_role("moderator")
 def admin_community_sources_add():
     """Add a new source from the admin form (goes directly to newsletter_sources as active)."""
-    auth = request.authorization
-    if not auth or auth.username != ADMIN_USER or auth.password != ADMIN_PASS:
-        return unauthorized()
-
     name = request.form.get("name", "").strip()
     url = request.form.get("url", "").strip()
 
@@ -381,12 +368,9 @@ def admin_community_sources_add():
 
 
 @app.route("/admin/community-sources/review", methods=["POST"])
+@require_role("moderator")
 def admin_community_sources_review():
     """Approve or reject a community source submission."""
-    auth = request.authorization
-    if not auth or auth.username != ADMIN_USER or auth.password != ADMIN_PASS:
-        return unauthorized()
-
     source_id = int(request.form.get("source_id", 0))
     action = request.form.get("action", "")
     if action not in ("approved", "rejected"):
@@ -748,12 +732,9 @@ def api_flag():
 
 
 @app.route("/admin/flags")
+@require_role("moderator")
 def admin_flags():
     """Admin page to review flagged sources and topics."""
-    auth = request.authorization
-    if not auth or auth.username != ADMIN_USER or auth.password != ADMIN_PASS:
-        return unauthorized()
-
     status_filter = request.args.get("status", "pending")
     if status_filter == "all":
         items = get_flagged_items()
@@ -816,12 +797,9 @@ def admin_flags():
 
 
 @app.route("/admin/flags/review", methods=["POST"])
+@require_role("moderator")
 def admin_flags_review():
     """Approve or reject a flagged item."""
-    auth = request.authorization
-    if not auth or auth.username != ADMIN_USER or auth.password != ADMIN_PASS:
-        return unauthorized()
-
     flag_id = int(request.form.get("flag_id", 0))
     action = request.form.get("action", "")
     if action not in ("approved", "rejected"):
@@ -831,6 +809,86 @@ def admin_flags_review():
 
     review_flagged_item(flag_id, action)
     return redirect("/admin/flags")
+
+
+# ── Admin User Management (Admin only) ────────────────────────────
+
+@app.route("/admin/users")
+@require_role("admin")
+def admin_users():
+    """Admin user management page — Admin only."""
+    admins = get_all_admins()
+    message = request.args.get("message", None)
+    error = request.args.get("error", None)
+
+    rows_html = ""
+    for a in admins:
+        created = datetime.fromtimestamp(a["created_at"]).strftime("%Y-%m-%d %H:%M") if a["created_at"] else "-"
+        role_badge = {
+            "admin": '<span class="badge" style="background:#d4edda;color:#155724;">Admin</span>',
+            "moderator": '<span class="badge" style="background:#cce5ff;color:#004085;">Moderator</span>',
+            "viewer": '<span class="badge" style="background:#e2e3e5;color:#383d41;">Viewer</span>',
+        }.get(a["role"], a["role"])
+        active_icon = "✅" if a["is_active"] else "🚫"
+        rows_html += f"""
+        <tr>
+            <td>{a['id']}</td>
+            <td><strong>{a['username']}</strong></td>
+            <td>{role_badge}</td>
+            <td>{active_icon}</td>
+            <td>{created}</td>
+            <td>
+                <form method="POST" action="/admin/users/{a['id']}/delete" style="display:inline;" onsubmit="return confirm('Delete admin user {a['username']}?');">
+                    <button type="submit" class="btn-remove">Delete</button>
+                </form>
+            </td>
+        </tr>"""
+
+    return render_template("admin_users.html",
+        rows=rows_html,
+        message=message,
+        error=error,
+        admin_count=len(admins),
+    )
+
+
+@app.route("/admin/users/add", methods=["POST"])
+@require_role("admin")
+def admin_users_add():
+    """Create a new admin user."""
+    username = request.form.get("username", "").strip()
+    password = request.form.get("password", "")
+    role = request.form.get("role", "viewer")
+
+    if not username or not password:
+        return redirect("/admin/users?error=Username and password are required.")
+
+    if role not in ("admin", "moderator", "viewer"):
+        return redirect("/admin/users?error=Invalid role.")
+
+    existing = get_admin_by_username(username)
+    if existing:
+        return redirect(f"/admin/users?error=Username '{username}' already exists.")
+
+    pw_hash = hash_password(password)
+    try:
+        create_admin_user(username, pw_hash, role)
+        return redirect(f"/admin/users?message=Admin user '{username}' created successfully!")
+    except Exception as e:
+        return redirect(f"/admin/users?error=Error creating user: {e}")
+
+
+@app.route("/admin/users/<int:admin_id>/delete", methods=["POST"])
+@require_role("admin")
+def admin_users_delete(admin_id):
+    """Delete an admin user. Cannot delete yourself."""
+    from admin_auth import get_current_admin
+    current = get_current_admin()
+    if current and current["id"] == admin_id:
+        return redirect("/admin/users?error=You cannot delete your own account.")
+
+    delete_admin_user(admin_id)
+    return redirect("/admin/users?message=Admin user deleted.")
 
 
 def _handle_report_callback(callback_query, action, date_str):
