@@ -1,0 +1,121 @@
+"""admin_auth.py — Role-based authentication for admin routes."""
+
+import bcrypt
+from functools import wraps
+from flask import request, Response
+
+from db import get_db
+
+# Role hierarchy: higher number = more access
+ROLE_HIERARCHY = {
+    "viewer": 0,
+    "moderator": 1,
+    "admin": 2,
+}
+
+
+def hash_password(password: str) -> str:
+    """Hash a password with bcrypt."""
+    salt = bcrypt.gensalt(rounds=12)
+    return bcrypt.hashpw(password.encode("utf-8"), salt).decode("utf-8")
+
+
+def verify_password(password: str, password_hash: str) -> bool:
+    """Verify a password against a bcrypt hash."""
+    try:
+        return bcrypt.checkpw(password.encode("utf-8"), password_hash.encode("utf-8"))
+    except Exception:
+        return False
+
+
+def get_current_admin():
+    """Look up the current admin user from the request's Basic Auth credentials.
+
+    Returns a dict with id, username, role, is_active — or None if invalid.
+    """
+    auth = request.authorization
+    if not auth or not auth.username or not auth.password:
+        return None
+
+    conn = get_db()
+    row = conn.execute(
+        "SELECT id, username, password_hash, role, is_active FROM admin_users WHERE username = ?",
+        (auth.username,),
+    ).fetchone()
+    conn.close()
+
+    if not row:
+        return None
+
+    if not row["is_active"]:
+        return None
+
+    if not verify_password(auth.password, row["password_hash"]):
+        return None
+
+    return {
+        "id": row["id"],
+        "username": row["username"],
+        "role": row["role"],
+        "is_active": row["is_active"],
+    }
+
+
+def has_role(admin_role: str, required_role: str) -> bool:
+    """Check if admin_role meets or exceeds required_role in the hierarchy."""
+    return ROLE_HIERARCHY.get(admin_role, -1) >= ROLE_HIERARCHY.get(required_role, 999)
+
+
+def require_role(required_role: str):
+    """Decorator for admin routes. Requires at least the specified role.
+
+    Returns 401 for missing/invalid credentials, 403 for insufficient role.
+    """
+    def decorator(f):
+        @wraps(f)
+        def decorated_function(*args, **kwargs):
+            # Import here to avoid circular import
+            from config import ADMIN_USER, ADMIN_PASS
+
+            admin = get_current_admin()
+
+            if admin:
+                # Valid admin user — check role
+                if not has_role(admin["role"], required_role):
+                    return Response(
+                        "<h1>403 — Forbidden</h1><p>Your role does not have permission to access this page.</p>",
+                        403,
+                        {"WWW-Authenticate": 'Basic realm="Halal Tech Daily Admin"'},
+                    )
+                return f(*args, **kwargs)
+
+            # No valid admin user — check legacy env-var credentials (migration fallback)
+            auth = request.authorization
+            if auth and auth.username and auth.password and auth.username == ADMIN_USER and auth.password == ADMIN_PASS:
+                # Legacy credential works — auto-seed admin if table is empty
+                _maybe_seed_admin(auth.username, auth.password)
+                return f(*args, **kwargs)
+
+            # Nothing valid — return 401
+            return Response(
+                "<h1>401 — Unauthorized</h1>",
+                401,
+                {"WWW-Authenticate": 'Basic realm="Halal Tech Daily Admin"'},
+            )
+
+        return decorated_function
+    return decorator
+
+
+def _maybe_seed_admin(username: str, password: str):
+    """If admin_users table is empty, create an Admin user from the provided credentials."""
+    conn = get_db()
+    count = conn.execute("SELECT COUNT(*) as cnt FROM admin_users").fetchone()["cnt"]
+    if count == 0:
+        pw_hash = hash_password(password)
+        conn.execute(
+            "INSERT INTO admin_users (username, password_hash, role, created_at, is_active) VALUES (?, ?, 'admin', strftime('%s','now'), 1)",
+            (username, pw_hash),
+        )
+        conn.commit()
+    conn.close()
