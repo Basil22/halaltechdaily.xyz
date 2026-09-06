@@ -89,12 +89,26 @@ def require_role(required_role: str):
                     )
                 return f(*args, **kwargs)
 
-            # No valid admin user — check legacy env-var credentials (migration fallback)
+            # No valid admin user — check legacy env-var credentials (one-time migration only)
+            # This path is ONLY honored while admin_users is empty. Once anyone has been
+            # seeded/created, the legacy env-var pair stops granting access; only records in
+            # the admin_users table (checked via get_current_admin above) can authenticate.
             auth = request.authorization
-            if auth and auth.username and auth.password and auth.username == ADMIN_USER and auth.password == ADMIN_PASS:
-                # Legacy credential works — auto-seed admin if table is empty
-                _maybe_seed_admin(auth.username, auth.password)
-                return f(*args, **kwargs)
+            if (
+                auth and auth.username and auth.password
+                and auth.username == ADMIN_USER and auth.password == ADMIN_PASS
+            ):
+                conn = get_db()
+                admin_count = conn.execute("SELECT COUNT(*) FROM admin_users").fetchone()[0]
+                conn.close()
+                if admin_count == 0:
+                    _maybe_seed_admin(auth.username, auth.password)
+                    return f(*args, **kwargs)
+                return Response(
+                    "<h1>401 — Unauthorized</h1>",
+                    401,
+                    {"WWW-Authenticate": 'Basic realm="Halal Tech Daily Admin"'},
+                )
 
             # Nothing valid — return 401
             return Response(

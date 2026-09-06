@@ -1,6 +1,7 @@
 import hashlib
 import time
 import sqlite3
+import html as html_m
 from datetime import datetime, timedelta
 from flask import Flask, request, jsonify, render_template, Response, redirect
 import requests
@@ -20,7 +21,7 @@ from db import (
     get_subscriber_region_counts, REGIONS, get_newsletter_send_report,
     log_newsletter_send,
     get_all_sources, admin_add_source, disable_source, enable_source,
-    create_admin_user, get_admin_by_username, get_all_admins, delete_admin_user, update_admin_role,
+    create_admin_user, get_admin_by_username, get_all_admins, delete_admin_user,
 )
 from admin_auth import require_role, hash_password
 
@@ -830,15 +831,20 @@ def admin_users():
             "viewer": '<span class="badge" style="background:#e2e3e5;color:#383d41;">Viewer</span>',
         }.get(a["role"], a["role"])
         active_icon = "✅" if a["is_active"] else "🚫"
+        username_esc = html_m.escape(str(a["username"]))
+        username_js = html_m.escape(
+            str(a["username"]).replace("\\", "\\\\").replace("'", "\\'"),
+            quote=True,
+        )
         rows_html += f"""
         <tr>
             <td>{a['id']}</td>
-            <td><strong>{a['username']}</strong></td>
+            <td><strong>{username_esc}</strong></td>
             <td>{role_badge}</td>
             <td>{active_icon}</td>
             <td>{created}</td>
             <td>
-                <form method="POST" action="/admin/users/{a['id']}/delete" style="display:inline;" onsubmit="return confirm('Delete admin user {a['username']}?');">
+                <form method="POST" action="/admin/users/{a['id']}/delete" style="display:inline;" onsubmit="return confirm('Delete admin user {username_js}?');">
                     <button type="submit" class="btn-remove">Delete</button>
                 </form>
             </td>

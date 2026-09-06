@@ -1015,12 +1015,3 @@ def delete_admin_user(admin_id: int) -> bool:
     conn.close()
     return True
 
-
-def update_admin_role(admin_id: int, new_role: str) -> bool:
-    """Update an admin user's role. Returns True if updated."""
-    conn = get_db()
-    conn.execute("UPDATE admin_users SET role = ? WHERE id = ?", (new_role, admin_id))
-    conn.commit()
-    conn.close()
-    return True
-
