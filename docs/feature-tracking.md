@@ -1,5 +1,5 @@
 # Halal Tech Daily — Feature Tracking
-# Last updated: June 14, 2026
+# Last updated: June 15, 2026
 
 ## Deployment Workflow (MANDATORY — NO EXCEPTIONS)
 1. Create feature branch
@@ -64,11 +64,12 @@
 ## Admin & Roles
 - [x] Admin page (HTTP Basic Auth)
 - [x] Telegram inline Approve/Reject buttons
-- [ ] Admin roles system:
-  - Master Admin (full access)
-  - Content Moderator (Telegram approve/reject, no PII)
-  - Community Manager (sources + subscriber count, no emails)
-  - Editor (content sections)
+- [x] Admin roles system:
+  - Admin (full access + user management)
+  - Moderator (sources, flags, community approvals — no PII)
+  - Viewer (dashboard stats only)
+  - `/admin/users` page for managing admin accounts
+  - bcrypt password hashing, role-based access control
 
 ## Analytics
 - [ ] Email open/click tracking — click-through rate per source, topic, and article; weekly + monthly admin report

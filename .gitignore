@@ -10,3 +10,6 @@ venv/
 .venv/
 .sent_today.json
 preview.html
+.reboot-log.txt
+newsletter.db
+halaltech.db

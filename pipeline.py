@@ -105,6 +105,8 @@ def get_daily_hadith():
 def fetch_hn(limit=20):
     try:
         resp = requests.get("https://hacker-news.firebaseio.com/v0/topstories.json", timeout=10)
+        if resp.status_code == 429:
+            return []
         ids = resp.json()[:limit]
         stories = []
         for sid in ids:
@@ -137,6 +139,10 @@ def fetch_rss(url, source_name, limit=10):
             "Accept": "application/rss+xml, application/xml, text/xml, */*",
         }
         resp = requests.get(url, timeout=15, headers=headers)
+        if resp.status_code == 429:
+            return []  # rate limited, skip silently
+        if resp.status_code >= 400:
+            return []  # skip feeds returning errors
         feed = feedparser.parse(resp.content)
         articles = []
         for entry in feed.entries[:limit]:
@@ -242,24 +248,27 @@ def why_this_matters(title, category):
 
 
 def categorize(title):
+    import re
     t = title.lower()
-    if any(w in t for w in ["ai", "machine learning", "llm", "gpt", "neural", "deep learning", "model", "openai", "anthropic", "gemini", "agent"]):
+
+    def has_word(w):
+        """Match whole words only — avoids 'ai' matching 'raises' or 'api'."""
+        return bool(re.search(r'\b' + re.escape(w) + r'\b', t))
+
+    if any(has_word(w) for w in ["ai", "machine learning", "llm", "gpt", "neural", "deep learning", "model", "openai", "anthropic", "gemini", "agent"]):
         return "🤖 AI & Agents", "tech"
-    if any(w in t for w in ["startup", "funding", "raised", "series", "vc", "investor", "valuation", "unicorn", "acquired", "ipo"]):
+    if any(has_word(w) for w in ["startup", "funding", "raised", "series", "vc", "investor", "valuation", "unicorn", "acquired", "ipo", "venture capital", "invests", "raises funding", "seed round", "pre-seed"]):
         return "🚀 Startups & Funding", "startups"
-    if any(w in t for w in ["india", "indian", "bengaluru", "mumbai", "delhi", "desi", "uae", "dubai", "gcc", "saudi", "malaysia", "indonesia"]):
+    if any(has_word(w) for w in ["india", "indian", "bengaluru", "mumbai", "delhi", "desi", "uae", "dubai", "gcc", "saudi", "malaysia", "indonesia", "mena", "middle east", "fintech"]):
         return "🌍 MENA & Asia Tech", "general"
-    if any(w in t for w in ["python", "javascript", "rust", "go ", "golang", "react", "angular", "docker", "kubernetes", "api", "framework", "library", "open source", "github", "database", "sql"]):
+    if any(has_word(w) for w in ["python", "javascript", "rust", "go", "golang", "react", "angular", "docker", "kubernetes", "api", "framework", "library", "open source", "github", "database", "sql"]):
         return "🛠️ Dev Tools & Engineering", "devtools"
-    if any(w in t for w in ["security", "hack", "breach", "vulnerability", "exploit", "ransomware", "cyber", "encryption"]):
+    if any(has_word(w) for w in ["security", "hack", "breach", "vulnerability", "exploit", "ransomware", "cyber", "encryption"]):
         return "🔒 Security", "security"
-    if any(w in t for w in ["apple", "google", "microsoft", "meta", "amazon", "tesla", "nvidia", "samsung"]):
+    if any(has_word(w) for w in ["apple", "google", "microsoft", "meta", "amazon", "tesla", "nvidia", "samsung"]):
         return "🏢 Big Tech", "bigtech"
-    if any(w in t for w in ["cloud", "aws", "azure", "gcp", "serverless", "infra", "devops"]):
+    if any(has_word(w) for w in ["cloud", "aws", "azure", "gcp", "serverless", "infra", "devops"]):
         return "☁️ Cloud & Infrastructure", "cloud"
-    return "📰 General Tech", "general"
-
-
     return "📰 General Tech", "general"
 
 
@@ -474,7 +483,7 @@ def run_pipeline(region_filter=None):
     muslim_tech_articles = []
     for article in top_articles:
         src = article.get("source", "")
-        if src in ("Muslim Tech Wire", "Fintechnews ME"):
+        if src in ("Muslim Tech Wire",):
             muslim_tech_articles.append(article)
         cat_label, cat_key = categorize(article["title"])
         article["_cat_label"] = cat_label
