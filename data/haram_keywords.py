@@ -1,3 +1,5 @@
+import re
+
 HARAM_TITLE_KEYWORDS = [
     # Crypto & speculation
     "crypto",
@@ -95,13 +97,22 @@ FILTERED_TITLE_KEYWORDS = [
     "ticketmaster",
 ]
 
+# Whole-word patterns for FILTERED_TITLE_KEYWORDS — prevents single words like
+# "oil"/"coal" from matching inside "toil"/"soil"/"coalition". Optional trailing
+# "s" preserves plural forms ("vaccines", "album releases"). HARAM_TITLE_KEYWORDS
+# intentionally stays substring-based — over-filtering haram content is safe.
+FILTERED_PATTERNS = [
+    re.compile(r"\b" + re.escape(kw) + r"s?\b")
+    for kw in FILTERED_TITLE_KEYWORDS
+]
+
 
 def is_halal_friendly(title, summary=""):
     text = (title + " " + summary).lower()
     for kw in HARAM_TITLE_KEYWORDS:
         if kw in text:
             return False
-    for kw in FILTERED_TITLE_KEYWORDS:
-        if kw in text:
+    for pat in FILTERED_PATTERNS:
+        if pat.search(text):
             return False
     return True
