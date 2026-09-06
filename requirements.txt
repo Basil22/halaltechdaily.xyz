@@ -2,3 +2,5 @@ flask
 requests
 python-dotenv
 bcrypt
+feedparser
+gunicorn
