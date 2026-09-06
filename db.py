@@ -13,6 +13,16 @@ def get_db():
 def init_db():
     conn = get_db()
     conn.execute("""
+        CREATE TABLE IF NOT EXISTS admin_users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT UNIQUE NOT NULL,
+            password_hash TEXT NOT NULL,
+            role TEXT NOT NULL DEFAULT 'viewer',
+            created_at INTEGER NOT NULL,
+            is_active INTEGER NOT NULL DEFAULT 1
+        )
+    """)
+    conn.execute("""
         CREATE TABLE IF NOT EXISTS subscribers (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             email TEXT UNIQUE NOT NULL,
@@ -958,4 +968,50 @@ def admin_add_source(name, url, source_type="rss", fetch_limit=6):
     row_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
     conn.close()
     return row_id
+
+
+# ── Admin Users CRUD ──────────────────────────────────────────────
+
+def create_admin_user(username: str, password_hash: str, role: str = "viewer") -> int:
+    """Create a new admin user. Returns the new row id."""
+    conn = get_db()
+    now = int(__import__("time").time())
+    conn.execute(
+        "INSERT INTO admin_users (username, password_hash, role, created_at, is_active) VALUES (?, ?, ?, ?, 1)",
+        (username, password_hash, role, now),
+    )
+    conn.commit()
+    row_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+    conn.close()
+    return row_id
+
+
+def get_admin_by_username(username: str):
+    """Get an admin user by username. Returns dict or None."""
+    conn = get_db()
+    row = conn.execute(
+        "SELECT id, username, password_hash, role, created_at, is_active FROM admin_users WHERE username = ?",
+        (username,),
+    ).fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def get_all_admins():
+    """Get all admin users. Returns list of dicts."""
+    conn = get_db()
+    rows = conn.execute(
+        "SELECT id, username, role, created_at, is_active FROM admin_users ORDER BY id ASC"
+    ).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def delete_admin_user(admin_id: int) -> bool:
+    """Delete an admin user by id. Returns True if deleted."""
+    conn = get_db()
+    conn.execute("DELETE FROM admin_users WHERE id = ?", (admin_id,))
+    conn.commit()
+    conn.close()
+    return True
 
