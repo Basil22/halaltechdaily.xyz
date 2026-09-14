@@ -8,7 +8,8 @@ CSS class support except the single @media block for mobile stacking).
 Design direction (agreed):
   - Light theme, paper surface, editorial serif headlines + sans body
   - Pure typography: no emojis anywhere in the rendered mail
-  - 680px max-width, two-column article grid on desktop, stacks on mobile
+  - Full-bleed paper (fills the pane edge to edge), two-column article grid on
+    desktop, stacks on mobile; hairlines are background cells, not borders
   - Emerald accent; gold reserved for Muslim-specific blocks (when enabled)
 """
 
@@ -39,7 +40,7 @@ SANS = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial,
 #              date, footnote heads (the small tracked semibold voice).
 #    No monospace in the newsletter (site pages reserve mono for <code> only).
 
-CONTAINER_MAX = 680
+# Fullscreen paper (no container border/max-width; the mail fills the pane).
 GUTTER = 28          # desktop side padding inside the container
 GUTTER_MOBILE = 18   # tightened by media query
 
@@ -91,7 +92,7 @@ def _esc_date_stacked(date_str):
 # ── Media query (single <style> block for the template <head>) ──────
 MEDIA_QUERY = """<style>
     @media only screen and (max-width: 480px) {
-        .container { width: 100% !important; max-width: 480px !important; }
+        .container { width: 100% !important; max-width: 480px !important; border-radius: 0 !important; }
         .half { display: block !important; width: 100% !important; padding: 0 0 18px 0 !important; border-right: none !important; }
         .half.grid-card-left { border-bottom: 1px solid #e3e4de !important; }
         .half.grid-card-right { padding: 16px 0 18px 0 !important; }
@@ -147,57 +148,26 @@ def _card_cell(card_html, is_right):
     )
     return (
         f'<td class="half grid-card-{side}" valign="top" width="50%" '
-        f'style="width:50%; {pad} padding-bottom:14px;">{card_html}</td>'
+        f'style="width:50%; {pad} padding-bottom:36px;">{card_html}</td>'
     )
 
 
 def _grid_row(cells):
     """One two-column row; the card gutters provide the visual separation."""
-    return (
-        '<table width="100%" cellpadding="0" cellspacing="0" role="presentation" '
-        'style="mso-table-lspace:0pt; mso-table-rspace:0pt; border-collapse:separate; border-spacing:0;">'
-        '<tr>'
-        f'{_card_cell(cells[0], False)}'
-        f'{_card_cell(cells[1], True)}'
-        '</tr>'
-        '</table>'
-    )
-
-
-def _gap(height=22):
-    """Vertical breathing room between stacked cards."""
-    return (
-        '<table width="100%" cellpadding="0" cellspacing="0" role="presentation">'
-        f'<tr><td style="height:{height}px; font-size:1px; line-height:1px;">&nbsp;</td></tr>'
-        '</table>'
-    )
-
-
-def _rule():
-    """Thin 1px rule used to divide stacked article blocks."""
-    return (
-        '<table width="100%" cellpadding="0" cellspacing="0" role="presentation">'
-        '<tr><td style="border-top:1px solid '
-        f'{LINE}; height:1px; font-size:1px; line-height:1px;">&nbsp;</td></tr>'
-        '</table>'
-    )
+    return '<tr>' + _card_cell(cells[0], False) + _card_cell(cells[1], True) + '</tr>'
 
 
 def _divider_row():
-    """Full-width row carrying a single dividing rule between blocks."""
+    """Full-width row carrying an inset dividing rule between blocks."""
     return (
         '<tr><td class="gutter" style="padding:18px 28px 0 28px;">'
-        f'{_rule()}'
+        f'<div style="height:1px; background:{LINE}; font-size:0; line-height:0;">&nbsp;</div>'
         '</td></tr>'
     )
 
 
 def _odd_full_row(card_html):
-    return (
-        '<table width="100%" cellpadding="0" cellspacing="0" role="presentation">'
-        f'<tr><td style="padding-bottom:14px;">{card_html}</td></tr>'
-        '</table>'
-    )
+    return f'<tr><td style="padding-bottom:36px;">{card_html}</td></tr>'
 
 
 def _cards_for(articles, accent):
@@ -219,7 +189,7 @@ def _card_body(cards, accent, pad_top=16):
     return (
         f'<tr><td class="gutter" style="padding:{pad_top}px 28px 0 28px;">'
         '<table width="100%" cellpadding="0" cellspacing="0" role="presentation">'
-        f'<tr><td>{_grid(cards, accent)}</td></tr>'
+        f'{_grid(cards, accent)}'
         '</table>'
         '</td></tr>'
     )
@@ -254,9 +224,10 @@ def _grid(items, accent):
             out.append(_odd_full_row(items[i]))
             i += 1
         if i < len(items):
-            out.append(_gap())
-            out.append(_rule())
-            out.append(_gap(16))  # same 16px air every rule gives below it (heading rule standard)
+            out.append(
+                '<tr><td colspan="2" style="padding-bottom:16px; border-top:1px solid '
+                + LINE + '; font-size:0; line-height:0; height:0; overflow:hidden;">&nbsp;</td></tr>'
+            )
     return "\n".join(out)
 
 
@@ -273,13 +244,10 @@ def _section_header(label, numeral, accent):
         f'<td valign="middle" style="padding:0 14px 0 0; font-family:{SERIF}; '
         f'font-size:18px; font-weight:700; color:{INK}; line-height:1.1; '
         f'white-space:nowrap;">{label_html}</td>'
-        f'<td valign="middle" style="padding-bottom:12px;">&nbsp;</td>'
+        f'<td valign="middle">&nbsp;</td>'
         '</tr>'
         '</table>'
-        '<table width="100%" cellpadding="0" cellspacing="0" role="presentation">'
-        '<tr><td style="border-top:1px solid '
-        f'{LINE}; height:1px; font-size:1px; line-height:1px;">&nbsp;</td></tr>'
-        '</table>'
+        f'<div style="margin-top:12px; height:1px; background:{LINE}; font-size:0; line-height:0;">&nbsp;</div>'
         '</td></tr>'
     )
 
@@ -438,7 +406,7 @@ def render_friday(hadith_text, hadith_source, quran_text, quran_attrib,
 def _masthead(date_str):
     """Wordmark + tagline + date. Pure serif/sans typography, no glyphs."""
     return (
-        f'<tr><td class="masthead" style="padding:28px 28px 16px 28px;">'
+        f'<tr><td class="masthead" style="padding:28px 28px 0 28px;">'
         '<table width="100%" cellpadding="0" cellspacing="0" role="presentation">'
         '<tr>'
         '<td valign="bottom" style="padding:0 12px 0 0; text-align:left;">'
@@ -459,13 +427,7 @@ def _masthead(date_str):
         '</td>'
         '</tr>'
         '</table>'
-        '</td></tr>'
-        f'<tr><td class="gutter" style="padding:0 28px 0 28px;">'
-        f'<table width="100%" cellpadding="0" cellspacing="0" role="presentation">'
-        '<tr>'
-        f'<td style="height:2px; font-size:1px; line-height:1px; background:{ACCENT};">&nbsp;</td>'
-        '</tr>'
-        '</table>'
+        f'<div style="margin-top:16px; height:2px; background:{ACCENT}; font-size:0; line-height:0;">&nbsp;</div>'
         '</td></tr>'
     )
 
@@ -513,14 +475,14 @@ _SHELL_TOP = (
     f'-webkit-font-smoothing:antialiased; color:{INK};">'
     f'<table width="100%" cellpadding="0" cellspacing="0" role="presentation" '
     f'style="background:{PAGE_BG};">'
-    '<tr><td align="center" style="padding:24px 12px;">'
+    '<tr><td align="center" style="padding:0;">'
     '<!--[if mso]>'
     '<table width="600" cellpadding="0" cellspacing="0" align="center"><tr><td>'
     '<![endif]-->'
     f'<table width="100%" cellpadding="0" cellspacing="0" role="presentation" '
-    f'class="container" style="background:{SURFACE}; border:1px solid {LINE}; '
-    f'border-radius:8px; max-width:{CONTAINER_MAX}px; mso-table-lspace:0pt; '
-    'mso-table-rspace:0pt; border-collapse:separate; border-spacing:0;">'
+    f'class="container" style="background:{SURFACE}; width:100%; max-width:none; '
+    f'mso-table-lspace:0pt; mso-table-rspace:0pt; border-collapse:separate; '
+    'border-spacing:0;">'
 )
 
 _SHELL_BOTTOM = (

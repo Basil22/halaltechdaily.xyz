@@ -19,7 +19,7 @@
 <![endif]-->
 <style>
     @media only screen and (max-width: 480px) {
-        .container { width: 100% !important; max-width: 480px !important; }
+        .container { width: 100% !important; max-width: 480px !important; border-radius: 0 !important; }
         .half { display: block !important; width: 100% !important; padding: 0 !important; }
         .divider { display: none !important; }
         .gutter { padding-left: 18px !important; padding-right: 18px !important; }
@@ -32,14 +32,14 @@
 </head>
 <body style="margin:0; padding:0; background:#eceeea; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; -webkit-font-smoothing:antialiased; color:#1a1d21;">
 <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="background:#eceeea;">
-    <tr><td align="center" style="padding:24px 12px;">
+    <tr><td align="center" style="padding:0;">
     <!--[if mso]>
     <table width="600" cellpadding="0" cellspacing="0" align="center"><tr><td>
     <![endif]-->
-    <table width="100%" cellpadding="0" cellspacing="0" role="presentation" class="container" style="background:#fdfdfb; border:1px solid #e3e4de; border-radius:8px; max-width:680px; mso-table-lspace:0pt; mso-table-rspace:0pt; border-collapse:collapse;">
+    <table width="100%" cellpadding="0" cellspacing="0" role="presentation" class="container" style="background:#fdfdfb; width:100%; max-width:none; mso-table-lspace:0pt; mso-table-rspace:0pt; border-collapse:separate; border-spacing:0;">
 
         <!-- Masthead -->
-        <tr><td class="masthead" style="padding:28px 28px 16px 28px;">
+        <tr><td class="masthead" style="padding:28px 28px 0 28px;">
             <table width="100%" cellpadding="0" cellspacing="0" role="presentation"><tr>
                 <td valign="bottom" style="padding:0 12px 0 0; text-align:left;">
                     <p style="margin:0; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; font-size:9.5px; font-weight:700; letter-spacing:1.2px; text-transform:uppercase; color:#9aa1a9;">The Ethical Tech Briefing</p>
@@ -50,11 +50,7 @@
                     <p style="margin:0;">{date_str}</p>
                 </td>
             </tr></table>
-        </td></tr>
-        <tr><td class="gutter" style="padding:0 28px 0 28px;">
-            <table width="100%" cellpadding="0" cellspacing="0" role="presentation"><tr>
-                <td style="height:2px; font-size:1px; line-height:1px; background:#0d7a54;">&nbsp;</td>
-            </tr></table>
+            <div style="margin-top:16px; height:2px; background:#0d7a54; font-size:0; line-height:0;">&nbsp;</div>
         </td></tr>
 
         <!-- Sections (hero + category grids flow in here) -->
