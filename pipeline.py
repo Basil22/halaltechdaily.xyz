@@ -9,6 +9,7 @@ Filters for halal-friendly content, summarizes, formats HTML email, sends via Re
 import requests
 import time
 import re
+import html
 from collections import defaultdict, deque
 from datetime import datetime, timezone, timedelta
 
@@ -35,66 +36,50 @@ WHATS_NEW = {
     "expires_at": 1781461799,  # Expires end of day Saturday June 14, 2026 23:59:59 IST — only in today's mail
 }
 
+# Display order for category sections in the newsletter (clean, emoji-free labels)
+CATEGORY_ORDER = ["AI & Agents", "Startups & Funding", "MENA & Asia Tech",
+                  "Dev Tools & Engineering", "Security", "Big Tech",
+                  "Cloud & Infrastructure", "General Tech"]
 
-def get_whats_new_html(prefs_url=None):
-    """Return HTML for the What's New section, or empty string if expired/inactive."""
+
+def get_whats_new(prefs_url=None):
+    """Return the What's New announcement as a dict for the email structure,
+    or None if expired/inactive."""
     import time as _time
     if not WHATS_NEW or not WHATS_NEW.get("title"):
-        return ""
+        return None
     if WHATS_NEW.get("expires_at") and _time.time() > WHATS_NEW["expires_at"]:
-        return ""
-    link = prefs_url or WHATS_NEW.get("link_url", "https://halaltechdaily.xyz/preferences")
-    link_text = WHATS_NEW.get("link_text", "Manage preferences →")
-    return f"""
-        <tr><td style="padding:8px 0 16px 0;">
-            <table width="100%" cellpadding="0" cellspacing="0"><tr><td style="background:#0f1a0f; border:1px solid #1a3a1a; border-radius:8px; padding:18px 24px; text-align:center;">
-                <p style="color:#4ade80; font-size:11px; font-weight:700; margin:0 0 8px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; text-transform:uppercase; letter-spacing:1.5px;">✨ What's New</p>
-                <p style="color:#ccc; font-size:14px; margin:0 0 10px; line-height:1.6; font-family:Georgia,'Times New Roman',serif;">{WHATS_NEW["description"]}</p>
-                <a href="{link}" style="color:#4ade80; font-size:13px; font-weight:600; text-decoration:underline; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">{link_text}</a>
-            </td></tr></table>
-        </td></tr>"""
+        return None
+    return {
+        "description": WHATS_NEW.get("description", ""),
+        "link": prefs_url or WHATS_NEW.get("link_url", "https://halaltechdaily.xyz/preferences"),
+        "link_text": WHATS_NEW.get("link_text", "Manage preferences"),
+    }
 
 
-def get_friday_html(friday_enabled=True):
-    """Return HTML for the Friday section, or empty string if not Friday or disabled."""
+def get_friday(friday_enabled=True):
+    """Return the Friday section as a dict for the email structure,
+    or None if not Friday or disabled."""
     if not friday_enabled:
-        return ""
+        return None
     now = datetime.now(IST)
     if now.weekday() != 4:  # 4 = Friday
-        return ""
-
-    # Build sunnah items
-    sunnah_items = ""
-    for item in SUNNAH_ACTIONS:
-        sunnah_items += f"""
-            <tr><td style="padding:8px 0; border-bottom:1px solid #1a2a1a;">
-                <table width="100%" cellpadding="0" cellspacing="0">
-                    <tr>
-                        <td style="font-size:16px; width:28px; vertical-align:top;">{item["icon"]}</td>
-                        <td style="color:#e0e0e0; font-size:14px; line-height:1.5; font-family:Georgia,'Times New Roman',serif;">{item["action"]}</td>
-                    </tr>
-                    <tr>
-                        <td></td>
-                        <td style="color:#666; font-size:11px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; padding-bottom:4px;">{item["reference"]}</td>
-                    </tr>
-                </table>
-            </td></tr>"""
+        return None
 
     # Pick a random blessing for variety
     import random
+    random.seed(now.strftime("%Y-%m-%d"))
     blessing = random.choice(FRIDAY_BLESSINGS)
 
-    return f"""
-        <tr><td style="padding:8px 0 16px 0;">
-            <table width="100%" cellpadding="0" cellspacing="0"><tr><td style="background:linear-gradient(135deg, #0f1f0f 0%, #1a1a0f 100%); border:1px solid #2a3a1a; border-radius:8px; padding:18px 24px;">
-                <p style="color:#fbbf24; font-size:11px; font-weight:700; margin:0 0 4px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; text-transform:uppercase; letter-spacing:1.5px;">🕌 Friday Reminder</p>
-                <p style="color:#ccc; font-size:13px; margin:0 0 12px; line-height:1.6; font-family:Georgia,'Times New Roman',serif;">"<em>{FRIDAY_HADITH["text"]}</em>" &mdash; {FRIDAY_HADITH["source"]}</p>
-                <p style="color:#888; font-size:12px; margin:0 0 14px; line-height:1.5; font-family:Georgia,'Times New Roman',serif;">{FRIDAY_QURAN["text"]} &mdash; <em>{FRIDAY_QURAN["source"]} {FRIDAY_QURAN["ref"]}</em></p>
-                <p style="color:#fbbf24; font-size:12px; font-weight:700; margin:0 0 8px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; text-transform:uppercase; letter-spacing:1px;">Easy Sunnah for Great Reward</p>
-                <table width="100%" cellpadding="0" cellspacing="0">{sunnah_items}</table>
-                <p style="color:#666; font-size:12px; margin:12px 0 0; line-height:1.5; font-family:Georgia,'Times New Roman',serif; font-style:italic;">"{blessing["text"]}" &mdash; <em>{blessing["source"]}</em></p>
-            </td></tr></table>
-        </td></tr>"""
+    return {
+        "hadith_text": FRIDAY_HADITH["text"],
+        "hadith_source": FRIDAY_HADITH["source"],
+        "quran_text": FRIDAY_QURAN["text"],
+        "quran_attrib": f'{FRIDAY_QURAN["source"]} {FRIDAY_QURAN["ref"]}',
+        "sunnah": [{"action": item["action"], "reference": item["reference"]} for item in SUNNAH_ACTIONS],
+        "blessing_text": blessing["text"],
+        "blessing_source": blessing["source"],
+    }
 
 
 def get_daily_hadith():
@@ -116,10 +101,13 @@ def fetch_hn(limit=20):
                 ).json()
                 if item and item.get("title") and item.get("url"):
                     if is_halal_friendly(item["title"]):
+                        score = item.get("score", 0)
+                        comments = item.get("descendants", 0)
                         stories.append({
                             "title": item["title"],
                             "url": item["url"],
-                            "score": item.get("score", 0),
+                            "summary": f"{score} upvotes · {comments} comments on Hacker News",
+                            "score": score,
                             "source": "Hacker News",
                         })
             except Exception:
@@ -156,10 +144,11 @@ def fetch_rss(url, source_name, limit=10):
                         continue
                 except (TypeError, ValueError, OverflowError):
                     pass  # keep article if date is unparseable
-            title = entry.get("title", "").strip()
+            title = html.unescape(entry.get("title", "").strip())
             link = entry.get("link", "").strip()
             summary_raw = entry.get("summary", "") or entry.get("description", "")
             summary = re.sub(r'<[^>]+>', '', summary_raw).strip()[:200]
+            summary = html.unescape(summary)
             if title and link and is_halal_friendly(title, summary):
                 articles.append({"title": title, "url": link, "summary": summary, "source": source_name})
         return articles
@@ -176,77 +165,6 @@ def summarize_article(article):
     return f"Discussion on {article.get('source', '')}"
 
 
-def why_this_matters(title, category):
-    """Generate a one-liner explaining why this article matters to the Halal Tech Daily audience.
-    Returns None if the article is not specifically relevant — caller should skip the blurb."""
-    t = title.lower()
-
-    if "🤖" in category:
-        if any(w in t for w in ["openai", "anthropic", "google", "gemini", "microsoft"]):
-            return "The big AI players are reshaping how we build — here's what it means for developers."
-        if "agent" in t:
-            return "AI agents are the next frontier in automation — every builder should be paying attention."
-        if any(w in t for w in ["llm", "gpt", "model", "language model"]):
-            return "New model capabilities = new possibilities for your projects and products."
-        if "open source" in t or "open-source" in t:
-            return "Open source AI is leveling the playing field — this matters for everyone building."
-        return None
-
-    if "🚀" in category:
-        if any(w in t for w in ["muslim", "islamic", "halal", "ummah", "mosque"]):
-            return "Muslim founders making moves — this is our story too."
-        if any(w in t for w in ["india", "indian", "desi", "bengaluru", "mumbai"]):
-            return "The Indian tech ecosystem is booming — opportunities for all of us."
-        if any(w in t for w in ["uae", "dubai", "gcc", "saudi", "qatar", "kuwait", "mena"]):
-            return "MENA tech is on the rise — these are opportunities for Muslim builders everywhere."
-        if any(w in t for w in ["funding", "raised", "series", "valuation", "unicorn", "ipo"]):
-            return "More funding flowing into the ecosystem means more opportunities for builders."
-        if "acquired" in t or "acquisition" in t:
-            return "M&A activity signals where the industry is heading — worth knowing."
-        return None
-
-    if "🌍" in category:
-        # Only show the blurb if the title actually relates to Muslim/MENA regions
-        if any(w in t for w in ["muslim", "islamic", "halal", "ummah", "mena", "gcc", "uae", "dubai",
-                                  "saudi", "qatar", "kuwait", "egypt", "pakistan", "indonesia",
-                                  "malaysia", "bangladesh", "turkey", "iran", "nigeria"]):
-            return "Tech growth in Muslim-majority regions creates opportunities for the entire ummah."
-        if any(w in t for w in ["india", "indian", "bengaluru", "mumbai", "delhi", "desi"]):
-            return "Indian tech is booming — opportunities that ripple across the Muslim world too."
-        return None
-
-    if "🛠️" in category:
-        if "open source" in t or "github" in t or "open-source" in t:
-            return "Open source is how we build together — this affects your toolkit."
-        if any(w in t for w in ["python", "javascript", "rust", "go ", "golang", "typescript"]):
-            return "Language and framework updates that could change how you write code."
-        if any(w in t for w in ["docker", "kubernetes", "deploy", "devops", "ci/cd"]):
-            return "DevOps updates that make shipping faster and more reliable."
-        if "api" in t:
-            return "API changes that could affect how your services integrate."
-        return None
-
-    if "🔒" in category:
-        if "breach" in t or "hack" in t or "leak" in t:
-            return "A security incident that's a reminder to protect your work and users."
-        if "vulnerability" in t or "exploit" in t or "cve" in t:
-            return "Check your stacks — this vulnerability could affect your projects."
-        return None
-
-    if "🏢" in category:
-        if any(w in t for w in ["apple", "google", "microsoft", "meta", "amazon", "nvidia"]):
-            return "Big tech moves that shape the ecosystem we all build and depend on."
-        return None
-
-    if "☁️" in category:
-        return None
-
-    if "📰" in category:
-        return None
-
-    return None
-
-
 def categorize(title):
     import re
     t = title.lower()
@@ -256,103 +174,94 @@ def categorize(title):
         return bool(re.search(r'\b' + re.escape(w) + r'\b', t))
 
     if any(has_word(w) for w in ["ai", "machine learning", "llm", "gpt", "neural", "deep learning", "model", "openai", "anthropic", "gemini", "agent"]):
-        return "🤖 AI & Agents", "tech"
+        return "AI & Agents", "tech"
     if any(has_word(w) for w in ["startup", "funding", "raised", "series", "vc", "investor", "valuation", "unicorn", "acquired", "ipo", "venture capital", "invests", "raises funding", "seed round", "pre-seed"]):
-        return "🚀 Startups & Funding", "startups"
+        return "Startups & Funding", "startups"
     if any(has_word(w) for w in ["india", "indian", "bengaluru", "mumbai", "delhi", "desi", "uae", "dubai", "gcc", "saudi", "malaysia", "indonesia", "mena", "middle east", "fintech"]):
-        return "🌍 MENA & Asia Tech", "general"
+        return "MENA & Asia Tech", "general"
     if any(has_word(w) for w in ["python", "javascript", "rust", "go", "golang", "react", "angular", "docker", "kubernetes", "api", "framework", "library", "open source", "github", "database", "sql"]):
-        return "🛠️ Dev Tools & Engineering", "devtools"
+        return "Dev Tools & Engineering", "devtools"
     if any(has_word(w) for w in ["security", "hack", "breach", "vulnerability", "exploit", "ransomware", "cyber", "encryption"]):
-        return "🔒 Security", "security"
+        return "Security", "security"
     if any(has_word(w) for w in ["apple", "google", "microsoft", "meta", "amazon", "tesla", "nvidia", "samsung"]):
-        return "🏢 Big Tech", "bigtech"
+        return "Big Tech", "bigtech"
     if any(has_word(w) for w in ["cloud", "aws", "azure", "gcp", "serverless", "infra", "devops"]):
-        return "☁️ Cloud & Infrastructure", "cloud"
-    return "📰 General Tech", "general"
+        return "Cloud & Infrastructure", "cloud"
+    return "General Tech", "general"
 
 
-def build_email(sections_html, spotlight_html, date_str, hadith, prefs_url=None, unsub_url=None, preview_mode=False, whats_new_html="", friday_html=""):
-    with open("/home/ec2-user/newsletter/email_templates/newsletter.html") as f:
-        template = f.read()
-    hadith_html = ""
-    if hadith:
-        hadith_html = f"""
-        <tr><td class="email-hadith" style="padding:0 40px 20px;">
-            <div class="hadith-box" style="background:#0f1f0f; border-left:3px solid #4ade80; padding:16px 20px; border-radius:6px;">
-                <p style="color:#888; font-size:12px; margin:0; line-height:1.7;">
-                    🌙 <em>"{hadith['text']}"</em> &mdash; {hadith['source']} ({hadith['ref']})<br><br>
-                    Curated through an ethical lens. No gambling, no crypto shilling, no clickbait. Building the ummah&rsquo;s future, one newsletter at a time.
-                </p>
-            </div>
-        </td></tr>"""
-    # Replace hadith section in template
-    template = re.sub(
-        r'<!-- Hadith -->.*?<!-- /Hadith -->',
-        f'<!-- Hadith -->{hadith_html}<!-- /Hadith -->',
-        template,
-        flags=re.DOTALL
-    )
-    # Replace footer links with personalized URLs
-    if prefs_url:
-        template = template.replace(
-            'href="https://halaltechdaily.xyz/unsubscribe"',
-            f'href="{unsub_url or "https://halaltechdaily.xyz/unsubscribe"}"'
-        )
-        # Add preferences link before unsubscribe in footer
-        template = template.replace(
-            'Unsubscribe &middot;',
-            f'<a href="{prefs_url}" style="color:#666; text-decoration:none;">Preferences</a> &middot; Unsubscribe &middot;'
-        )
-    # Replace {token} placeholder in footer (for preferences + flag links in template)
-    if prefs_url and "token=" in prefs_url:
-        extracted_token = prefs_url.split("token=")[1]
-        template = template.replace("{token}", extracted_token)
-    else:
-        template = template.replace("{token}", "")
-    # Replace What's New section
-    if whats_new_html:
-        template = re.sub(
-            r"<!-- What's New -->.*?<!-- /What's New -->",
-            f"<!-- What's New -->{whats_new_html}<!-- /What's New -->",
-            template,
-            flags=re.DOTALL
-        )
-    else:
-        # Remove the What's New section entirely if empty
-        template = re.sub(
-            r"<!-- What's New -->.*?<!-- /What's New -->",
-            '',
-            template,
-            flags=re.DOTALL
-        )
+def build_sections_structure(categories, cat_order, prefs=None, source_prefs=None,
+                             source_key_map=None, max_each=5):
+    """Convert the categorized article buckets into the sections structure the email
+    renderer consumes. Returns (sections, hero) where hero is the first article of
+    the first present section (promoted to the Top Story and excluded from its grid).
+    prefs/source_prefs filter by subscriber topic/source preferences (None = include all)."""
+    topic_prefs = prefs or {}
+    sections = []
+    for cat in cat_order:
+        if cat not in categories:
+            continue
+        cat_key = categories[cat][0].get("_cat_key", "")
+        if topic_prefs.get(cat_key) is False:
+            continue
+        articles = []
+        for a in categories[cat][:max_each]:
+            src_key = (source_key_map or {}).get(a.get("source", ""), "")
+            if src_key and source_prefs and source_prefs.get(src_key) is False:
+                continue
+            articles.append({
+                "title": a["title"],
+                "url": a["url"],
+                "summary": summarize_article(a),
+                "source": a.get("source", ""),
+            })
+        if articles:
+            sections.append({"label": cat, "articles": articles})
 
-    # Replace Friday section
-    if friday_html:
-        template = re.sub(
-            r"<!-- Friday section -->.*?<!-- /Friday section -->",
-            f"<!-- Friday section -->{friday_html}<!-- /Friday section -->",
-            template,
-            flags=re.DOTALL
-        )
-    else:
-        # Remove the Friday section entirely if empty (not Friday)
-        template = re.sub(
-            r"<!-- Friday section -->.*?<!-- /Friday section -->",
-            '',
-            template,
-            flags=re.DOTALL
-        )
+    hero = None
+    if sections:
+        hero = sections[0]["articles"][0]
+        sections[0]["articles"] = sections[0]["articles"][1:]
+    return sections, hero
 
-    # Replace remaining template variables
-    template = template.replace("{date_str}", date_str)
-    template = template.replace("{sections_html}", sections_html)
-    template = template.replace("{spotlight_html}", spotlight_html)
-    # In preview mode, strip all links to make it read-only
-    if preview_mode:
-        template = re.sub(r'<a\b[^>]*>', '<span>', template)
-        template = re.sub(r'</a>', '</span>', template)
-    return template
+
+def build_spotlight_structure(muslim_tech_articles, limit=4):
+    """Convert Muslim-tech standout articles into the spotlight structure."""
+    out = []
+    for a in muslim_tech_articles[:limit]:
+        out.append({
+            "title": a["title"],
+            "url": a["url"],
+            "summary": summarize_article(a),
+            "source": a.get("source", ""),
+        })
+    return out
+
+
+def build_email(sections, date_str, hadith, prefs_url=None, unsub_url=None,
+                preview_mode=False, hero=None, spotlight=None,
+                whats_new=None, friday=None):
+    """Render the complete newsletter HTML from structured content.
+
+    sections = [{"label", "articles": [{title, url, summary, why, source}]}]
+    hero = the article dict promoted to the Top Story (usually first article).
+    spotlight = [article dicts] or None (Muslim Tech Spotlight).
+    hadith = {"text", "source", "ref"} or None.
+    whats_new = get_whats_new() result or None.
+    friday = get_friday() result or None.
+    """
+    from email_design import render_newsletter
+    return render_newsletter({
+        "date_str": date_str,
+        "sections": sections or [],
+        "hero": hero,
+        "spotlight": spotlight,
+        "hadith": hadith,
+        "whats_new": whats_new,
+        "friday": friday,
+        "prefs_url": prefs_url,
+        "unsub_url": unsub_url,
+    }, preview_mode=preview_mode)
 
 
 def send_resend_email(to, subject, html, retries=3):
@@ -439,16 +348,20 @@ def run_pipeline(region_filter=None):
 
     ordered = []
     src_names = [s["name"] for s in db_sources]
-    while len(ordered) < 20:
+    per_source = {name: 0 for name in src_names}
+    while len(ordered) < 40:
         added = False
         for src in src_names:
-            if source_queues[src] and len(ordered) < 20:
+            if per_source[src] >= 6:
+                continue
+            if source_queues[src] and len(ordered) < 40:
                 ordered.append(source_queues[src].popleft())
+                per_source[src] += 1
                 added = True
         if not added:
             break
 
-    top_articles = ordered[:20]
+    top_articles = ordered[:40]
     print(f"\n📊 Selected {len(top_articles)} articles from {len(unique)} unique")
 
     # Filter out articles from flagged sources and with flagged topic keywords
@@ -491,9 +404,7 @@ def run_pipeline(region_filter=None):
         categories[cat_label].append(article)
 
     # Order categories for consistent output
-    cat_order = ["🤖 AI & Agents", "🚀 Startups & Funding", "🌍 MENA & Asia Tech",
-                 "🛠️ Dev Tools & Engineering", "🔒 Security", "🏢 Big Tech",
-                 "☁️ Cloud & Infrastructure", "📰 General Tech"]
+    cat_order = CATEGORY_ORDER
 
     # Build per-subscriber emails
     from db import get_preferences
@@ -503,8 +414,14 @@ def run_pipeline(region_filter=None):
     sub_count = conn.execute("SELECT COUNT(*) FROM subscribers WHERE confirmed = 1").fetchone()[0]
     conn.close()
 
+    # Generic (non-personalized) content for previews and the archive edition
+    _sections, _hero = build_sections_structure(categories, cat_order)
+    _archive_article_count = sum(len(sec["articles"]) for sec in _sections) + (1 if _hero else 0)
+
     if sub_count == 0:
-        preview_html = build_email("", "", date_str, hadith)
+        preview_html = build_email(_sections, date_str, None, preview_mode=True,
+                                   hero=_hero, spotlight=None,
+                                   whats_new=get_whats_new(), friday=None)
         with open("/home/ec2-user/newsletter/preview.html", "w") as f:
             f.write(preview_html)
         print("No subscribers. Preview saved.")
@@ -512,59 +429,7 @@ def run_pipeline(region_filter=None):
 
     print(f"\n📬 Preparing newsletter for {sub_count} confirmed subscriber(s)...")
     sent = 0
-    subject = f"☀️ Halal Tech Daily — {date_str}"
-
-    # Build a generic (non-personalized) version for archive
-    _archive_sections = ""
-    _archive_article_num = 0
-    for cat in cat_order:
-        if cat not in categories:
-            continue
-        cat_articles = categories[cat]
-        _cat_html = ""
-        for a in cat_articles[:3]:
-            _archive_article_num += 1
-            summary = summarize_article(a)
-            why_matters = why_this_matters(a["title"], cat)
-            source = a.get("source", "")
-            why_html = f'<tr><td style="color:#4ade80; font-size:13px; line-height:1.5; padding-bottom:8px; font-family:Georgia,\'Times New Roman\',serif; font-style:italic;">💡 {why_matters}</td></tr>' if why_matters else ""
-            _cat_html += f"""
-            <tr><td style="padding:16px 0; border-bottom:1px solid #1a1a1a;">
-                <table width="100%" cellpadding="0" cellspacing="0">
-                    <tr><td style="padding-bottom:6px;">
-                        <span style="color:#4ade80; font-size:12px; font-weight:600; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">{_archive_article_num}.</span>
-                        <a href="{a['url']}" class="article-title" style="color:#f0f0f0; text-decoration:none; font-size:16px; font-weight:600; line-height:1.5; font-family:Georgia,'Times New Roman',serif;">{a['title']}</a>
-                    </td></tr>
-                    <tr><td class="article-summary" style="color:#999; font-size:14px; line-height:1.6; padding-bottom:4px; font-family:Georgia,'Times New Roman',serif;">{summary}</td></tr>
-{why_html}                    <tr><td class="source-label" style="color:#555; font-size:11px; font-weight:500; text-transform:uppercase; letter-spacing:0.5px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">{source}</td></tr>
-                </table>
-            </td></tr>"""
-        if not _cat_html:
-            continue
-        _archive_sections += f"""
-        <tr><td style="padding:24px 0 8px 0;">
-            <h2 class="category-header" style="color:#4ade80; font-size:14px; font-weight:700; margin:0; text-transform:uppercase; letter-spacing:1px; border-bottom:2px solid #4ade80; display:inline-block; padding-bottom:4px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">{cat}</h2>
-        </td></tr>{_cat_html}"""
-
-    # Build a generic spotlight for archive (always include, no personalization)
-    _archive_spotlight = ""
-    if muslim_tech_articles:
-        _spotlight_items = ""
-        for a in muslim_tech_articles[:4]:
-            summary = summarize_article(a)
-            source = a.get("source", "")
-            _spotlight_items += f"""
-            <tr class="spotlight-item"><td style="padding:14px 0; border-bottom:1px solid #1a1a1a;">
-                <a href="{a['url']}" class="article-title" style="color:#f0f0f0; text-decoration:none; font-size:15px; font-weight:600; line-height:1.5; font-family:Georgia,'Times New Roman',serif;">{a['title']}</a>
-                <p class="article-summary" style="color:#888; font-size:13px; margin-top:4px; line-height:1.5; font-family:Georgia,'Times New Roman',serif;">{summary}</p>
-                <span class="source-label" style="color:#555; font-size:11px; font-weight:500; text-transform:uppercase; letter-spacing:0.5px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">{source}</span>
-            </td></tr>"""
-        _archive_spotlight = f"""
-        <tr><td class="spotlight-header" style="padding:28px 0 8px 0;">
-            <h2 style="color:#fbbf24; font-size:14px; font-weight:700; margin:0; text-transform:uppercase; letter-spacing:1px; border-bottom:2px solid #fbbf24; display:inline-block; padding-bottom:4px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">🌙 Muslim Tech Spotlight</h2>
-            <p style="color:#666; font-size:12px; margin-top:4px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">News from the Muslim tech ecosystem</p>
-        </td></tr>
-        <tbody class="spotlight-items">{_spotlight_items}</tbody>"""
+    subject = f"Halal Tech Daily — {date_str}"
 
     # ── Region-aware sending ──────────────────────────────────────────────
     # Check which regions are currently in their 8:30 AM send window
@@ -602,7 +467,9 @@ def run_pipeline(region_filter=None):
         else:
             print(f"\n⏰ Regions {', '.join(active_regions)} already sent today. Skipping.")
         # Still save preview
-        preview_html = build_email("", "", date_str, hadith)
+        preview_html = build_email(_sections, date_str, None, preview_mode=True,
+                                   hero=_hero, spotlight=None,
+                                   whats_new=get_whats_new(), friday=None)
         with open("/home/ec2-user/newsletter/preview.html", "w") as f:
             f.write(preview_html)
         print("   Preview saved.")
@@ -617,10 +484,7 @@ def run_pipeline(region_filter=None):
     from db import get_preferences
     sent = 0
     total_targeted = 0
-    subject = f"☀️ Halal Tech Daily — {date_str}"
-
-    # Generate What's New HTML once (shared across all regions, without prefs link)
-    whats_new_html_base = get_whats_new_html()
+    subject = f"Halal Tech Daily — {date_str}"
 
     for region in regions_to_send:
         region_subs = get_subscribers_by_region(region)
@@ -636,76 +500,19 @@ def run_pipeline(region_filter=None):
             topic_prefs = prefs.get("topic", {})
             source_prefs = prefs.get("source", {})
 
-            # Build sections HTML filtered by this subscriber's preferences
-            sections_html = ""
-            article_num = 0
-            for cat in cat_order:
-                if cat not in categories:
-                    continue
-                cat_articles = categories[cat]
-                cat_key = cat_articles[0]["_cat_key"]
-
-                if topic_prefs.get(cat_key) is False:
-                    continue
-
-                articles_html = ""
-                for a in cat_articles[:3]:
-                    src_key = source_key_map.get(a.get("source", ""), "")
-                    if src_key and source_prefs.get(src_key) is False:
-                        continue
-
-                    article_num += 1
-                    summary = summarize_article(a)
-                    why_matters = why_this_matters(a["title"], cat)
-                    source = a.get("source", "")
-                    why_html = f'<tr><td style="color:#4ade80; font-size:13px; line-height:1.5; padding-bottom:8px; font-family:Georgia,\'Times New Roman\',serif; font-style:italic;">💡 {why_matters}</td></tr>' if why_matters else ""
-                    articles_html += f"""
-                <tr><td style="padding:16px 0; border-bottom:1px solid #1a1a1a;">
-                    <table width="100%" cellpadding="0" cellspacing="0">
-                        <tr><td style="padding-bottom:6px;">
-                            <span style="color:#4ade80; font-size:12px; font-weight:600; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">{article_num}.</span>
-                            <a href="{a['url']}" class="article-title" style="color:#f0f0f0; text-decoration:none; font-size:16px; font-weight:600; line-height:1.5; font-family:Georgia,'Times New Roman',serif;">{a['title']}</a>
-                        </td></tr>
-                        <tr><td class="article-summary" style="color:#999; font-size:14px; line-height:1.6; padding-bottom:4px; font-family:Georgia,'Times New Roman',serif;">{summary}</td></tr>
-{why_html}                        <tr><td class="source-label" style="color:#555; font-size:11px; font-weight:500; text-transform:uppercase; letter-spacing:0.5px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">{source}</td></tr>
-                    </table>
-                </td></tr>"""
-
-                if not articles_html:
-                    continue
-
-                sections_html += f"""
-            <tr><td style="padding:24px 0 8px 0;">
-                <h2 class="category-header" style="color:#4ade80; font-size:14px; font-weight:700; margin:0; text-transform:uppercase; letter-spacing:1px; border-bottom:2px solid #4ade80; display:inline-block; padding-bottom:4px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">{cat}</h2>
-            </td></tr>{articles_html}"""
-
-            # Muslim Tech Spotlight
-            spotlight_html = ""
-            if muslim_tech_articles and topic_prefs.get("spotlight") is not False:
-                spotlight_items = ""
-                for a in muslim_tech_articles[:4]:
-                    summary = summarize_article(a)
-                    why_matters = why_this_matters(a["title"], "🌍 MENA & Asia Tech")
-                    source = a.get("source", "")
-                    why_html = f'<p style="color:#fbbf24; font-size:13px; margin-top:4px; line-height:1.5; font-family:Georgia,\'Times New Roman\',serif; font-style:italic;">💡 {why_matters}</p>' if why_matters else ""
-                    spotlight_items += f"""
-                <tr class="spotlight-item"><td style="padding:14px 0; border-bottom:1px solid #1a1a1a;">
-                    <a href="{a['url']}" class="article-title" style="color:#f0f0f0; text-decoration:none; font-size:15px; font-weight:600; line-height:1.5; font-family:Georgia,'Times New Roman',serif;">{a['title']}</a>
-                    <p class="article-summary" style="color:#888; font-size:13px; margin-top:4px; line-height:1.5; font-family:Georgia,'Times New Roman',serif;">{summary}</p>
-{why_html}                    <span class="source-label" style="color:#555; font-size:11px; font-weight:500; text-transform:uppercase; letter-spacing:0.5px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">{source}</span>
-                </td></tr>"""
-                spotlight_html = f"""
-            <tr><td class="spotlight-header" style="padding:28px 0 8px 0;">
-                <h2 style="color:#fbbf24; font-size:14px; font-weight:700; margin:0; text-transform:uppercase; letter-spacing:1px; border-bottom:2px solid #fbbf24; display:inline-block; padding-bottom:4px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">🌙 Muslim Tech Spotlight</h2>
-                <p style="color:#666; font-size:12px; margin-top:4px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">News from the Muslim tech ecosystem</p>
-            </td></tr>
-            <tbody class="spotlight-items">{spotlight_items}</tbody>"""
+            # Build the personalized structure filtered by this subscriber's preferences
+            sections, hero = build_sections_structure(
+                categories, cat_order, prefs=topic_prefs,
+                source_prefs=source_prefs, source_key_map=source_key_map,
+            )
+            spotlight = build_spotlight_structure(muslim_tech_articles) \
+                if (muslim_tech_articles and topic_prefs.get("spotlight") is not False) else None
 
             # Hadith
             email_hadith = hadith if topic_prefs.get("hadith") is not False else None
 
             # Friday Jumu'ah box (per-subscriber preference)
-            sub_friday_html = get_friday_html(friday_enabled=topic_prefs.get("friday") is not False)
+            sub_friday = get_friday(friday_enabled=topic_prefs.get("friday") is not False)
 
             # Build personalized email
             sub_token = get_subscriber_token(sub["id"])
@@ -715,8 +522,10 @@ def run_pipeline(region_filter=None):
                 prefs_url = f"https://halaltechdaily.xyz/preferences?email={sub['email']}"
             unsub_url = f"https://halaltechdaily.xyz/unsubscribe?email={sub['email']}"
             # Per-subscriber What's New with their personal preferences link
-            sub_whats_new_html = get_whats_new_html(prefs_url=prefs_url)
-            html = build_email(sections_html, spotlight_html, date_str, email_hadith, prefs_url, unsub_url, whats_new_html=sub_whats_new_html, friday_html=sub_friday_html)
+            sub_whats_new = get_whats_new(prefs_url=prefs_url)
+            html = build_email(sections, date_str, email_hadith, prefs_url=prefs_url,
+                               unsub_url=unsub_url, hero=hero, spotlight=spotlight,
+                               whats_new=sub_whats_new, friday=sub_friday)
 
             if send_resend_email(sub["email"], subject, html):
                 sent += 1
@@ -736,10 +545,11 @@ def run_pipeline(region_filter=None):
 
     # Save to archive (use a generic version without personal links or time-sensitive announcements)
     try:
-        archive_friday_html = get_friday_html(friday_enabled=True)
-        archive_html = build_email(_archive_sections, _archive_spotlight, date_str, hadith, preview_mode=True, whats_new_html="", friday_html=archive_friday_html)
+        archive_html = build_email(_sections, date_str, None, preview_mode=True,
+                                   hero=_hero, spotlight=None,
+                                   whats_new=None, friday=None)
         archive_date_str = now.strftime("%B %d, %Y")
-        save_newsletter_to_archive(archive_date_str, archive_html, article_count=_archive_article_num)
+        save_newsletter_to_archive(archive_date_str, archive_html, article_count=_archive_article_count)
         print(f"📦 Archived edition for {archive_date_str}")
     except Exception as e:
         print(f"⚠️ Archive save failed: {e}")

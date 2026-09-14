@@ -4,53 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>All Sources — Admin — Halal Tech Daily</title>
-<style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0a0a0a; color: #e0e0e0; padding: 30px; }
-    .container { max-width: 1100px; margin: 0 auto; }
-    h1 { color: #4ade80; font-size: 24px; margin-bottom: 5px; }
-    .subtitle { color: #666; font-size: 13px; margin-bottom: 30px; }
-    .back { color: #4ade80; text-decoration: none; font-size: 13px; display: inline-block; margin-bottom: 20px; }
-    .stats { display: flex; gap: 20px; margin-bottom: 30px; flex-wrap: wrap; }
-    .stat-box { background: #111; border: 1px solid #1a1a1a; border-radius: 8px; padding: 20px; flex: 1; min-width: 150px; text-align: center; }
-    .stat-box .number { font-size: 36px; font-weight: 700; color: #4ade80; }
-    .stat-box .number.blue { color: #60a5fa; }
-    .stat-box .number.orange { color: #f59e0b; }
-    .stat-box .number.red { color: #f87171; }
-    .stat-box .label { font-size: 12px; color: #888; text-transform: uppercase; letter-spacing: 1px; margin-top: 5px; }
-    h2 { color: #fff; font-size: 16px; margin: 30px 0 15px; padding-bottom: 8px; border-bottom: 1px solid #222; }
-    h2 .count { color: #666; font-weight: 400; font-size: 13px; }
-    .table-wrapper { overflow-x: auto; }
-    table { width: 100%; border-collapse: collapse; }
-    th { text-align: left; color: #888; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; padding: 10px 12px; border-bottom: 1px solid #333; }
-    td { padding: 10px 12px; border-bottom: 1px solid #1a1a1a; font-size: 13px; vertical-align: middle; }
-    tr:hover td { background: #141414; }
-    .tag { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
-    .tag-community { background: #1a2a1a; color: #4ade80; border: 1px solid #2a4a2a; }
-    .tag-default { background: #1a1a2a; color: #60a5fa; border: 1px solid #2a2a4a; }
-    .btn { padding: 6px 14px; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer; border: none; }
-    .btn-remove { background: #2e0505; color: #f87171; border: 1px solid #651616; }
-    .btn-remove:hover { background: #4f0f0f; }
-    .btn-restore { background: #052e16; color: #4ade80; border: 1px solid #166534; }
-    .btn-restore:hover { background: #0f4f1f; }
-    .empty { color: #555; font-size: 13px; text-align: center; padding: 30px; }
-    @media (max-width: 768px) {
-        body { padding: 16px; }
-        .container { max-width: 100%; }
-        .stats { flex-direction: column; gap: 10px; }
-        .stat-box { padding: 14px; }
-        .stat-box .number { font-size: 28px; }
-        h1 { font-size: 20px; }
-        table { min-width: 650px; }
-        td, th { padding: 8px 10px; font-size: 12px; }
-    }
-</style>
+<link rel="stylesheet" href="/static/style.css?v=16">
 </head>
 <body>
-<div class="container">
-    <a href="/admin" class="back">← Back to Dashboard</a>
-    <h1>📡 All Sources</h1>
+<div class="container wide">
+    <a href="/admin" class="back">Back to dashboard</a>
+    <h1>All Sources</h1>
     <p class="subtitle">Manage newsletter sources — view, remove, or restore</p>
 
     <div class="stats">
@@ -69,7 +28,7 @@
     </div>
 
     <!-- Table 1: All Active Sources -->
-    <h2>✅ Active Sources <span class="count">({{ active_count }})</span></h2>
+    <h2>Active Sources <span class="count">({{ active_count }})</span></h2>
     {% if active_rows %}
     <div class="table-wrapper">
     <table>
@@ -90,7 +49,7 @@
     {% endif %}
 
     <!-- Table 2: Removed/Disabled Sources -->
-    <h2>🗑 Removed Sources <span class="count">({{ disabled_count }})</span></h2>
+    <h2>Removed Sources <span class="count">({{ disabled_count }})</span></h2>
     {% if disabled_rows %}
     <div class="table-wrapper">
     <table>

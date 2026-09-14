@@ -1,4 +1,12 @@
 <!DOCTYPE html>
+<!--
+  Reference shell for the Halal Tech Daily newsletter.
+
+  RUNTIME NOTE: production assembly happens in email_design.render_newsletter()
+  (light theme, all inline styles). keepalive this layout consistent — editors
+  may still eyeball it. If a change is needed, make it in email_design.py FIRST,
+  then mirror it here.
+-->
 <html lang="en">
 <head>
 <meta charset="UTF-8">
@@ -6,87 +14,76 @@
 <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
 <!--[if mso]>
 <style type="text/css">
-    .email-container { width: 600px !important; }
+    .container { width: 600px !important; }
 </style>
 <![endif]-->
 <style>
-    @media only screen and (max-width: 600px) {
-        .email-container { width: 100% !important; max-width: 100% !important; }
-        .email-header { padding: 24px 16px 10px !important; }
-        .email-header h1 { font-size: 22px !important; }
-        .email-body { padding: 8px 16px 0 16px !important; }
-        .email-spotlight { padding: 0 16px 16px 16px !important; }
-        .email-hadith { padding: 0 16px 16px 16px !important; }
-        .email-footer { padding: 16px !important; }
-        .footer-link { display: block !important; font-size: 13px !important; line-height: 2.4 !important; }
-        .footer-sep { display: none !important; }
-        .article-title { font-size: 15px !important; }
-        .article-summary { font-size: 13px !important; }
-        .category-header { font-size: 13px !important; }
-        .hadith-box { padding: 12px 14px !important; }
-        .spotlight-header { padding: 20px 0 8px 0 !important; }
-        .spotlight-header h2 { font-size: 13px !important; }
-        .spotlight-header p { font-size: 11px !important; }
-        .spotlight-item td { padding: 10px 0 !important; }
-        .source-label { word-break: break-all !important; }
+    @media only screen and (max-width: 480px) {
+        .container { width: 100% !important; max-width: 480px !important; }
+        .half { display: block !important; width: 100% !important; padding: 0 !important; }
+        .divider { display: none !important; }
+        .gutter { padding-left: 18px !important; padding-right: 18px !important; }
+        .masthead { padding: 20px 18px 12px 18px !important; }
+        .wordmark { font-size: 24px !important; }
+        .hero-title { font-size: 19px !important; }
+        .footer { padding: 18px !important; }
     }
 </style>
 </head>
-<body style="margin:0; padding:0; background:#0d0d0d; font-family:Georgia,'Times New Roman',serif; -webkit-font-smoothing:antialiased; color:#e0e0e0;">
-<table width="100%" cellpadding="0" cellspacing="0" style="background:#0d0d0d;">
+<body style="margin:0; padding:0; background:#eceeea; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; -webkit-font-smoothing:antialiased; color:#1a1d21;">
+<table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="background:#eceeea;">
     <tr><td align="center" style="padding:24px 12px;">
     <!--[if mso]>
     <table width="600" cellpadding="0" cellspacing="0" align="center"><tr><td>
     <![endif]-->
-    <table width="100%" cellpadding="0" cellspacing="0" class="email-container" style="background:#111; border-radius:10px; overflow:hidden; max-width:600px;">
+    <table width="100%" cellpadding="0" cellspacing="0" role="presentation" class="container" style="background:#fdfdfb; border:1px solid #e3e4de; border-radius:8px; max-width:680px; mso-table-lspace:0pt; mso-table-rspace:0pt; border-collapse:collapse;">
 
-        <!-- Header -->
-        <tr><td class="email-header" style="padding:36px 40px 14px; text-align:center; background:#0f0f0f; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
-            <h1 style="color:#4ade80; font-size:28px; font-weight:700; margin:0; letter-spacing:-0.5px;">☀️ Halal Tech Daily</h1>
-            <p style="color:#666; font-size:13px; margin-top:8px;">{date_str} &middot; No crypto, no gambling, no noise</p>
+        <!-- Masthead -->
+        <tr><td class="masthead" style="padding:28px 28px 16px 28px;">
+            <table width="100%" cellpadding="0" cellspacing="0" role="presentation"><tr>
+                <td valign="bottom" style="padding:0 12px 0 0; text-align:left;">
+                    <p style="margin:0; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; font-size:9.5px; font-weight:700; letter-spacing:1.2px; text-transform:uppercase; color:#9aa1a9;">The Ethical Tech Briefing</p>
+                    <h1 class="wordmark" style="margin:4px 0 0; font-family:Georgia,'Times New Roman',serif; font-size:30px; font-weight:700; letter-spacing:-0.5px; color:#1a1d21; line-height:1.1;">Halal Tech <em style="color:#0d7a54; font-style:italic;">Daily</em></h1>
+                    <p style="margin:6px 0 0; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; font-size:10.5px; color:#5b656f;">Independent tech, curated with restraint.</p>
+                </td>
+                <td width="1%" valign="bottom" align="right" style="white-space:nowrap; padding:0 0 3px 0; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; font-size:10px; font-weight:600; letter-spacing:1px; text-transform:uppercase; color:#9aa1a9;">
+                    <p style="margin:0;">{date_str}</p>
+                </td>
+            </tr></table>
+        </td></tr>
+        <tr><td class="gutter" style="padding:0 28px 0 28px;">
+            <table width="100%" cellpadding="0" cellspacing="0" role="presentation"><tr>
+                <td style="height:2px; font-size:1px; line-height:1px; background:#0d7a54;">&nbsp;</td>
+            </tr></table>
         </td></tr>
 
-        <!-- Divider -->
-        <tr><td style="padding:0 40px;"><div style="height:1px; background:linear-gradient(to right, transparent, #333, transparent);"></div></td></tr>
-
-        <!-- What's New -->
-        {whats_new_html}
-        <!-- /What's New -->
-
-        <!-- Friday section -->
-        {friday_html}
-        <!-- /Friday section -->
-
-        <!-- Articles -->
-        <tr><td class="email-body" style="padding:8px 40px 20px;">
-            <table width="100%" cellpadding="0" cellspacing="0">{sections_html}</table>
+        <!-- Sections (hero + category grids flow in here) -->
+        <tr><td class="email-body" style="padding:0;">
+            <table width="100%" cellpadding="0" cellspacing="0" role="presentation">{sections_html}</table>
         </td></tr>
 
         <!-- Muslim Tech Spotlight -->
-        <tr><td class="email-spotlight" style="padding:0 40px 20px;">
-            <table width="100%" cellpadding="0" cellspacing="0">{spotlight_html}</table>
+        <tr><td class="email-spotlight" style="padding:0;">
+            <table width="100%" cellpadding="0" cellspacing="0" role="presentation">{spotlight_html}</table>
         </td></tr>
 
         <!-- Hadith -->
-        <tr><td class="email-hadith" style="padding:0 40px 20px;">
-            <div class="hadith-box" style="background:#0f1f0f; border-left:3px solid #4ade80; padding:16px 20px; border-radius:6px;">
-                <p style="color:#888; font-size:12px; margin:0; line-height:1.7;">
-                    🌙 <em>"{hadith_text}"</em> &mdash; {hadith_source} ({hadith_ref})<br><br>
-                    Curated through an ethical lens. No gambling, no crypto shilling, no clickbait. Building the ummah&rsquo;s future, one newsletter at a time.
-                </p>
-            </div>
-        </td></tr>
-        <!-- /Hadith -->
+        {hadith_html}
 
         <!-- Footer -->
-        <tr><td class="email-footer" style="padding:20px 40px; text-align:center; border-top:1px solid #1a1a1a; background:#0f0f0f; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
-            <p style="color:#555; font-size:12px; line-height:1.8; margin:0;">
-                You subscribed at <a href="https://halaltechdaily.xyz" style="color:#4ade80; text-decoration:none;">halaltechdaily.xyz</a><br>
-                <a href="https://halaltechdaily.xyz/preferences?token={token}" class="footer-link" style="color:#666; text-decoration:none;">Preferences</a><span class="footer-sep"> &middot; </span>
-                <a href="https://halaltechdaily.xyz/preferences?token={token}#flag" class="footer-link" style="color:#666; text-decoration:none;">Flag Content</a><span class="footer-sep"> &middot; </span>
-                <a href="https://halaltechdaily.xyz/unsubscribe" class="footer-link" style="color:#666; text-decoration:none;">Unsubscribe</a><span class="footer-sep"> &middot; </span>
-                <a href="https://halaltechdaily.xyz" class="footer-link" style="color:#666; text-decoration:none;">Visit Site</a>
-            </p>
+        <tr><td class="gutter footer" style="padding:20px 28px 26px 28px; border-top:1px solid #e3e4de;">
+            <table width="100%" cellpadding="0" cellspacing="0" role="presentation"><tr><td align="center">
+                <p style="margin:0 0 10px 0; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; font-size:11px; line-height:2;">
+                    <a href="https://halaltechdaily.xyz/preferences" style="color:#5b656f; text-decoration:none;">Preferences</a>
+                    <span style="color:#9aa1a9;"> &middot; </span>
+                    <a href="https://halaltechdaily.xyz/preferences#flag" style="color:#5b656f; text-decoration:none;">Flag Content</a>
+                    <span style="color:#9aa1a9;"> &middot; </span>
+                    <a href="https://halaltechdaily.xyz/unsubscribe" style="color:#5b656f; text-decoration:none;">Unsubscribe</a>
+                    <span style="color:#9aa1a9;"> &middot; </span>
+                    <a href="https://halaltechdaily.xyz" style="color:#5b656f; text-decoration:none;">Visit Site</a>
+                </p>
+                <p style="margin:0; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; font-size:10px; color:#9aa1a9;">halaltechdaily.xyz &middot; Independent tech briefing</p>
+            </td></tr></table>
         </td></tr>
 
     </table>

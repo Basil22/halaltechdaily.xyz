@@ -176,6 +176,9 @@ def delete_subscriber(email):
 
 DEFAULT_TOPICS = ["tech", "startups", "devtools", "security", "bigtech", "cloud", "general", "spotlight", "hadith", "friday"]
 
+# Faith-based topics: new subscribers default them OFF (opt-in only).
+MUSLIM_TOPICS = {"spotlight", "hadith", "friday"}
+
 DEFAULT_SOURCES = [
     "hacker_news", "techcrunch", "ars_technica", "lobsters", "inc42",
     "the_verge", "wired", "rest_of_world", "muslim_tech_wire", "fintechnews_me"
@@ -199,16 +202,15 @@ def get_preferences(subscriber_id):
 
 
 def set_default_preferences(subscriber_id):
-    """Set all default topics and sources to enabled for a new subscriber.
-    Sources are pulled dynamically from newsletter_sources table."""
+    """Set default topics + sources for a NEW subscriber (opt-in only).
+    Muslim topics (spotlight/hadith/friday) default OFF — subscribers opt in
+    via the preferences page. All other topics and all sources default ON."""
     conn = get_db()
-    # Topics are still static
-    DEFAULT_TOPICS = ["tech", "startups", "devtools", "security", "bigtech",
-                      "cloud", "general", "spotlight", "hadith", "friday"]
     for key in DEFAULT_TOPICS:
+        enabled = 0 if key in MUSLIM_TOPICS else 1
         conn.execute(
-            "INSERT OR IGNORE INTO subscriber_preferences (subscriber_id, preference_type, preference_key, enabled) VALUES (?, 'topic', ?, 1)",
-            (subscriber_id, key)
+            "INSERT OR IGNORE INTO subscriber_preferences (subscriber_id, preference_type, preference_key, enabled) VALUES (?, 'topic', ?, ?)",
+            (subscriber_id, key, enabled)
         )
     # Sources come from the DB — all active sources (default + approved community)
     # Use get_source_key_map() which returns {name: key} for all active sources
@@ -869,7 +871,7 @@ def get_source_by_name(name):
     return dict(row) if row else None
 
 
-def add_newsletter_source(name, url, source_type="rss", fetch_limit=6,
+def add_newsletter_source(name, url, source_type="rss", fetch_limit=10,
                           is_community=False, added_by_subscriber_id=None):
     """Add a new source to newsletter_sources. Returns the new row id."""
     conn = get_db()
@@ -954,7 +956,7 @@ def get_all_sources():
     return [dict(r) for r in rows]
 
 
-def admin_add_source(name, url, source_type="rss", fetch_limit=6):
+def admin_add_source(name, url, source_type="rss", fetch_limit=10):
     """Add a new source from the admin page. Returns the new row id."""
     conn = get_db()
     now = int(__import__("time").time())

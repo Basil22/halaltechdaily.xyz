@@ -1,25 +1,34 @@
 #!/usr/bin/env python3
 """Regenerate preview.html with real sample articles."""
+import os
 import sys
-sys.path.insert(0, '/home/ec2-user/newsletter')
-from pipeline import *
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
 from collections import defaultdict, deque
+from datetime import datetime
+
+from pipeline import (
+    IST, CATEGORY_ORDER, fetch_hn, fetch_rss, categorize,
+    get_whats_new,
+    build_sections_structure, build_email,
+)
 
 now = datetime.now(IST)
 date_str = now.strftime('%A, %B %d, %Y')
 
 all_articles = []
 sources = [
-    ('Hacker News', lambda: fetch_hn(limit=20)),
-    ('TechCrunch', lambda: fetch_rss('https://techcrunch.com/feed/', 'TechCrunch', 8)),
-    ('Ars Technica', lambda: fetch_rss('https://feeds.arstechnica.com/arstechnica/index', 'Ars Technica', 8)),
-    ('Lobste.rs', lambda: fetch_rss('https://lobste.rs/rss', 'Lobste.rs', 8)),
-    ('Inc42', lambda: fetch_rss('https://inc42.com/feed/', 'Inc42', 6)),
-    ('The Verge', lambda: fetch_rss('https://www.theverge.com/rss/index.xml', 'The Verge', 6)),
-    ('Wired', lambda: fetch_rss('https://www.wired.com/feed/rss', 'Wired', 6)),
-    ('Rest of World', lambda: fetch_rss('https://restofworld.org/feed/', 'Rest of World', 4)),
-    ('Muslim Tech Wire', lambda: fetch_rss('https://www.muslimtechwire.com/rss.xml', 'Muslim Tech Wire', 4)),
-    ('Fintechnews ME', lambda: fetch_rss('https://fintechnews.ae/feed/', 'Fintechnews ME', 4)),
+    ('Hacker News', lambda: fetch_hn(limit=40)),
+    ('TechCrunch', lambda: fetch_rss('https://techcrunch.com/feed/', 'TechCrunch', 12)),
+    ('Ars Technica', lambda: fetch_rss('https://feeds.arstechnica.com/arstechnica/index', 'Ars Technica', 12)),
+    ('Lobste.rs', lambda: fetch_rss('https://lobste.rs/rss', 'Lobste.rs', 12)),
+    ('Inc42', lambda: fetch_rss('https://inc42.com/feed/', 'Inc42', 10)),
+    ('The Verge', lambda: fetch_rss('https://www.theverge.com/rss/index.xml', 'The Verge', 10)),
+    ('Wired', lambda: fetch_rss('https://www.wired.com/feed/rss', 'Wired', 10)),
+    ('Rest of World', lambda: fetch_rss('https://restofworld.org/feed/', 'Rest of World', 8)),
+    ('Muslim Tech Wire', lambda: fetch_rss('https://www.muslimtechwire.com/rss.xml', 'Muslim Tech Wire', 8)),
+    ('Fintechnews ME', lambda: fetch_rss('https://fintechnews.ae/feed/', 'Fintechnews ME', 8)),
 ]
 
 for name, fetcher in sources:
@@ -44,77 +53,46 @@ for a in unique:
 
 ordered = []
 src_names = [s[0] for s in sources]
-while len(ordered) < 20:
+per_source = {name: 0 for name in src_names}
+while len(ordered) < 40:
     added = False
     for src in src_names:
-        if source_queues[src] and len(ordered) < 20:
+        if per_source[src] >= 6:
+            continue
+        if source_queues[src] and len(ordered) < 40:
             ordered.append(source_queues[src].popleft())
+            per_source[src] += 1
             added = True
     if not added:
         break
 
-top_articles = ordered[:20]
+top_articles = ordered[:40]
 print(f'Total: {len(top_articles)} articles')
 
 # Categorize
 categories = defaultdict(list)
-muslim_tech_articles = []
 for article in top_articles:
-    src = article.get('source', '')
-    if src in ('Muslim Tech Wire', 'Fintechnews ME'):
-        muslim_tech_articles.append(article)
     cat_label, cat_key = categorize(article['title'])
     article['_cat_label'] = cat_label
     article['_cat_key'] = cat_key
     categories[cat_label].append(article)
 
-cat_order = ['🤖 AI & Agents', '🚀 Startups & Funding', '🌍 MENA & Asia Tech',
-             '🛠️ Dev Tools & Engineering', '🔒 Security', '🏢 Big Tech',
-             '☁️ Cloud & Infrastructure', '📰 General Tech']
+# Build the structured edition (real sharing with pipeline.py + email_design.py)
+sections, hero = build_sections_structure(categories, CATEGORY_ORDER)
 
-# Build sections HTML (just <tr> rows — template provides the outer <table>)
-sections_html = ''
-for cat in cat_order:
-    if cat not in categories:
-        continue
-    articles = categories[cat]
-    sections_html += '<tr><td style="padding:24px 0 8px 0;">'
-    sections_html += f'<h2 class="category-header" style="color:#4ade80; font-size:14px; font-weight:700; margin:0; text-transform:uppercase; letter-spacing:1px; border-bottom:2px solid #4ade80; display:inline-block; padding-bottom:4px; font-family:\'Inter\',sans-serif;">{cat}</h2>'
-    sections_html += '</td></tr>'
-    for i, a in enumerate(articles[:3], 1):
-        summary = summarize_article(a)
-        why = why_this_matters(a['title'], cat)
-        sections_html += '<tr><td style="padding:16px 0; border-bottom:1px solid #1a1a1a;">'
-        sections_html += '<table width="100%" cellpadding="0" cellspacing="0">'
-        sections_html += '<tr><td style="padding-bottom:6px;">'
-        sections_html += f'<span style="color:#4ade80; font-size:12px; font-weight:600; font-family:\'Inter\',sans-serif;">{i}.</span>'
-        sections_html += f'<span>{a["title"]}</span>'
-        sections_html += '</td></tr>'
-        if why:
-            sections_html += f'<tr><td style="color:#4ade80; font-size:12px; font-style:italic; padding-bottom:4px; font-family:Georgia,serif;">{why}</td></tr>'
-        sections_html += f'<tr><td class="article-summary" style="color:#999; font-size:14px; line-height:1.6; padding-bottom:4px; font-family:Georgia,serif;">{summary}</td></tr>'
-        sections_html += f'<tr><td class="source-label" style="color:#555; font-size:11px; font-weight:500; text-transform:uppercase; letter-spacing:0.5px; font-family:\'Inter\',sans-serif;">{a["source"]}</td></tr>'
-        sections_html += '</table>'
-        sections_html += '</td></tr>'
+# preview_mode=True strips links to make it read-only
+# Preview is NEUTRAL: no hadith / spotlight / friday (non-Muslim audiences)
+preview_html = build_email(
+    sections, date_str, None,
+    preview_mode=True,
+    hero=hero,
+    spotlight=None,
+    whats_new=get_whats_new(),
+    friday=None,
+)
 
-# Build spotlight (just <tr> rows — template provides the outer <table>)
-spotlight_html = ''
-if muslim_tech_articles:
-    spotlight_html = '<tr><td class="spotlight-header" style="padding:28px 0 8px 0;">'
-    spotlight_html += '<h2 style="color:#fbbf24; font-size:14px; font-weight:700; margin:0; text-transform:uppercase; letter-spacing:1px; border-bottom:2px solid #fbbf24; display:inline-block; padding-bottom:4px; font-family:\'Inter\',sans-serif;">🌙 Muslim Tech Spotlight</h2>'
-    spotlight_html += '</td></tr>'
-    for a in muslim_tech_articles[:3]:
-        summary = summarize_article(a)
-        spotlight_html += '<tr class="spotlight-item"><td style="padding:14px 0; border-bottom:1px solid #1a1a1a;">'
-        spotlight_html += f'<span>{a["title"]}</span>'
-        spotlight_html += f'<p class="article-summary" style="color:#888; font-size:13px; margin-top:4px; font-family:Georgia,serif;">{summary}</p>'
-        spotlight_html += '</td></tr>'
-
-# Build email with preview_mode=True (strips links)
-hadith = get_daily_hadith()
-preview_html = build_email(sections_html, spotlight_html, date_str, hadith, preview_mode=True)
-
-with open('/home/ec2-user/newsletter/preview.html', 'w') as f:
+out_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'preview.html')
+with open(out_path, 'w', encoding="utf-8") as f:
     f.write(preview_html)
 
-print(f'\n✅ Preview saved! {len(top_articles)} articles, {len(muslim_tech_articles)} spotlight')
+print(f'Preview saved: {out_path} ({len(preview_html)} bytes, emoji-free)')
