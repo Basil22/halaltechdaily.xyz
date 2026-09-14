@@ -36,7 +36,7 @@ Halal Tech Daily is a daily newsletter that aggregates tech news from 10+ source
 - 🏷️ Community flagging — readers can flag sources/topics as haram
 - 🌐 Community sources — subscribers can submit sources, admin approves them, others can opt-in
 - 🕐 Timezone-aware delivery time display on landing page
-- 📱 Mobile-responsive dark-themed email design
+- 📱 Mobile-responsive light-themed email design (editorial serif typography, emoji-free)
 - 🔐 Double opt-in subscription flow
 - 🛡️ Admin dashboard for subscriber + flag + community source management
 
@@ -76,7 +76,7 @@ newsletter/
 ├── subscribers.db              # SQLite database (gitignored)
 ├── .env                        # Secrets — API keys, passwords (gitignored)
 ├── email_templates/
-│   └── newsletter.html         # Email template (dark theme, mobile-responsive)
+│   └── newsletter.html         # Reference email shell (light theme, mobile-responsive)
 ├── templates/
 │   ├── landing.html            # Homepage — signup form with source list
 │   ├── success.html            # Post-signup confirmation page
@@ -250,9 +250,12 @@ Edit `data/haram_keywords.py` to add/remove blocked keywords. The `is_halal_frie
 
 Edit `data/hadiths.py` to add/remove hadiths. One is selected per day based on day-of-year rotation.
 
-### Email Template
+### Email Design
 
-Edit `email_templates/newsletter.html` for email design changes. Uses inline CSS for email client compatibility. Mobile responsive via `@media` queries.
+The email is assembled at runtime by `email_design.py` (design tokens, masthead, article grids,
+hadith/friday/spotlight blocks, footer) via `pipeline.build_email()`. `email_templates/newsletter.html`
+is a reference-only shell that mirrors the same layout. All styles are inline (email-client safe),
+mobile responsive via the single `@media` rule.
 
 ---
 

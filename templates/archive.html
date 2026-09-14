@@ -4,54 +4,25 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Archive — Halal Tech Daily</title>
-<style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0a0a0a; color: #e0e0e0; min-height: 100vh; }
-    .container { max-width: 700px; margin: 0 auto; padding: 40px 20px; }
-    .header { text-align: center; margin-bottom: 40px; }
-    .header h1 { font-size: 28px; color: #4ade80; font-weight: 700; margin-bottom: 8px; }
-    .header p { color: #888; font-size: 14px; }
-    .header .count { display: inline-block; background: #1a1a1a; border: 1px solid #333; border-radius: 20px; padding: 4px 14px; font-size: 13px; color: #aaa; margin-top: 10px; }
-    .nav { text-align: center; margin-bottom: 30px; }
-    .nav a { color: #4ade80; font-size: 14px; text-decoration: none; }
-    .nav a:hover { color: #22c55e; }
-    .month-group { margin-bottom: 32px; }
-    .month-header { font-size: 13px; color: #666; text-transform: uppercase; letter-spacing: 1.5px; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid #1a1a1a; }
-    .archive-list { list-style: none; }
-    .archive-item { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; background: #111; border: 1px solid #1a1a1a; border-radius: 8px; margin-bottom: 8px; transition: 0.15s; }
-    .archive-item:hover { background: #161616; border-color: #333; }
-    .archive-item .date { font-size: 14px; color: #ccc; font-weight: 500; }
-    .archive-item .meta { font-size: 12px; color: #666; }
-    .archive-item .view-btn { color: #4ade80; font-size: 13px; font-weight: 600; text-decoration: none; white-space: nowrap; margin-left: 16px; }
-    .archive-item .view-btn:hover { color: #22c55e; }
-    .empty { text-align: center; padding: 60px 20px; color: #555; }
-    .empty p { margin-bottom: 8px; }
-    .empty .emoji { font-size: 40px; margin-bottom: 16px; }
-    @media (max-width: 600px) {
-        .container { padding: 24px 14px; }
-        .header h1 { font-size: 22px; }
-        .archive-item { flex-direction: column; align-items: flex-start; gap: 6px; }
-        .archive-item .view-btn { margin-left: 0; }
-    }
-</style>
+<link rel="stylesheet" href="/static/style.css?v=16">
 </head>
 <body>
 <div class="container">
-    <div class="header">
-        <h1>📦 Archive</h1>
-        <p>Past editions of Halal Tech Daily</p>
-        {% if total > 0 %}<span class="count">{{ total }} edition{{ 's' if total != 1 else '' }}</span>{% endif %}
+    <div class="page-header">
+        <div class="kicker">The Ethical Tech Briefing</div>
+        <h1 class="wordmark">Halal Tech Daily</h1>
+        <p class="sub">Past editions</p>
+        {% if total > 0 %}<div class="count">{{ total }} edition{{ 's' if total != 1 else '' }}</div>{% endif %}
     </div>
 
     <div class="nav">
-        <a href="/">← Back to homepage</a>
+        <a href="/">Back to homepage</a>
     </div>
 
     {% if error %}
     <div class="empty">
-        <p>❌ {{ error }}</p>
-        <a href="/archive" style="color:#4ade80;">← Back to archive</a>
+        <p>{{ error }}</p>
+        <p><a href="/archive">Back to archive</a></p>
     </div>
     {% elif grouped %}
     {% for month, items in grouped.items() %}
@@ -64,7 +35,7 @@
                     <div class="date">{{ item.date }}</div>
                     <div class="meta">{{ item.article_count }} article{{ 's' if item.article_count != 1 else '' }}</div>
                 </div>
-                <a href="/archive/{{ item.date | replace(' ', '-') | replace(',', '') }}" class="view-btn">View →</a>
+                <a href="/archive/{{ item.date | replace(' ', '-') | replace(',', '') }}" class="view-btn">View</a>
             </li>
             {% endfor %}
         </ul>
@@ -72,9 +43,8 @@
     {% endfor %}
     {% else %}
     <div class="empty">
-        <div class="emoji">📭</div>
         <p>No archived editions yet.</p>
-        <p style="font-size: 13px;">Newsletters will appear here after they're sent.</p>
+        <p style="font-size:13px;">Newsletters will appear here after they're sent.</p>
     </div>
     {% endif %}
 </div>
