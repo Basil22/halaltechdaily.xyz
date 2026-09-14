@@ -35,16 +35,16 @@ def migrate():
     now = int(__import__("time").time())
     sources = [
         # (name, url, type, limit)
-        ("Hacker News", "https://hacker-news.firebaseio.com/v0/topstories.json", "hn", 20),
-        ("TechCrunch", "https://techcrunch.com/feed/", "rss", 8),
-        ("Ars Technica", "https://feeds.arstechnica.com/arstechnica/index", "rss", 8),
-        ("Lobste.rs", "https://lobste.rs/rss", "rss", 8),
-        ("Inc42", "https://inc42.com/feed/", "rss", 6),
-        ("The Verge", "https://www.theverge.com/rss/index.xml", "rss", 6),
-        ("Wired", "https://www.wired.com/feed/rss", "rss", 6),
-        ("Rest of World", "https://restofworld.org/feed/", "rss", 4),
-        ("Muslim Tech Wire", "https://www.muslimtechwire.com/rss.xml", "rss", 4),
-        ("Fintechnews ME", "https://fintechnews.ae/feed/", "rss", 4),
+        ("Hacker News", "https://hacker-news.firebaseio.com/v0/topstories.json", "hn", 40),
+        ("TechCrunch", "https://techcrunch.com/feed/", "rss", 12),
+        ("Ars Technica", "https://feeds.arstechnica.com/arstechnica/index", "rss", 12),
+        ("Lobste.rs", "https://lobste.rs/rss", "rss", 12),
+        ("Inc42", "https://inc42.com/feed/", "rss", 10),
+        ("The Verge", "https://www.theverge.com/rss/index.xml", "rss", 10),
+        ("Wired", "https://www.wired.com/feed/rss", "rss", 10),
+        ("Rest of World", "https://restofworld.org/feed/", "rss", 8),
+        ("Muslim Tech Wire", "https://www.muslimtechwire.com/rss.xml", "rss", 8),
+        ("Fintechnews ME", "https://fintechnews.ae/feed/", "rss", 8),
     ]
 
     for name, url, stype, limit in sources:

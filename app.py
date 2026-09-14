@@ -138,7 +138,9 @@ def confirm():
         conn.close()
         if row:
             set_default_preferences(row["id"])
-            return render_template("preferences.html", email=row["email"], token=token, just_confirmed=True)
+            prefs = get_preferences(row["id"])
+            return render_template("preferences.html", email=row["email"], token=token,
+                                   just_confirmed=True, prefs=prefs)
         return render_template("success.html")
     return "Invalid or expired link.", 400
 
@@ -319,7 +321,7 @@ def admin_community_sources():
     for s in pending:
         pending_serial += 1
         created = datetime.fromtimestamp(s["created_at"]).strftime("%Y-%m-%d %H:%M") if s["created_at"] else "-"
-        type_badge = "📡 RSS" if s["source_type"] == "rss" else "🌐 Page"
+        type_badge = "RSS" if s["source_type"] == "rss" else "Page"
         name = s["source_name"] or s["source_url"]
         pending_html += f"""
         <tr>
@@ -333,12 +335,12 @@ def admin_community_sources():
                 <form method="POST" action="/admin/community-sources/review" style="display:inline;">
                     <input type="hidden" name="source_id" value="{s['id']}">
                     <input type="hidden" name="action" value="approved">
-                    <button type="submit" class="btn-approve">✓ Approve</button>
+                    <button type="submit" class="btn-approve">Approve</button>
                 </form>
                 <form method="POST" action="/admin/community-sources/review" style="display:inline;">
                     <input type="hidden" name="source_id" value="{s['id']}">
                     <input type="hidden" name="action" value="rejected">
-                    <button type="submit" class="btn-reject">✗ Reject</button>
+                    <button type="submit" class="btn-reject">Reject</button>
                 </form>
             </td>
         </tr>"""
@@ -363,9 +365,9 @@ def admin_community_sources_add():
     # Add directly to newsletter_sources as active (admin-added, not community)
     try:
         admin_add_source(name, url, "rss", 6)
-        return redirect("/admin/community-sources?message=✅ Source added successfully!")
+        return redirect("/admin/community-sources?message=Source added successfully!")
     except Exception:
-        return redirect("/admin/community-sources?message=❌ Error adding source.")
+        return redirect("/admin/community-sources?message=Error adding source.")
 
 
 @app.route("/admin/community-sources/review", methods=["POST"])
@@ -380,7 +382,7 @@ def admin_community_sources_review():
         return "Missing source ID", 400
 
     review_community_source(source_id, action)
-    msg = "✅ Source approved!" if action == "approved" else "🗑 Source rejected."
+    msg = "Source approved!" if action == "approved" else "Source rejected."
     return redirect(f"/admin/community-sources?message={msg}")
 
 
@@ -463,7 +465,7 @@ def preview():
     import os
     preview_path = os.path.join(os.path.dirname(__file__), "preview.html")
     if os.path.exists(preview_path):
-        with open(preview_path, "r") as f:
+        with open(preview_path, "r", encoding="utf-8") as f:
             newsletter_html = f.read()
         # Extract body content from the preview HTML
         import re
@@ -639,15 +641,15 @@ def api_check_custom_source():
                     "source_name": source_name,
                     "source_key": source_key,
                     "pending": True,
-                    "message": f"✅ '{source_name}' submitted for review! It'll appear in Community Sources once approved."
+                    "message": f"'{source_name}' submitted for review! It'll appear in Community Sources once approved."
                 })
             else:
                 if reason == "pending_other":
-                    message = f"⏳ '{source_name}' is already pending review by another subscriber. You'll get access once it's approved!"
+                    message = f"'{source_name}' is already pending review by another subscriber. You'll get access once it's approved!"
                 elif reason == "already_community":
-                    message = f"✅ '{source_name}' is already an approved community source!"
+                    message = f"'{source_name}' is already an approved community source!"
                 else:
-                    message = f"✅ '{source_name}' is already in your sources!"
+                    message = f"'{source_name}' is already in your sources!"
                 return jsonify({
                     "ok": True,
                     "source_type": "rss",
@@ -671,15 +673,15 @@ def api_check_custom_source():
                     "source_name": source_name,
                     "source_key": source_key,
                     "pending": True,
-                    "message": f"✅ '{source_name}' submitted for review! It'll appear in Community Sources once approved."
+                    "message": f"'{source_name}' submitted for review! It'll appear in Community Sources once approved."
                 })
             else:
                 if reason == "pending_other":
-                    message = f"⏳ '{source_name}' is already pending review by another subscriber. You'll get access once it's approved!"
+                    message = f"'{source_name}' is already pending review by another subscriber. You'll get access once it's approved!"
                 elif reason == "already_community":
-                    message = f"✅ '{source_name}' is already an approved community source!"
+                    message = f"'{source_name}' is already an approved community source!"
                 else:
-                    message = f"✅ '{source_name}' is already in your sources!"
+                    message = f"'{source_name}' is already in your sources!"
                 return jsonify({
                     "ok": True,
                     "source_type": "page",
@@ -757,7 +759,7 @@ def admin_flags():
             "approved": '<span class="badge confirmed">Approved</span>',
             "rejected": '<span class="badge rejected">Rejected</span>',
         }.get(item["status"], item["status"])
-        type_label = "🚫 Source" if item["flag_type"] == "source" else "🏷️ Topic"
+        type_label = "Source" if item["flag_type"] == "source" else "Topic"
         reason_display = item.get("reason", "") or "-"
         actions = ""
         if item["status"] == "pending":
@@ -765,12 +767,12 @@ def admin_flags():
                 <form method="POST" action="/admin/flags/review" style="display:inline;">
                     <input type="hidden" name="flag_id" value="{item['id']}">
                     <input type="hidden" name="action" value="approved">
-                    <button type="submit" class="btn-approve">✓ Approve</button>
+                    <button type="submit" class="btn-approve">Approve</button>
                 </form>
                 <form method="POST" action="/admin/flags/review" style="display:inline;">
                     <input type="hidden" name="flag_id" value="{item['id']}">
                     <input type="hidden" name="action" value="rejected">
-                    <button type="submit" class="btn-reject">✗ Reject</button>
+                    <button type="submit" class="btn-reject">Reject</button>
                 </form>
             """
         else:
@@ -830,7 +832,7 @@ def admin_users():
             "moderator": '<span class="badge" style="background:#cce5ff;color:#004085;">Moderator</span>',
             "viewer": '<span class="badge" style="background:#e2e3e5;color:#383d41;">Viewer</span>',
         }.get(a["role"], a["role"])
-        active_icon = "✅" if a["is_active"] else "🚫"
+        active_icon = '<span class="badge confirmed">Active</span>' if a["is_active"] else '<span class="badge rejected">Disabled</span>'
         username_esc = html_m.escape(str(a["username"]))
         username_js = html_m.escape(
             str(a["username"]).replace("\\", "\\\\").replace("'", "\\'"),

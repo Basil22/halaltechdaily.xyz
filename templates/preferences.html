@@ -4,77 +4,17 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Preferences — Halal Tech Daily</title>
-<style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0a0a0a; color: #e0e0e0; min-height: 100vh; }
-    .container { max-width: 520px; margin: 0 auto; padding: 40px 20px; }
-    .header { text-align: center; margin-bottom: 32px; }
-    .header h1 { color: #4ade80; font-size: 24px; font-weight: 700; margin-bottom: 8px; }
-    .header p { color: #888; font-size: 14px; }
-    .email-badge { display: inline-block; background: #1a1a1a; border: 1px solid #333; border-radius: 20px; padding: 4px 14px; font-size: 13px; color: #aaa; margin-top: 8px; }
-    .section { background: #111; border: 1px solid #1a1a1a; border-radius: 12px; padding: 24px; margin-bottom: 20px; }
-    .section-title { color: #4ade80; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 16px; }
-    .toggle-row { display: flex; align-items: center; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid #1a1a1a; }
-    .toggle-row:last-child { border-bottom: none; }
-    .toggle-label { font-size: 14px; color: #ccc; }
-    .toggle-label small { display: block; color: #666; font-size: 12px; margin-top: 2px; }
-    .toggle { position: relative; width: 44px; height: 24px; flex-shrink: 0; }
-    .toggle input { opacity: 0; width: 0; height: 0; }
-    .toggle .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background: #333; border-radius: 24px; transition: 0.3s; }
-    .toggle .slider:before { content: ""; position: absolute; height: 18px; width: 18px; left: 3px; bottom: 3px; background: #888; border-radius: 50%; transition: 0.3s; }
-    .toggle input:checked + .slider { background: #4ade80; }
-    .toggle input:checked + .slider:before { transform: translateX(20px); background: #fff; }
-    select.region-select { width: 100%; padding: 12px 14px; background: #0a0a0a; border: 1px solid #333; border-radius: 8px; color: #e0e0e0; font-size: 14px; font-family: 'Inter', sans-serif; margin-top: 8px; cursor: pointer; }
-    select.region-select:focus { outline: none; border-color: #4ade80; }
-    select.region-select option { background: #0a0a0a; color: #e0e0e0; }
-    .btn { display: block; width: 100%; padding: 14px; background: #4ade80; color: #0a0a0a; border: none; border-radius: 10px; font-size: 15px; font-weight: 600; cursor: pointer; transition: 0.2s; margin-top: 8px; }
-    .btn:hover { background: #22c55e; }
-    .btn:disabled { background: #333; color: #666; cursor: not-allowed; }
-    .btn-secondary { background: #1a1a1a; color: #888; border: 1px solid #333; }
-    .btn-secondary:hover { background: #222; color: #aaa; }
-    .msg { text-align: center; padding: 12px; border-radius: 8px; font-size: 14px; margin-bottom: 16px; display: none; }
-    .msg.success { background: #0f2f0f; color: #4ade80; border: 1px solid #1a3a1a; display: block; }
-    .msg.error { background: #2f0f0f; color: #f87171; border: 1px solid #3a1a1a; display: block; }
-    /* Toast notification */
-    #toast { position: fixed; top: 20px; left: 50%; transform: translateX(-50%) translateY(-100px); background: #4ade80; color: #0a0a0a; padding: 14px 28px; border-radius: 10px; font-size: 14px; font-weight: 600; z-index: 9999; box-shadow: 0 4px 20px rgba(74,222,128,0.3); transition: transform 0.3s ease, opacity 0.3s ease; opacity: 0; pointer-events: none; }
-    #toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
-    /* Save success overlay */
-    #save-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); z-index: 10000; display: none; align-items: center; justify-content: center; }
-    #save-overlay.show { display: flex; }
-    #save-overlay .overlay-box { background: #111; border: 1px solid #1a3a1a; border-radius: 16px; padding: 40px 48px; text-align: center; max-width: 400px; }
-    #save-overlay .overlay-box .icon { font-size: 48px; margin-bottom: 16px; }
-    #save-overlay .overlay-box h2 { color: #4ade80; font-size: 20px; font-weight: 700; margin: 0 0 8px; }
-    #save-overlay .overlay-box p { color: #888; font-size: 14px; margin: 0 0 24px; line-height: 1.5; }
-    #save-overlay .overlay-box .btn { display: inline-block; width: auto; padding: 12px 32px; margin: 0 6px; }
-    .advanced-toggle { cursor: pointer; user-select: none; }
-    .advanced-toggle .arrow { display: inline-block; transition: 0.2s; margin-right: 6px; }
-    .advanced-toggle.open .arrow { transform: rotate(90deg); }
-    .advanced-content { display: none; margin-top: 16px; }
-    .advanced-content.visible { display: block; }
-    .source-row .toggle-label { font-size: 13px; color: #999; }
-    .custom-source-row { display: flex; gap: 8px; margin-top: 12px; }
-    .custom-source-row input { flex: 1; padding: 10px 14px; background: #0a0a0a; border: 1px solid #333; border-radius: 8px; color: #e0e0e0; font-size: 13px; font-family: 'Inter', sans-serif; }
-    .custom-source-row input:focus { outline: none; border-color: #4ade80; }
-    .custom-source-row .btn { width: auto; padding: 10px 18px; font-size: 13px; margin-top: 0; }
-    .custom-source-result { margin-top: 8px; font-size: 13px; }
-    .custom-source-result.ok { color: #4ade80; }
-    .custom-source-result.err { color: #f87171; }
-    .divider { height: 1px; background: #1a1a1a; margin: 16px 0; }
-    .flag-form { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
-    .flag-select { padding: 10px 14px; background: #0a0a0a; border: 1px solid #333; border-radius: 8px; color: #e0e0e0; font-size: 13px; font-family: 'Inter', sans-serif; cursor: pointer; }
-    .flag-select:focus { outline: none; border-color: #4ade80; }
-    .flag-input { padding: 10px 14px; background: #0a0a0a; border: 1px solid #333; border-radius: 8px; color: #e0e0e0; font-size: 13px; font-family: 'Inter', sans-serif; }
-    .flag-input:focus { outline: none; border-color: #4ade80; }
-    .btn-flag { background: #2e0f0f; color: #f87171; border: 1px solid #3a1a1a; }
-    .btn-flag:hover { background: #4f0f0f; }
-</style>
+<link rel="stylesheet" href="/static/style.css?v=17">
 </head>
 <body>
-<div class="container">
-    <div class="header">
-        <h1>☀️ Halal Tech Daily</h1>
-        <p>Customize what you receive</p>
+{%- macro topic_checked(key, default=true) -%}
+{{ 'checked' if (prefs.topic.get(key, default) if prefs and prefs.topic is defined else default) -}}
+{%- endmacro -%}
+<div class="container narrow">
+    <div class="page-header">
+        <div class="kicker">The Ethical Tech Briefing</div>
+        <h1 class="wordmark">Halal Tech Daily</h1>
+        <p class="sub">Customize what you receive</p>
         {% if email %}<div class="email-badge">{{ email }}</div>{% endif %}
     </div>
 
@@ -83,71 +23,77 @@
     {% endif %}
 
     {% if show_resend %}
-    <div class="msg" style="background:#111; border:1px solid #333; color:#888; display:block;">
-        <p style="margin-bottom:12px;">To manage your preferences, please use the link from your newsletter email.</p>
-        <p style="font-size:12px;">Can't find the email? <a href="/" style="color:#4ade80;">Subscribe</a> again and we'll send you a new one.</p>
+    <div class="card" style="text-align:center;">
+        <p style="margin-bottom:12px; color:#40464f;">To manage your preferences, please use the link from your newsletter email.</p>
+        <p style="font-size:12px; color:#5b656f;">Can't find the email? <a href="/">Subscribe</a> again and we'll send you a new one.</p>
     </div>
     {% endif %}
 
     {% if just_confirmed %}
-    <div class="msg success">✅ You're subscribed! Choose what you want to receive below.</div>
+    <div class="msg success">You're subscribed! Choose what you want to receive below.</div>
     {% endif %}
 
-    <div id="status-msg" class="msg success" style="display:none;">✅ Preferences saved!</div>
+    <div id="status-msg" class="msg success" style="display:none;">Preferences saved!</div>
 
     <!-- Topic Toggles -->
     <div class="section">
-        <div class="section-title">📰 Topics</div>
+        <div class="section-title">Topics</div>
         <div class="toggle-row">
-            <div class="toggle-label">🤖 AI & Agents<br><small>AI models, LLMs, agents, OpenAI, Anthropic</small></div>
-            <label class="toggle"><input type="checkbox" data-type="topic" data-key="tech" checked><span class="slider"></span></label>
+            <div class="toggle-label">AI & Agents<br><small>AI models, LLMs, agents, OpenAI, Anthropic</small></div>
+            <label class="toggle"><input type="checkbox" data-type="topic" data-key="tech" {{ topic_checked('tech') }}><span class="slider"></span></label>
         </div>
         <div class="toggle-row">
-            <div class="toggle-label">🚀 Startups & Funding<br><small>Funding rounds, acquisitions, IPOs</small></div>
-            <label class="toggle"><input type="checkbox" data-type="topic" data-key="startups" checked><span class="slider"></span></label>
+            <div class="toggle-label">Startups & Funding<br><small>Funding rounds, acquisitions, IPOs</small></div>
+            <label class="toggle"><input type="checkbox" data-type="topic" data-key="startups" {{ topic_checked('startups') }}><span class="slider"></span></label>
         </div>
         <div class="toggle-row">
-            <div class="toggle-label">🌍 MENA & Asia Tech<br><small>India, UAE, Saudi, Malaysia, Indonesia tech news</small></div>
-            <label class="toggle"><input type="checkbox" data-type="topic" data-key="general" checked><span class="slider"></span></label>
+            <div class="toggle-label">MENA & Asia Tech<br><small>India, UAE, Saudi, Malaysia, Indonesia tech news</small></div>
+            <label class="toggle"><input type="checkbox" data-type="topic" data-key="general" {{ topic_checked('general') }}><span class="slider"></span></label>
         </div>
         <div class="toggle-row">
-            <div class="toggle-label">🛠️ Dev Tools & Engineering<br><small>Languages, frameworks, open source, APIs</small></div>
-            <label class="toggle"><input type="checkbox" data-type="topic" data-key="devtools" checked><span class="slider"></span></label>
+            <div class="toggle-label">Dev Tools & Engineering<br><small>Languages, frameworks, open source, APIs</small></div>
+            <label class="toggle"><input type="checkbox" data-type="topic" data-key="devtools" {{ topic_checked('devtools') }}><span class="slider"></span></label>
         </div>
         <div class="toggle-row">
-            <div class="toggle-label">🔒 Security<br><small>Breaches, vulnerabilities, exploits</small></div>
-            <label class="toggle"><input type="checkbox" data-type="topic" data-key="security" checked><span class="slider"></span></label>
+            <div class="toggle-label">Security<br><small>Breaches, vulnerabilities, exploits</small></div>
+            <label class="toggle"><input type="checkbox" data-type="topic" data-key="security" {{ topic_checked('security') }}><span class="slider"></span></label>
         </div>
         <div class="toggle-row">
-            <div class="toggle-label">🏢 Big Tech<br><small>Apple, Google, Microsoft, Meta, Nvidia</small></div>
-            <label class="toggle"><input type="checkbox" data-type="topic" data-key="bigtech" checked><span class="slider"></span></label>
+            <div class="toggle-label">Big Tech<br><small>Apple, Google, Microsoft, Meta, Nvidia</small></div>
+            <label class="toggle"><input type="checkbox" data-type="topic" data-key="bigtech" {{ topic_checked('bigtech') }}><span class="slider"></span></label>
         </div>
         <div class="toggle-row">
-            <div class="toggle-label">☁️ Cloud & Infrastructure<br><small>AWS, Azure, GCP, DevOps</small></div>
-            <label class="toggle"><input type="checkbox" data-type="topic" data-key="cloud" checked><span class="slider"></span></label>
+            <div class="toggle-label">Cloud & Infrastructure<br><small>AWS, Azure, GCP, DevOps</small></div>
+            <label class="toggle"><input type="checkbox" data-type="topic" data-key="cloud" {{ topic_checked('cloud') }}><span class="slider"></span></label>
+        </div>
+    </div>
+
+    <!-- Islamic Content (opt-in) -->
+    <div class="section">
+        <div class="section-title">Islamic Content</div>
+        <p style="color:#5b656f; font-size:12px; margin-bottom:8px;">Only for subscribers who want faith-based content — off by default.</p>
+        <div class="toggle-row">
+            <div class="toggle-label">Muslim Tech Spotlight<br><small>News from the Muslim tech ecosystem</small></div>
+            <label class="toggle"><input type="checkbox" data-type="topic" data-key="spotlight" {{ topic_checked('spotlight', default=false) }}><span class="slider"></span></label>
         </div>
         <div class="toggle-row">
-            <div class="toggle-label">🌙 Muslim Tech Spotlight<br><small>News from the Muslim tech ecosystem</small></div>
-            <label class="toggle"><input type="checkbox" data-type="topic" data-key="spotlight" checked><span class="slider"></span></label>
+            <div class="toggle-label">Daily Hadith<br><small>A hadith at the end of each newsletter</small></div>
+            <label class="toggle"><input type="checkbox" data-type="topic" data-key="hadith" {{ topic_checked('hadith', default=false) }}><span class="slider"></span></label>
         </div>
         <div class="toggle-row">
-            <div class="toggle-label">📖 Daily Hadith<br><small>A hadith at the end of each newsletter</small></div>
-            <label class="toggle"><input type="checkbox" data-type="topic" data-key="hadith" checked><span class="slider"></span></label>
-        </div>
-        <div class="toggle-row">
-            <div class="toggle-label">🕌 Friday Reminder<br><small>Sunnah reminders and blessings every Friday</small></div>
-            <label class="toggle"><input type="checkbox" data-type="topic" data-key="friday" checked><span class="slider"></span></label>
+            <div class="toggle-label">Friday Reminder<br><small>Sunnah reminders and blessings every Friday</small></div>
+            <label class="toggle"><input type="checkbox" data-type="topic" data-key="friday" {{ topic_checked('friday', default=false) }}><span class="slider"></span></label>
         </div>
     </div>
 
     <!-- Region Selection -->
     <div class="section">
-        <div class="section-title">🌍 Delivery Region</div>
-        <p style="color:#666; font-size:12px; margin-bottom:4px;">Choose your region so the newsletter arrives at 8:30 AM in your part of the world.</p>
+        <div class="section-title">Delivery Region</div>
+        <p style="color:#5b656f; font-size:12px; margin-bottom:4px;">Choose your region so the newsletter arrives at 8:30 AM in your part of the world.</p>
         <select id="region-select" class="region-select" onchange="onRegionChange()">
             <option value="South Asia">South Asia (IST)</option>
             <option value="Middle East">Middle East (GST)</option>
-            <option value="UK & Ireland">UK & Ireland (GMT/BST)</option>
+            <option value="UK &amp; Ireland">UK &amp; Ireland (GMT/BST)</option>
             <option value="Europe">Europe (CET/CEST)</option>
             <option value="Africa">Africa (WAT)</option>
             <option value="North America">North America (ET)</option>
@@ -161,12 +107,12 @@
     <!-- Advanced: Sources + Custom Source -->
     <div class="section">
         <div class="section-title advanced-toggle" id="advanced-toggle" onclick="toggleAdvanced()">
-            <span class="arrow" id="adv-arrow">▶</span> ⚙️ Advanced — Sources & Custom Feeds
+            <span class="arrow" id="adv-arrow">›</span> Advanced — Sources &amp; Custom Feeds
         </div>
         <div class="advanced-content" id="advanced-content">
 
             <div class="divider"></div>
-            <div class="section-title" style="margin-top:8px;">📡 Toggle Sources</div>
+            <div class="section-title" style="margin-top:8px;">Toggle Sources</div>
             <div class="toggle-row source-row">
                 <div class="toggle-label">Hacker News</div>
                 <label class="toggle"><input type="checkbox" data-type="source" data-key="hacker_news" checked><span class="slider"></span></label>
@@ -209,28 +155,28 @@
             </div>
 
             <div class="divider"></div>
-            <div class="section-title" style="margin-top:8px;">🌐 Community Sources</div>
-            <p style="color:#666; font-size:12px; margin-bottom:8px;">Sources added by other subscribers and approved by admin. Enable any you'd like to receive articles from.</p>
+            <div class="section-title" style="margin-top:8px;">Community Sources</div>
+            <p style="color:#5b656f; font-size:12px; margin-bottom:8px;">Sources added by other subscribers and approved by admin. Enable any you'd like to receive articles from.</p>
             <div id="community-sources-list">
-                <p style="color:#555; font-size:12px;">Loading...</p>
+                <p style="color:#5b656f; font-size:12px;">Loading...</p>
             </div>
 
             <div class="divider"></div>
-            <div class="section-title" style="margin-top:8px;">🔗 Add Custom Source</div>
-            <p style="color:#666; font-size:12px; margin-bottom:8px;">Enter a website URL. Hermes will check if it has a valid RSS/Atom feed and add it to your sources.</p>
+            <div class="section-title" style="margin-top:8px;">Add Custom Source</div>
+            <p style="color:#5b656f; font-size:12px; margin-bottom:8px;">Enter a website URL. Hermes will check if it has a valid RSS/Atom feed and add it to your sources.</p>
             <div class="custom-source-row">
                 <input type="url" id="custom-source-url" placeholder="https://example.com/feed.xml">
-                <button class="btn" onclick="addCustomSource()">Check & Add</button>
+                <button class="btn" onclick="addCustomSource()">Check &amp; Add</button>
             </div>
             <div id="custom-source-result" class="custom-source-result"></div>
 
             <div class="divider"></div>
-            <div id="flag" class="section-title" style="margin-top:8px;">🚩 Flag Inappropriate Content</div>
-            <p style="color:#666; font-size:12px; margin-bottom:8px;">See a source or topic that doesn't belong? Flag it and it'll be reviewed by the admin.</p>
+            <div id="flag" class="section-title" style="margin-top:8px;">Flag Inappropriate Content</div>
+            <p style="color:#5b656f; font-size:12px; margin-bottom:8px;">See a source or topic that doesn't belong? Flag it and it'll be reviewed by the admin.</p>
             <div class="flag-form">
                 <select id="flag-type" class="flag-select">
-                    <option value="source">🚫 Source (block a website/domain)</option>
-                    <option value="topic">🏷️ Topic (block a keyword)</option>
+                    <option value="source">Source (block a website/domain)</option>
+                    <option value="topic">Topic (block a keyword)</option>
                 </select>
                 <input type="text" id="flag-value" placeholder="e.g., example.com or topic keyword" class="flag-input">
                 <input type="text" id="flag-reason" placeholder="Reason (optional)" class="flag-input">
@@ -243,11 +189,10 @@
     <button class="btn" id="save-btn" onclick="savePrefs()" disabled>Save Preferences</button>
 </div>
 
-<div id="toast">✅ Preferences saved!</div>
+<div id="toast">Preferences saved!</div>
 
 <div id="save-overlay">
     <div class="overlay-box">
-        <div class="icon">✅</div>
         <h2>Preferences Saved!</h2>
         <p>Your preferences have been updated. You may now close this tab if you're done.</p>
         <button class="btn" onclick="document.getElementById('save-overlay').classList.remove('show')">Done</button>
@@ -301,7 +246,7 @@ async function loadCommunitySources() {
         const resp = await fetch('/api/community-sources?token=' + encodeURIComponent(TOKEN) + '&email=' + encodeURIComponent(EMAIL));
         const data = await resp.json();
         if (!data.community_sources || data.community_sources.length === 0) {
-            container.innerHTML = '<p style="color:#555; font-size:12px;">No community sources available yet. Be the first to add one!</p>';
+            container.innerHTML = '<p style="color:#5b656f; font-size:12px;">No community sources available yet. Be the first to add one!</p>';
             return;
         }
         let html = '';
@@ -310,7 +255,7 @@ async function loadCommunitySources() {
             const checked = s.enabled ? 'checked' : '';
             html += `
             <div class="toggle-row source-row">
-                <div class="toggle-label">${s.source_name} <small style="color:#4ade80;">(community${s.source_type === 'page' ? ' — page scrape' : ''})</small></div>
+                <div class="toggle-label">${s.source_name} <small>(community${s.source_type === 'page' ? ' — page scrape' : ''})</small></div>
                 <label class="toggle"><input type="checkbox" data-type="community_source" data-key="${key}" data-source-name="${s.source_name.replace(/'/g, "\\'")}" ${checked}><span class="slider"></span></label>
             </div>`;
         });
@@ -323,7 +268,7 @@ async function loadCommunitySources() {
             initialStates[cb.dataset.key] = cb.checked;
         });
     } catch(e) {
-        container.innerHTML = '<p style="color:#f87171; font-size:12px;">Error loading community sources.</p>';
+        container.innerHTML = '<p style="color:#b3261e; font-size:12px;">Error loading community sources.</p>';
     }
 }
 
@@ -420,7 +365,7 @@ async function addCustomSource() {
         resultEl.className = 'custom-source-result err';
         return;
     }
-    resultEl.textContent = '⏳ Checking...';
+    resultEl.textContent = 'Checking...';
     resultEl.className = 'custom-source-result';
 
     try {
@@ -442,11 +387,11 @@ async function addCustomSource() {
                 addSourceToggle(data.source_key, data.source_name, data.source_type);
             }
         } else {
-            resultEl.textContent = `❌ ${data.error || 'Could not add source'}`;
+            resultEl.textContent = `${data.error || 'Could not add source'}`;
             resultEl.className = 'custom-source-result err';
         }
     } catch(e) {
-        resultEl.textContent = '❌ Network error. Try again.';
+        resultEl.textContent = 'Network error. Try again.';
         resultEl.className = 'custom-source-result err';
     }
 }
@@ -459,7 +404,7 @@ function addSourceToggle(key, name, type) {
     const row = document.createElement('div');
     row.className = 'toggle-row source-row';
     row.innerHTML = `
-        <div class="toggle-label">${name} <small style="color:#4ade80;">(custom${type === 'page' ? ' — page scrape' : ''})</small></div>
+        <div class="toggle-label">${name} <small>(custom${type === 'page' ? ' — page scrape' : ''})</small></div>
         <label class="toggle"><input type="checkbox" data-type="source" data-key="${key}" checked><span class="slider"></span></label>
     `;
     // Insert before the custom source input section
@@ -480,12 +425,12 @@ async function submitFlag() {
     const resultEl = document.getElementById('flag-result');
 
     if (!flagValue) {
-        resultEl.textContent = '❌ Please enter a value to flag.';
+        resultEl.textContent = 'Please enter a value to flag.';
         resultEl.className = 'custom-source-result err';
         return;
     }
 
-    resultEl.textContent = '⏳ Submitting...';
+    resultEl.textContent = 'Submitting...';
     resultEl.className = 'custom-source-result';
 
     try {
@@ -496,16 +441,16 @@ async function submitFlag() {
         });
         const data = await resp.json();
         if (resp.ok) {
-            resultEl.textContent = `✅ ${data.message}`;
+            resultEl.textContent = data.message;
             resultEl.className = 'custom-source-result ok';
             document.getElementById('flag-value').value = '';
             document.getElementById('flag-reason').value = '';
         } else {
-            resultEl.textContent = `❌ ${data.error || 'Could not submit flag'}`;
+            resultEl.textContent = `${data.error || 'Could not submit flag'}`;
             resultEl.className = 'custom-source-result err';
         }
     } catch(e) {
-        resultEl.textContent = '❌ Network error. Try again.';
+        resultEl.textContent = 'Network error. Try again.';
         resultEl.className = 'custom-source-result err';
     }
 }
