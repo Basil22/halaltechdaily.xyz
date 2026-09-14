@@ -2,6 +2,7 @@
 """Send a sample newsletter email to admin@example.com using live data."""
 import os
 import sys
+from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -39,7 +40,7 @@ def build_edition():
     from datetime import datetime
 
     now = datetime.now(IST)
-    date_str = now.strftime("%B %d, %Y")
+    date_str = now.strftime("%A, %B %d, %Y")
     hadith = get_daily_hadith()
 
     all_articles = []
@@ -106,7 +107,7 @@ def main():
 
     import requests
 
-    subject = f"{subject_prefix}Halal Tech Daily - {date_str}"
+    subject = f"{subject_prefix}Halal Tech Daily - {date_str} ({datetime.now().strftime('%H:%M')})"
     resp = requests.post(
         "https://api.resend.com/emails",
         headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},

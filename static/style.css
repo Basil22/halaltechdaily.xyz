@@ -392,13 +392,18 @@ code { background: var(--surface-alt); padding: 2px 6px; border-radius: 4px; fon
 
 #newsletter-content { padding: 6px 0 0; }
 /* The embedded edition ships its own <table class="container"> with the email
-   styling inline. The site's .container rules must not add padding to it, and
-   the embedded shell must sit on the white page (no paper band, no hover flip). */
+   styling inline. The email itself is full-bleed (fills the pane in the inbox),
+   but on the WEBSITE preview it must be presented as a bordered paper card so it
+   doesn't span the whole page. Constrain ONLY here — never in email_design.py. */
 #newsletter-content > table { background: transparent !important; }
 #newsletter-content table.container {
     margin: 0 auto;
     padding: 0 !important;
     background: #ffffff !important;
+    width: 100% !important;
+    max-width: 680px !important;
+    border: 1px solid var(--line) !important;
+    border-radius: 8px !important;
 }
 
 /* ── Landing sources chips ────────────────────────────────────────────── */
@@ -466,8 +471,8 @@ code { background: var(--surface-alt); padding: 2px 6px; border-radius: 4px; fon
        stack the two-column grid, tighten gutters. NEVER table-layout:fixed
        (it collapses the width=1 numeral/divider cells to ~1px and wraps
        the section numerals "01" into "1"-below-"0") and never force nowrap. */
-    #newsletter-content { overflow-x: hidden; }
-    #newsletter-content .container { width: 100% !important; max-width: 480px !important; }
+    #newsletter-content { overflow-x: hidden; padding: 6px 14px 0; }
+    #newsletter-content table.container { width: 100% !important; max-width: 480px !important; }
     #newsletter-content .half { display: block !important; width: 100% !important; padding: 0 !important; border-right: none !important; }
     #newsletter-content .divider { display: none !important; }
     #newsletter-content .gutter { padding-left: 18px !important; padding-right: 18px !important; }
