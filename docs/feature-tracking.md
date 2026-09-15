@@ -95,3 +95,8 @@
 - All features must have .md documentation in /docs
 - Every feature tested on staging before production
 - No paid services until newsletter generates income
+
+## Newly Added Features (Sept 15)
+- [ ] Archive page — show only from 1st of month to latest (not full archive)
+- [ ] Configuration page — enable/disable elements dynamically (e.g., What's New box message, expiry)
+- [ ] What's New section on website (needs discussion — required?)
