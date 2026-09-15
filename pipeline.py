@@ -29,11 +29,11 @@ IST = timezone(timedelta(hours=5, minutes=30))
 # Set active announcement here. Leave empty to show nothing.
 # expires_at is a UTC timestamp — after this, the banner auto-disables.
 WHATS_NEW = {
-    "title": "🕌 Friday Reminder",
-    "description": "Every Friday, you'll now see a special Friday section with sunnah reminders and blessings. If you don't need it, you can turn it off in your preferences.",
-    "link_url": "https://halaltechdaily.xyz/preferences",
-    "link_text": "Manage preferences →",
-    "expires_at": 1781461799,  # Expires end of day Saturday June 14, 2026 23:59:59 IST — only in today's mail
+    "title": "Styling Refresh",
+    "description": "Halal Tech Daily just got a fresh look. Clean designs on the email. Clean design on the website as well.",
+    "link_url": "https://halaltechdaily.xyz/",
+    "link_text": "See our website →",
+    "expires_at": 1789842599,  # End of day Saturday, September 19, 2026 23:59:59 IST
 }
 
 # Display order for category sections in the newsletter (clean, emoji-free labels)
