@@ -10,7 +10,8 @@ Design direction (agreed):
   - Pure typography: no emojis anywhere in the rendered mail
   - Full-bleed paper (fills the pane edge to edge), two-column article grid on
     desktop, stacks on mobile; hairlines are background cells, not borders
-  - Emerald accent; gold reserved for Muslim-specific blocks (when enabled)
+  - Emerald accent; plum for What's New announcements; gold reserved for
+    Muslim-specific blocks (when enabled)
 """
 
 import html as _html
@@ -29,6 +30,8 @@ ACCENT = "#0d7a54"
 ACCENT_DEEP = "#0a5f41"
 GOLD = "#a4740c"
 GOLD_DEEP = "#7d5a08"
+PLUM = "#6d4a7a"
+PLUM_DEEP = "#55365f"
 
 SERIF = "Georgia, 'Times New Roman', serif"
 SANS = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
@@ -342,19 +345,19 @@ def render_hadith(hadith):
 
 
 def render_whats_new(description, link, link_text):
-    """Emerald announcement card (What's New / NOTE)."""
+    """Plum announcement card (What's New), matching the Top Story shape."""
     if not description:
         return ""
     inner = (
         f'<p style="margin:6px 0 0; font-family:{SANS}; font-size:13px; line-height:1.6; '
         f'color:{MUTED};">{_esc(description)}</p>'
         f'<p style="margin:8px 0 0; font-family:{SANS}; font-size:12px; font-weight:700; '
-        f'color:{ACCENT_DEEP};">'
-        f'<a href="{_esc(link)}" style="color:{ACCENT_DEEP}; text-decoration:underline;">'
+        f'color:{PLUM_DEEP};">'
+        f'<a href="{_esc(link)}" style="color:{PLUM_DEEP}; text-decoration:underline;">'
         f'{_esc(link_text)}</a></p>'
     )
     return _feature_card(
-        ACCENT, "Note", inner,
+        PLUM, "What's New", inner,
         outer_pad="16px 28px 0 28px",
         inner_pad="14px 18px 13px 18px",
     )
