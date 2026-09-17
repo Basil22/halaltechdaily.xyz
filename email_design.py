@@ -550,6 +550,7 @@ def render_newsletter(structure, preview_mode=False):
 
     out = _SHELL_TOP + inner + _SHELL_BOTTOM
     if preview_mode:
-        out = _re.sub(r'<a\b[^>]*>', '<span>', out)
-        out = _re.sub(r'</a>', '</span>', out)
+        # Preview: keep links but open in new tab; strip non-article links by removing href behavior
+        # For simplicity, inject target="_blank" into all <a> tags and keep them functional
+        out = _re.sub(r'<a\b([^>]*)>', r'<a target="_blank" \1>', out)
     return out
