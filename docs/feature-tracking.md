@@ -100,3 +100,5 @@
 - [ ] Archive page — show only from 1st of month to latest (not full archive)
 - [ ] Configuration page — enable/disable elements dynamically (e.g., What's New box message, expiry)
 - [ ] What's New section on website (needs discussion — required?)
+- [ ] Personalization — subscriber selects sources + per-source article count; needs discussion on combo-load and upper limits
+- [ ] RSS feed delivery option — subscribers choose email or RSS; 1 combined RSS article or multiple articles (subject to discussion)
