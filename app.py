@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from flask import Flask, request, jsonify, render_template, Response, redirect
 import requests
 
-from config import RESEND_API_KEY, FROM_EMAIL, DOMAIN, ADMIN_TELEGRAM_BOT_TOKEN
+from config import RESEND_API_KEY, FROM_EMAIL, DOMAIN, ADMIN_TELEGRAM_BOT_TOKEN, ADMIN_TELEGRAM_CHAT_ID, TELEGRAM_WEBHOOK_SECRET
 from db import (
     init_db, get_db, insert_subscriber, get_subscriber_by_email,
     confirm_subscriber, delete_subscriber, get_subscriber_count,
@@ -1002,25 +1002,55 @@ def _build_report_text(report):
     return "\n".join(lines)
 
 
+def _telegram_chat_id(data):
+    """Extract the originating chat id from a Telegram webhook payload."""
+    cq = data.get("callback_query") or {}
+    msg = cq.get("message") or data.get("message") or {}
+    return (msg.get("chat") or {}).get("id")
+
+
+def _telegram_authorized(data, headers):
+    """Only honor updates from the admin's own bot chat (and optionally a
+    Telegram webhook secret token). Fails closed: with no admin chat id set,
+    nothing is processed."""
+    secret = (TELEGRAM_WEBHOOK_SECRET or "").strip()
+    if secret and headers.get("X-Telegram-Bot-Api-Secret-Token", "") != secret:
+        return False
+    try:
+        admin_chat = int(ADMIN_TELEGRAM_CHAT_ID)
+    except (TypeError, ValueError):
+        return False
+    return _telegram_chat_id(data) == admin_chat
+
+
 @app.route("/api/telegram/callback", methods=["POST"])
 def telegram_callback():
     """Handle Telegram webhooks — inline button callbacks AND bot commands.
+
+    Only processes updates from the admin's Telegram chat (ADMIN_TELEGRAM_CHAT_ID)
+    and, when configured, ones carrying the X-Telegram-Bot-Api-Secret-Token.
 
     Supports:
       - Callback queries: source/report/flag actions
       - Bot commands: /report [date] — send newsletter send report
 
     Setup:
-      curl -X POST "https://api.telegram.org/bot<TOKEN>/setWebhook" \\
-           -H "Content-Type: application/json" \\
+      curl -X POST "https://api.telegram.org/bot<TOKEN>/setWebhook" \
+           -H "Content-Type: application/json" \
            -d '{"url": "https://halaltechdaily.xyz/api/telegram/callback"}'
+      # Optional (recommended): add a secret_token that Telegram sends back:
+      -d '{"url": "https://halaltechdaily.xyz/api/telegram/callback",
+           "secret_token": "<TELEGRAM_WEBHOOK_SECRET>"}'
 
       # Register bot commands:
-      curl -X POST "https://api.telegram.org/bot<TOKEN>/setMyCommands" \\
-           -H "Content-Type: application/json" \\
+      curl -X POST "https://api.telegram.org/bot<TOKEN>/setMyCommands" \
+           -H "Content-Type: application/json" \
            -d '{"commands": [{"command": "report", "description": "Get newsletter send report (usage: /report [YYYY-MM-DD])"}]}''
     """
     data = request.json or {}
+
+    if not _telegram_authorized(data, request.headers):
+        return jsonify({"ok": False, "error": "Forbidden"}), 403
 
     # ── Handle inline button callbacks ──
     callback_query = data.get("callback_query")

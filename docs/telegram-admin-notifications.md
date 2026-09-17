@@ -105,12 +105,26 @@ ADMIN_TELEGRAM_CHAT_ID=859896199
 3. Call `https://api.telegram.org/bot<TOKEN>/getUpdates` → get `chat.id` from the first message
 4. Store in `.env` as `ADMIN_TELEGRAM_CHAT_ID`
 
+> **Required:** the callback fails closed if `ADMIN_TELEGRAM_CHAT_ID` is missing — no
+> updates are processed until it is set.
+
 ### Setting the Webhook
 ```bash
 curl -X POST "https://api.telegram.org/bot<TOKEN>/setWebhook" \
      -H "Content-Type: application/json" \
      -d '{"url": "https://halaltechdaily.xyz/api/telegram/callback"}'
 ```
+
+Optional (recommended) — add a `secret_token` so Telegram sends an
+`X-Telegram-Bot-Api-Secret-Token` header that the callback verifies:
+```bash
+TELEGRAM_WEBHOOK_SECRET=$(openssl rand -hex 32)
+curl -X POST "https://api.telegram.org/bot<TOKEN>/setWebhook" \
+     -H "Content-Type: application/json" \
+     -d '{"url": "https://halaltechdaily.xyz/api/telegram/callback",
+          "secret_token": "'"$TELEGRAM_WEBHOOK_SECRET"'"}'
+```
+Then store the same value in `.env` as `TELEGRAM_WEBHOOK_SECRET`.
 
 ### Verifying
 ```bash
@@ -182,5 +196,5 @@ by admin@example.com
 
 ## Security
 - Bot token stored in `.env` (gitignored), never committed
-- No admin authentication on the webhook (Telegram's HTTPS + bot token is the auth — only the bot can trigger it)
-- For extra security, add `secret_token` parameter to `setWebhook` and verify in the callback handler
+- The webhook only processes updates whose `chat.id` matches `ADMIN_TELEGRAM_CHAT_ID` (fails closed if unset). A forged request to `/api/telegram/callback` from any other chat cannot trigger `/report`, source approvals, or flag reviews — subscriber data is only ever delivered to the admin's own chat.
+- Optional extra layer: `TELEGRAM_WEBHOOK_SECRET` (see "Setting the Webhook"). When set, the callback also verifies Telegram's `X-Telegram-Bot-Api-Secret-Token` header before processing anything.
