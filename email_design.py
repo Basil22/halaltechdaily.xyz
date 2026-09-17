@@ -338,17 +338,29 @@ def render_hadith(hadith):
     )
 
 
-def render_whats_new(description, link, link_text):
-    """Plum announcement card (What's New), matching the Top Story shape."""
+def render_whats_new(description, link, link_text, preview_mode=False):
+    """Plum announcement card (What's New), matching the Top Story shape.
+
+    In preview_mode the call-to-action is rendered as plain, non-clickable text
+    (the preview's link is generic, so clicking it would navigate reviewers away
+    to the preferences page); the real email keeps the personalized link.
+    """
     if not description:
         return ""
+    cta_style = (f'margin:8px 0 0; font-family:{SANS}; font-size:12px; '
+                 f'font-weight:700; color:{PLUM_DEEP};')
+    if link and not preview_mode:
+        cta = (
+            f'<p style="{cta_style}">'
+            f'<a href="{_esc(link)}" style="color:{PLUM_DEEP}; text-decoration:underline;">'
+            f'{_esc(link_text)}</a></p>'
+        )
+    else:
+        cta = f'<p style="{cta_style}">{_esc(link_text)}</p>'
     inner = (
         f'<p style="margin:6px 0 0; font-family:{SANS}; font-size:13px; line-height:1.6; '
         f'color:{MUTED};">{_esc(description)}</p>'
-        f'<p style="margin:8px 0 0; font-family:{SANS}; font-size:12px; font-weight:700; '
-        f'color:{PLUM_DEEP};">'
-        f'<a href="{_esc(link)}" style="color:{PLUM_DEEP}; text-decoration:underline;">'
-        f'{_esc(link_text)}</a></p>'
+        + cta
     )
     return _feature_card(
         PLUM, "What's New", inner,
@@ -518,6 +530,7 @@ def render_newsletter(structure, preview_mode=False):
             whats_new.get("description", ""),
             whats_new.get("link", ""),
             whats_new.get("link_text", ""),
+            preview_mode=preview_mode,
         ))
     friday = structure.get("friday")
     if friday:
