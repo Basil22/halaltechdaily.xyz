@@ -10,6 +10,17 @@ def get_db():
     return conn
 
 
+def source_name_to_key(name):
+    """Canonical preference key for a source name.
+    Single source of truth for key generation — keep the JS sourceKey()
+    in templates/preferences.html in sync with this.
+    e.g. 'Hacker News' -> 'hacker_news', 'Foo & Bar' -> 'foo_and_bar'."""
+    key = name.lower().replace(" ", "_").replace("-", "_").replace("&", "and")
+    while "__" in key:
+        key = key.replace("__", "_")
+    return key
+
+
 def init_db():
     conn = get_db()
     conn.execute("""
@@ -99,6 +110,45 @@ def init_db():
     """)
     conn.commit()
     conn.close()
+    migrate_community_preference_keys()
+
+
+def migrate_community_preference_keys():
+    """One-time (idempotent) migration: strip the legacy 'community_' prefix from
+    source preference keys so they match the canonical source_name_to_key() format.
+    The old frontend saved community-source toggles as 'community_<key>', but the
+    pipeline filters by '<key>', so those toggles had no effect. Only touching keys
+    that map to an approved community source avoids corrupting unrelated prefs."""
+    conn = get_db()
+    community_keys = {
+        source_name_to_key(r["source_name"])
+        for r in conn.execute(
+            "SELECT DISTINCT source_name FROM custom_sources WHERE status = 'approved'"
+        ).fetchall()
+    }
+    rows = conn.execute(
+        "SELECT id, subscriber_id, preference_key, enabled FROM subscriber_preferences "
+        "WHERE preference_type = 'source'"
+    ).fetchall()
+    migrated = 0
+    for r in rows:
+        key = r["preference_key"]
+        if not key.startswith("community_"):
+            continue
+        base_key = key[len("community_"):]
+        if base_key not in community_keys:
+            continue
+        # Community toggle wins over any pre-existing plain-key row (INSERT OR REPLACE)
+        conn.execute(
+            "INSERT OR REPLACE INTO subscriber_preferences (subscriber_id, preference_type, preference_key, enabled) "
+            "VALUES (?, 'source', ?, ?)",
+            (r["subscriber_id"], base_key, r["enabled"])
+        )
+        conn.execute("DELETE FROM subscriber_preferences WHERE id = ?", (r["id"],))
+        migrated += 1
+    conn.commit()
+    conn.close()
+    return migrated
 
 
 def get_confirmed_subscribers():
@@ -295,7 +345,7 @@ def add_custom_source(subscriber_id, source_name, source_url, source_type="rss")
     ).fetchone()
     if existing_community:
         # Already an approved community source — just add preference for this subscriber
-        key = source_name.lower().replace(" ", "_").replace("-", "_")
+        key = source_name_to_key(source_name)
         conn.execute(
             "INSERT OR IGNORE INTO subscriber_preferences (subscriber_id, preference_type, preference_key, enabled) VALUES (?, 'source', ?, 0)",
             (subscriber_id, key)
@@ -311,7 +361,7 @@ def add_custom_source(subscriber_id, source_name, source_url, source_type="rss")
     ).fetchone()
     if existing:
         conn.close()
-        key = source_name.lower().replace(" ", "_").replace("-", "_")
+        key = source_name_to_key(source_name)
         return key, False, "already_added"
 
     # Check if this URL is already pending from another subscriber (prevent duplicate requests)
@@ -321,7 +371,7 @@ def add_custom_source(subscriber_id, source_name, source_url, source_type="rss")
     ).fetchone()
     if existing_pending:
         # Same URL already pending from another user — don't create duplicate request
-        key = source_name.lower().replace(" ", "_").replace("-", "_")
+        key = source_name_to_key(source_name)
         conn.execute(
             "INSERT OR IGNORE INTO subscriber_preferences (subscriber_id, preference_type, preference_key, enabled) VALUES (?, 'source', ?, 0)",
             (subscriber_id, key)
@@ -337,7 +387,7 @@ def add_custom_source(subscriber_id, source_name, source_url, source_type="rss")
     )
     conn.commit()
     # Add as a source preference for the submitter (enabled for them since they added it)
-    key = source_name.lower().replace(" ", "_").replace("-", "_")
+    key = source_name_to_key(source_name)
     conn.execute(
         "INSERT OR IGNORE INTO subscriber_preferences (subscriber_id, preference_type, preference_key, enabled) VALUES (?, 'source', ?, 1)",
         (subscriber_id, key)
@@ -474,20 +524,24 @@ def review_community_source(source_id, action):
 
 def get_subscriber_community_sources(subscriber_id):
     """Get all approved community sources with this subscriber's enabled status.
-    Returns list of dicts: {name, url, type, enabled}"""
+    Returns list of dicts: {name, url, type, enabled}
+    Enabled is computed in Python via source_name_to_key() so it always matches
+    the preference keys the pipeline filters on."""
     conn = get_db()
     rows = conn.execute("""
-        SELECT DISTINCT cs.source_name, cs.source_url, cs.source_type,
-               COALESCE((
-                   SELECT sp.enabled FROM subscriber_preferences sp
-                   WHERE sp.subscriber_id = ? AND sp.preference_type = 'source'
-                   AND sp.preference_key = LOWER(REPLACE(REPLACE(cs.source_name, ' ', '_'), '-', '_'))
-               ), 0) as enabled
+        SELECT DISTINCT cs.source_name, cs.source_url, cs.source_type
         FROM custom_sources cs
         WHERE cs.status = 'approved'
         GROUP BY cs.source_url
         ORDER BY cs.source_name
-    """, (subscriber_id,)).fetchall()
+    """).fetchall()
+    source_prefs = {}
+    for r in conn.execute(
+        "SELECT preference_key, enabled FROM subscriber_preferences "
+        "WHERE subscriber_id = ? AND preference_type = 'source'",
+        (subscriber_id,)
+    ).fetchall():
+        source_prefs[r["preference_key"]] = bool(r["enabled"])
     conn.close()
     result = []
     for r in rows:
@@ -495,6 +549,7 @@ def get_subscriber_community_sources(subscriber_id):
         # If source_name is empty, use the URL as display name
         if not d.get('source_name') or not d['source_name'].strip():
             d['source_name'] = d['source_url']
+        d['enabled'] = source_prefs.get(source_name_to_key(d['source_name']), False)
         result.append(d)
     return result
 
@@ -918,11 +973,7 @@ def get_source_key_map():
     sources = get_all_active_sources()
     m = {}
     for s in sources:
-        key = s["name"].lower().replace(" ", "_").replace("-", "_").replace("&", "and")
-        # Clean up multiple underscores
-        while "__" in key:
-            key = key.replace("__", "_")
-        m[s["name"]] = key
+        m[s["name"]] = source_name_to_key(s["name"])
     return m
 
 
@@ -934,13 +985,7 @@ def get_default_source_keys():
         WHERE status = 'active' AND is_community = 0
     """).fetchall()
     conn.close()
-    keys = []
-    for r in rows:
-        key = r["name"].lower().replace(" ", "_").replace("-", "_").replace("&", "and")
-        while "__" in key:
-            key = key.replace("__", "_")
-        keys.append(key)
-    return keys
+    return [source_name_to_key(r["name"]) for r in rows]
 
 
 def get_all_sources():
