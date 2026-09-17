@@ -106,3 +106,5 @@
 - [ ] Data visibility control — admin data button/filter; lesser roles cannot see subscriber data
 - [ ] Token rotation — stateless HMAC (secret + period window), self-rotating, grace period, no DB writes needed
 - [ ] Cleanup md files — separate repo for docs, keep newsletter repo only for code
+- [ ] Modify the read me file — update README.md to reflect current architecture (sources, pipeline, RBAC)
+- No paid services until newsletter generates income
