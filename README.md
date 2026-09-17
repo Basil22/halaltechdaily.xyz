@@ -85,7 +85,6 @@ newsletter/
 │   ├── admin.html              # Admin dashboard — subscriber list
 │   ├── admin_flags.html        # Admin — flag review queue
 │   ├── admin_sources.html      # Admin — custom sources list
-│   ├── admin_community_sources.html  # Admin — community source review
 │   └── sample.html             # Preview page wrapper
 ├── data/
 │   ├── hadiths.py              # Collection of hadiths (rotated daily)

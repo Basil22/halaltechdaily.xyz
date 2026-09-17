@@ -1,5 +1,4 @@
 import os
-import sqlite3
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -11,4 +10,6 @@ ADMIN_USER = os.environ["ADMIN_USER"]
 ADMIN_PASS = os.environ["ADMIN_PASS"]
 ADMIN_TELEGRAM_BOT_TOKEN = os.environ.get("ADMIN_TELEGRAM_BOT_TOKEN", "")
 ADMIN_TELEGRAM_CHAT_ID = os.environ.get("ADMIN_TELEGRAM_CHAT_ID", "")
+# Optional: pass secret_token to setWebhook to also verify the X-Telegram-Bot-Api-Secret-Token header.
+TELEGRAM_WEBHOOK_SECRET = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "")
 DB_PATH = "/home/ec2-user/newsletter/subscribers.db"

@@ -22,12 +22,10 @@ PAGE_BG = "#eceeea"
 SURFACE = "#fdfdfb"
 SURFACE_ALT = "#f5f6f2"
 INK = "#1a1d21"
-INK_SOFT = "#40464f"
 MUTED = "#5b656f"
 FAINT = "#9aa1a9"
 LINE = "#e3e4de"
 ACCENT = "#0d7a54"
-ACCENT_DEEP = "#0a5f41"
 GOLD = "#a4740c"
 GOLD_DEEP = "#7d5a08"
 PLUM = "#6d4a7a"
@@ -44,8 +42,7 @@ SANS = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial,
 #    No monospace in the newsletter (site pages reserve mono for <code> only).
 
 # Fullscreen paper (no container border/max-width; the mail fills the pane).
-GUTTER = 28          # desktop side padding inside the container
-GUTTER_MOBILE = 18   # tightened by media query
+# Side padding inside the container is 28px desktop, 18px via the media query.
 
 _EMOJI_RE = _re.compile(
     "["
@@ -125,7 +122,7 @@ def source_label(source):
 
 
 # ── Article card ─────────────────────────────────────────────────────
-def _card_content(title, url, summary, source, accent):
+def _card_content(title, url, summary, source):
     """Inner stack of one article card (no side padding - caller positions it)."""
     title_html = (
         f'<a href="{_esc(url)}" style="color:{INK}; text-decoration:none;">{_esc(title)}</a>'
@@ -173,7 +170,7 @@ def _odd_full_row(card_html):
     return f'<tr><td style="padding-bottom:36px;">{card_html}</td></tr>'
 
 
-def _cards_for(articles, accent):
+def _cards_for(articles):
     """Build the inner card stack for every article dict in a list."""
     return [
         _card_content(
@@ -181,18 +178,17 @@ def _cards_for(articles, accent):
             a.get("url", "#"),
             a.get("summary", ""),
             a.get("source", ""),
-            accent,
         )
         for a in articles
     ]
 
 
-def _card_body(cards, accent, pad_top=16):
+def _card_body(cards, pad_top=16):
     """The two-column/grid body wrapper shared by every section/spotlight."""
     return (
         f'<tr><td class="gutter" style="padding:{pad_top}px 28px 0 28px;">'
         '<table width="100%" cellpadding="0" cellspacing="0" role="presentation">'
-        f'{_grid(cards, accent)}'
+        f'{_grid(cards)}'
         '</table>'
         '</td></tr>'
     )
@@ -215,7 +211,7 @@ def _feature_card(accent, kicker_text, inner_html, outer_pad, inner_pad):
     )
 
 
-def _grid(items, accent):
+def _grid(items):
     """Render article cards as a two-column grid; stack on mobile via media query."""
     out = []
     i = 0
@@ -284,9 +280,7 @@ def render_section(label, numeral, articles, accent=ACCENT):
     """One category section: numbered header + two-column article grid."""
     if not articles:
         return ""
-    return _section_header(label, numeral, accent) + _card_body(
-        _cards_for(articles, accent), accent
-    )
+    return _section_header(label, numeral, accent) + _card_body(_cards_for(articles))
 
 
 def render_sections(sections, hero=None):
@@ -318,7 +312,7 @@ def render_spotlight(articles):
         f'{GOLD};">Muslim Tech Spotlight</span></h2>'
         '</td></tr>'
     )
-    return header + _card_body(_cards_for(articles, GOLD), GOLD, pad_top=10)
+    return header + _card_body(_cards_for(articles), pad_top=10)
 
 
 def render_hadith(hadith):

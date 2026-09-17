@@ -14,13 +14,13 @@ from collections import defaultdict, deque
 from datetime import datetime, timezone, timedelta
 
 from config import RESEND_API_KEY, FROM_EMAIL
-from db import (get_confirmed_subscribers, get_db, get_subscriber_token,
+from db import (get_db, get_subscriber_token,
                 get_approved_flags, save_newsletter_to_archive,
                 get_subscribers_by_region, get_regions_for_current_hour,
                 log_newsletter_send, init_newsletter_sends_table,
                 get_all_active_sources, get_source_key_map)
 from data.hadiths import HADITHS
-from data.haram_keywords import is_halal_friendly, HARAM_TITLE_KEYWORDS
+from data.haram_keywords import is_halal_friendly
 from data.friday import FRIDAY_HADITH, FRIDAY_QURAN, SUNNAH_ACTIONS, FRIDAY_BLESSINGS
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -463,7 +463,7 @@ def run_pipeline(region_filter=None):
         if region_filter:
             print(f"\n⏰ {region_filter} already sent today. Skipping.")
         elif not active_regions:
-            print(f"\n⏰ No regions in 8:30 AM window right now. Skipping send.")
+            print("\n⏰ No regions in 8:30 AM window right now. Skipping send.")
         else:
             print(f"\n⏰ Regions {', '.join(active_regions)} already sent today. Skipping.")
         # Still save preview
@@ -481,7 +481,6 @@ def run_pipeline(region_filter=None):
     print(f"   Sending to: {', '.join(regions_to_send)}")
 
     # Get subscribers only in active regions
-    from db import get_preferences
     sent = 0
     total_targeted = 0
     subject = f"Halal Tech Daily — {date_str}"

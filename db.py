@@ -10,6 +10,17 @@ def get_db():
     return conn
 
 
+def source_name_to_key(name):
+    """Canonical preference key for a source name.
+    Single source of truth for key generation — keep the JS sourceKey()
+    in templates/preferences.html in sync with this.
+    e.g. 'Hacker News' -> 'hacker_news', 'Foo & Bar' -> 'foo_and_bar'."""
+    key = name.lower().replace(" ", "_").replace("-", "_").replace("&", "and")
+    while "__" in key:
+        key = key.replace("__", "_")
+    return key
+
+
 def init_db():
     conn = get_db()
     conn.execute("""
@@ -99,6 +110,45 @@ def init_db():
     """)
     conn.commit()
     conn.close()
+    migrate_community_preference_keys()
+
+
+def migrate_community_preference_keys():
+    """One-time (idempotent) migration: strip the legacy 'community_' prefix from
+    source preference keys so they match the canonical source_name_to_key() format.
+    The old frontend saved community-source toggles as 'community_<key>', but the
+    pipeline filters by '<key>', so those toggles had no effect. Only touching keys
+    that map to an approved community source avoids corrupting unrelated prefs."""
+    conn = get_db()
+    community_keys = {
+        source_name_to_key(r["source_name"])
+        for r in conn.execute(
+            "SELECT DISTINCT source_name FROM custom_sources WHERE status = 'approved'"
+        ).fetchall()
+    }
+    rows = conn.execute(
+        "SELECT id, subscriber_id, preference_key, enabled FROM subscriber_preferences "
+        "WHERE preference_type = 'source'"
+    ).fetchall()
+    migrated = 0
+    for r in rows:
+        key = r["preference_key"]
+        if not key.startswith("community_"):
+            continue
+        base_key = key[len("community_"):]
+        if base_key not in community_keys:
+            continue
+        # Community toggle wins over any pre-existing plain-key row (INSERT OR REPLACE)
+        conn.execute(
+            "INSERT OR REPLACE INTO subscriber_preferences (subscriber_id, preference_type, preference_key, enabled) "
+            "VALUES (?, 'source', ?, ?)",
+            (r["subscriber_id"], base_key, r["enabled"])
+        )
+        conn.execute("DELETE FROM subscriber_preferences WHERE id = ?", (r["id"],))
+        migrated += 1
+    conn.commit()
+    conn.close()
+    return migrated
 
 
 def get_confirmed_subscribers():
@@ -178,11 +228,6 @@ DEFAULT_TOPICS = ["tech", "startups", "devtools", "security", "bigtech", "cloud"
 
 # Faith-based topics: new subscribers default them OFF (opt-in only).
 MUSLIM_TOPICS = {"spotlight", "hadith", "friday"}
-
-DEFAULT_SOURCES = [
-    "hacker_news", "techcrunch", "ars_technica", "lobsters", "inc42",
-    "the_verge", "wired", "rest_of_world", "muslim_tech_wire", "fintechnews_me"
-]
 
 def get_preferences(subscriber_id):
     """Return dict of {type: {key: enabled_bool}} for a subscriber."""
@@ -295,7 +340,7 @@ def add_custom_source(subscriber_id, source_name, source_url, source_type="rss")
     ).fetchone()
     if existing_community:
         # Already an approved community source — just add preference for this subscriber
-        key = source_name.lower().replace(" ", "_").replace("-", "_")
+        key = source_name_to_key(source_name)
         conn.execute(
             "INSERT OR IGNORE INTO subscriber_preferences (subscriber_id, preference_type, preference_key, enabled) VALUES (?, 'source', ?, 0)",
             (subscriber_id, key)
@@ -311,7 +356,7 @@ def add_custom_source(subscriber_id, source_name, source_url, source_type="rss")
     ).fetchone()
     if existing:
         conn.close()
-        key = source_name.lower().replace(" ", "_").replace("-", "_")
+        key = source_name_to_key(source_name)
         return key, False, "already_added"
 
     # Check if this URL is already pending from another subscriber (prevent duplicate requests)
@@ -321,7 +366,7 @@ def add_custom_source(subscriber_id, source_name, source_url, source_type="rss")
     ).fetchone()
     if existing_pending:
         # Same URL already pending from another user — don't create duplicate request
-        key = source_name.lower().replace(" ", "_").replace("-", "_")
+        key = source_name_to_key(source_name)
         conn.execute(
             "INSERT OR IGNORE INTO subscriber_preferences (subscriber_id, preference_type, preference_key, enabled) VALUES (?, 'source', ?, 0)",
             (subscriber_id, key)
@@ -337,7 +382,7 @@ def add_custom_source(subscriber_id, source_name, source_url, source_type="rss")
     )
     conn.commit()
     # Add as a source preference for the submitter (enabled for them since they added it)
-    key = source_name.lower().replace(" ", "_").replace("-", "_")
+    key = source_name_to_key(source_name)
     conn.execute(
         "INSERT OR IGNORE INTO subscriber_preferences (subscriber_id, preference_type, preference_key, enabled) VALUES (?, 'source', ?, 1)",
         (subscriber_id, key)
@@ -347,66 +392,8 @@ def add_custom_source(subscriber_id, source_name, source_url, source_type="rss")
     return key, True, "new"
 
 
-def get_custom_sources(subscriber_id):
-    """Get all custom sources for a subscriber."""
-    conn = get_db()
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS custom_sources (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            subscriber_id INTEGER NOT NULL,
-            source_name TEXT NOT NULL,
-            source_url TEXT NOT NULL,
-            source_type TEXT DEFAULT 'rss',
-            enabled INTEGER DEFAULT 1,
-            created_at INTEGER NOT NULL,
-            FOREIGN KEY (subscriber_id) REFERENCES subscribers(id) ON DELETE CASCADE,
-            UNIQUE(subscriber_id, source_url)
-        )
-    """)
-    rows = conn.execute(
-        "SELECT source_name, source_url, source_type FROM custom_sources WHERE subscriber_id = ? AND enabled = 1",
-        (subscriber_id,)
-    ).fetchall()
-    conn.close()
-    return [{"name": r["source_name"], "url": r["source_url"], "type": r["source_type"]} for r in rows]
-
-
-def get_community_sources():
-    """Get all approved community sources. Returns list of dicts with unique URLs."""
-    conn = get_db()
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS custom_sources (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            subscriber_id INTEGER NOT NULL,
-            source_name TEXT NOT NULL,
-            source_url TEXT NOT NULL,
-            source_type TEXT DEFAULT 'rss',
-            enabled INTEGER DEFAULT 1,
-            status TEXT DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected')),
-            created_at INTEGER NOT NULL,
-            reviewed_at INTEGER,
-            FOREIGN KEY (subscriber_id) REFERENCES subscribers(id) ON DELETE CASCADE,
-            UNIQUE(subscriber_id, source_url)
-        )
-    """)
-    rows = conn.execute("""
-        SELECT source_name, source_url, source_type, MIN(id) as id, MIN(created_at) as created_at
-        FROM custom_sources
-        WHERE status = 'approved'
-        GROUP BY source_url
-        ORDER BY created_at DESC
-    """).fetchall()
-    conn.close()
-    result = []
-    for r in rows:
-        d = dict(r)
-        if not d.get('source_name') or not d['source_name'].strip():
-            d['source_name'] = d['source_url']
-        result.append(d)
-    return result
-
-
 def get_pending_community_sources():
+    """Get all pending community sources for admin review. Returns list of dicts."""
     """Get all pending community sources for admin review. Returns list of dicts."""
     conn = get_db()
     conn.execute("""
@@ -474,20 +461,24 @@ def review_community_source(source_id, action):
 
 def get_subscriber_community_sources(subscriber_id):
     """Get all approved community sources with this subscriber's enabled status.
-    Returns list of dicts: {name, url, type, enabled}"""
+    Returns list of dicts: {name, url, type, enabled}
+    Enabled is computed in Python via source_name_to_key() so it always matches
+    the preference keys the pipeline filters on."""
     conn = get_db()
     rows = conn.execute("""
-        SELECT DISTINCT cs.source_name, cs.source_url, cs.source_type,
-               COALESCE((
-                   SELECT sp.enabled FROM subscriber_preferences sp
-                   WHERE sp.subscriber_id = ? AND sp.preference_type = 'source'
-                   AND sp.preference_key = LOWER(REPLACE(REPLACE(cs.source_name, ' ', '_'), '-', '_'))
-               ), 0) as enabled
+        SELECT DISTINCT cs.source_name, cs.source_url, cs.source_type
         FROM custom_sources cs
         WHERE cs.status = 'approved'
         GROUP BY cs.source_url
         ORDER BY cs.source_name
-    """, (subscriber_id,)).fetchall()
+    """).fetchall()
+    source_prefs = {}
+    for r in conn.execute(
+        "SELECT preference_key, enabled FROM subscriber_preferences "
+        "WHERE subscriber_id = ? AND preference_type = 'source'",
+        (subscriber_id,)
+    ).fetchall():
+        source_prefs[r["preference_key"]] = bool(r["enabled"])
     conn.close()
     result = []
     for r in rows:
@@ -495,6 +486,7 @@ def get_subscriber_community_sources(subscriber_id):
         # If source_name is empty, use the URL as display name
         if not d.get('source_name') or not d['source_name'].strip():
             d['source_name'] = d['source_url']
+        d['enabled'] = source_prefs.get(source_name_to_key(d['source_name']), False)
         result.append(d)
     return result
 
@@ -571,42 +563,6 @@ def get_approved_flags():
     result = {"source": [], "topic": []}
     for r in rows:
         result[r["flag_type"]].append(r["flag_value"])
-    return result
-
-
-def get_all_custom_sources():
-    """Get ALL custom sources across all subscribers (for admin). Returns list of dicts with subscriber email."""
-    conn = get_db()
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS custom_sources (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            subscriber_id INTEGER NOT NULL,
-            source_name TEXT NOT NULL,
-            source_url TEXT NOT NULL,
-            source_type TEXT DEFAULT 'rss',
-            enabled INTEGER DEFAULT 1,
-            status TEXT DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected')),
-            created_at INTEGER NOT NULL,
-            reviewed_at INTEGER,
-            FOREIGN KEY (subscriber_id) REFERENCES subscribers(id) ON DELETE CASCADE,
-            UNIQUE(subscriber_id, source_url)
-        )
-    """)
-    rows = conn.execute("""
-        SELECT cs.id, cs.source_name, cs.source_url, cs.source_type, cs.enabled, cs.created_at,
-               cs.status,
-               s.email as subscriber_email
-        FROM custom_sources cs
-        JOIN subscribers s ON cs.subscriber_id = s.id
-        ORDER BY cs.created_at DESC
-    """).fetchall()
-    conn.close()
-    result = []
-    for r in rows:
-        d = dict(r)
-        if not d.get('source_name') or not d['source_name'].strip():
-            d['source_name'] = d['source_url']
-        result.append(d)
     return result
 
 
@@ -734,7 +690,7 @@ def update_subscriber_region(email, region):
 
 def get_regions_for_current_hour():
     """Return list of regions where it's currently 8:30 AM (±30 min window)."""
-    from datetime import datetime, timezone, timedelta
+    from datetime import datetime, timezone
     now_utc = datetime.now(timezone.utc)
     current_utc_hour = now_utc.hour + now_utc.minute / 60.0
 
@@ -826,27 +782,6 @@ def get_newsletter_send_report(date_str=None):
 
 # ── Unified Source Management (newsletter_sources table) ─────────────
 
-def init_newsletter_sources_table():
-    """Create the newsletter_sources table if it doesn't exist."""
-    conn = get_db()
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS newsletter_sources (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL,
-            url TEXT,
-            source_type TEXT DEFAULT 'rss' CHECK(source_type IN ('rss', 'hn', 'api')),
-            fetch_limit INTEGER DEFAULT 6,
-            is_community INTEGER DEFAULT 0,
-            status TEXT DEFAULT 'active' CHECK(status IN ('active', 'disabled', 'pending')),
-            added_by_subscriber_id INTEGER,
-            created_at INTEGER NOT NULL,
-            FOREIGN KEY (added_by_subscriber_id) REFERENCES subscribers(id) ON DELETE SET NULL
-        )
-    """)
-    conn.commit()
-    conn.close()
-
-
 def get_all_active_sources():
     """Get all active sources (default + approved community).
     Returns list of dicts: {id, name, url, source_type, fetch_limit, is_community}"""
@@ -859,35 +794,6 @@ def get_all_active_sources():
     """).fetchall()
     conn.close()
     return [dict(r) for r in rows]
-
-
-def get_source_by_name(name):
-    """Get a source by name. Returns dict or None."""
-    conn = get_db()
-    row = conn.execute(
-        "SELECT * FROM newsletter_sources WHERE name = ?", (name,)
-    ).fetchone()
-    conn.close()
-    return dict(row) if row else None
-
-
-def add_newsletter_source(name, url, source_type="rss", fetch_limit=10,
-                          is_community=False, added_by_subscriber_id=None):
-    """Add a new source to newsletter_sources. Returns the new row id."""
-    conn = get_db()
-    now = int(__import__("time").time())
-    conn.execute(
-        """INSERT INTO newsletter_sources
-           (name, url, source_type, fetch_limit, is_community, status,
-            added_by_subscriber_id, created_at)
-           VALUES (?, ?, ?, ?, ?, 'active', ?, ?)""",
-        (name, url, source_type, fetch_limit, 1 if is_community else 0,
-         added_by_subscriber_id, now)
-    )
-    conn.commit()
-    row_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
-    conn.close()
-    return row_id
 
 
 def disable_source(source_id):
@@ -918,29 +824,8 @@ def get_source_key_map():
     sources = get_all_active_sources()
     m = {}
     for s in sources:
-        key = s["name"].lower().replace(" ", "_").replace("-", "_").replace("&", "and")
-        # Clean up multiple underscores
-        while "__" in key:
-            key = key.replace("__", "_")
-        m[s["name"]] = key
+        m[s["name"]] = source_name_to_key(s["name"])
     return m
-
-
-def get_default_source_keys():
-    """Return list of preference keys for all active default (non-community) sources."""
-    conn = get_db()
-    rows = conn.execute("""
-        SELECT name FROM newsletter_sources
-        WHERE status = 'active' AND is_community = 0
-    """).fetchall()
-    conn.close()
-    keys = []
-    for r in rows:
-        key = r["name"].lower().replace(" ", "_").replace("-", "_").replace("&", "and")
-        while "__" in key:
-            key = key.replace("__", "_")
-        keys.append(key)
-    return keys
 
 
 def get_all_sources():

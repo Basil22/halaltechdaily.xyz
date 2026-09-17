@@ -202,6 +202,42 @@ Both `app.py` and `pipeline.py` load these via `python-dotenv`.
 - EC2 security group: ports 80, 443 open; port 22 (SSH) restricted
 - SQLite DB is local (no network exposure)
 
+### 8.1 Subscriber token rotation (one-time, after C2)
+
+A stale `subscribers.db.backup` (with real emails + tokens) was once committed to
+git. Although it has been purged from history, rotate every token once so any copy
+of the leaked tokens is dead even before the empty-clone sync:
+
+```bash
+cd /home/ec2-user/newsletter
+git fetch origin && git reset --hard origin/<deployed-branch>   # one-time, after the history rewrite
+python3 tools/rotate_subscriber_tokens.py                       # dry-run first
+python3 tools/rotate_subscriber_tokens.py --leaked-tokens leaked.txt   # optional: abort if leaked tokens live
+python3 tools/rotate_subscriber_tokens.py --apply
+```
+
+The script backs the DB up first, writes an `old → new` mapping to
+`subscribers.db.token-rotation-*.log` (keep it server-side, never commit it), and
+works even if the leaked file is gone from every clone.
+
+Effects of rotation:
+- All previously-issued `/preferences?token=...` / unsubscribe links stop working
+  until each subscriber's next newsletter is sent (they get a fresh token in the footer).
+- The admin page is unaffected — it reads the DB directly, not subscriber tokens.
+- Pending confirmation links for unconfirmed subscribers are invalidated; they
+  re-confirm via a fresh subscribe.
+
+Verification after rotation:
+
+```bash
+# No live token may equal any value from the old backup
+python3 tools/rotate_subscriber_tokens.py --leaked-tokens leaked.txt
+# → "none of the N known leaked tokens are live"
+
+# Admin page still lists everyone (logged-in browser check)
+curl -u <admin> https://halaltechdaily.xyz/admin
+```
+
 ---
 
 ## 9. Backup

@@ -1,25 +1,23 @@
 import hashlib
 import time
-import sqlite3
 import html as html_m
 from datetime import datetime, timedelta
 from flask import Flask, request, jsonify, render_template, Response, redirect
 import requests
 
-from config import RESEND_API_KEY, FROM_EMAIL, DOMAIN, ADMIN_USER, ADMIN_PASS, ADMIN_TELEGRAM_BOT_TOKEN, ADMIN_TELEGRAM_CHAT_ID
+from config import RESEND_API_KEY, FROM_EMAIL, DOMAIN, ADMIN_TELEGRAM_BOT_TOKEN, ADMIN_TELEGRAM_CHAT_ID, TELEGRAM_WEBHOOK_SECRET
 from db import (
     init_db, get_db, insert_subscriber, get_subscriber_by_email,
     confirm_subscriber, delete_subscriber, get_subscriber_count,
-    get_all_subscribers, get_confirmed_subscribers,
+    get_all_subscribers,
     set_default_preferences, get_preferences, update_preference,
-    add_custom_source, get_custom_sources, get_all_custom_sources,
+    add_custom_source,
     init_flagged_items_table, add_flagged_item, get_flagged_items,
     review_flagged_item,
     get_pending_community_sources, review_community_source,
     get_subscriber_community_sources,
-    save_newsletter_to_archive, get_archive_newsletters, get_archived_newsletter,
+    get_archive_newsletters, get_archived_newsletter,
     get_subscriber_region_counts, REGIONS, get_newsletter_send_report,
-    log_newsletter_send,
     get_all_sources, admin_add_source, disable_source, enable_source,
     create_admin_user, get_admin_by_username, get_all_admins, delete_admin_user,
 )
@@ -58,27 +56,6 @@ def send_email(to, subject, html):
     )
     print(f"Resend response: {resp.status_code} {resp.text}")
     return resp.ok
-
-
-def send_newsletter(subject, html_content):
-    subscribers = get_confirmed_subscribers()
-    if not subscribers:
-        print("No subscribers yet.")
-        return 0
-    sent = 0
-    for email in subscribers:
-        if send_email(email, subject, html_content):
-            sent += 1
-    print(f"Sent to {sent}/{len(subscribers)} subscribers.")
-    return sent
-
-
-def unauthorized():
-    return Response(
-        "<h1>401 — Unauthorized</h1>",
-        401,
-        {"WWW-Authenticate": 'Basic realm="Halal Tech Daily Admin"'},
-    )
 
 
 @app.route("/")
@@ -744,7 +721,6 @@ def admin_flags():
     else:
         items = get_flagged_items(status=status_filter)
 
-    pending_count = len([i for i in items if i["status"] == "pending"]) if status_filter == "all" else len(items)
     all_items = get_flagged_items() if status_filter != "all" else items
     total_pending = len([i for i in all_items if i["status"] == "pending"])
     total_approved = len([i for i in all_items if i["status"] == "approved"])
@@ -987,7 +963,7 @@ def _build_report_text(report):
 
     lines = [
         f"{status_emoji} <b>Newsletter Send Report — {date}</b>",
-        f"",
+        "",
         f"📬 Sent: <b>{sent_count}/{total}</b>",
     ]
 
@@ -1026,25 +1002,55 @@ def _build_report_text(report):
     return "\n".join(lines)
 
 
+def _telegram_chat_id(data):
+    """Extract the originating chat id from a Telegram webhook payload."""
+    cq = data.get("callback_query") or {}
+    msg = cq.get("message") or data.get("message") or {}
+    return (msg.get("chat") or {}).get("id")
+
+
+def _telegram_authorized(data, headers):
+    """Only honor updates from the admin's own bot chat (and optionally a
+    Telegram webhook secret token). Fails closed: with no admin chat id set,
+    nothing is processed."""
+    secret = (TELEGRAM_WEBHOOK_SECRET or "").strip()
+    if secret and headers.get("X-Telegram-Bot-Api-Secret-Token", "") != secret:
+        return False
+    try:
+        admin_chat = int(ADMIN_TELEGRAM_CHAT_ID)
+    except (TypeError, ValueError):
+        return False
+    return _telegram_chat_id(data) == admin_chat
+
+
 @app.route("/api/telegram/callback", methods=["POST"])
 def telegram_callback():
     """Handle Telegram webhooks — inline button callbacks AND bot commands.
+
+    Only processes updates from the admin's Telegram chat (ADMIN_TELEGRAM_CHAT_ID)
+    and, when configured, ones carrying the X-Telegram-Bot-Api-Secret-Token.
 
     Supports:
       - Callback queries: source/report/flag actions
       - Bot commands: /report [date] — send newsletter send report
 
     Setup:
-      curl -X POST "https://api.telegram.org/bot<TOKEN>/setWebhook" \\
-           -H "Content-Type: application/json" \\
+      curl -X POST "https://api.telegram.org/bot<TOKEN>/setWebhook" \
+           -H "Content-Type: application/json" \
            -d '{"url": "https://halaltechdaily.xyz/api/telegram/callback"}'
+      # Optional (recommended): add a secret_token that Telegram sends back:
+      -d '{"url": "https://halaltechdaily.xyz/api/telegram/callback",
+           "secret_token": "<TELEGRAM_WEBHOOK_SECRET>"}'
 
       # Register bot commands:
-      curl -X POST "https://api.telegram.org/bot<TOKEN>/setMyCommands" \\
-           -H "Content-Type: application/json" \\
+      curl -X POST "https://api.telegram.org/bot<TOKEN>/setMyCommands" \
+           -H "Content-Type: application/json" \
            -d '{"commands": [{"command": "report", "description": "Get newsletter send report (usage: /report [YYYY-MM-DD])"}]}''
     """
     data = request.json or {}
+
+    if not _telegram_authorized(data, request.headers):
+        return jsonify({"ok": False, "error": "Forbidden"}), 403
 
     # ── Handle inline button callbacks ──
     callback_query = data.get("callback_query")
@@ -1054,7 +1060,6 @@ def telegram_callback():
     # ── Handle bot commands (messages) ──
     message = data.get("message", {})
     text = message.get("text", "")
-    chat_id = message.get("chat", {}).get("id")
 
     if text and text.startswith("/report"):
         return _handle_report_command(text, message)
@@ -1136,9 +1141,8 @@ def _handle_report_command(text, message):
             return jsonify({"ok": True})
 
     report = get_newsletter_send_report(date_str)
-    display_date = date_str or report["date"]
     report_text = _build_report_text(report)
-    report_text_with_hint = report_text + f"\n\n💡 Tip: Type <code>/report YYYY-MM-DD</code> for any date"
+    report_text_with_hint = report_text + "\n\n💡 Tip: Type <code>/report YYYY-MM-DD</code> for any date"
 
     _bot_send(bot_token, chat_id, report_text_with_hint)
     return jsonify({"ok": True})

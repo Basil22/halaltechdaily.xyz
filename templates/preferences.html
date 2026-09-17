@@ -239,6 +239,14 @@ function checkForChanges() {
     document.getElementById('save-btn').disabled = !changed;
 }
 
+// Canonical preference key for a source name.
+// Must stay in sync with source_name_to_key() in db.py.
+function sourceKey(name) {
+    let key = name.toLowerCase().replace(/ /g, '_').replace(/-/g, '_').replace(/&/g, 'and');
+    while (key.indexOf('__') !== -1) key = key.replace(/__/g, '_');
+    return key;
+}
+
 // Load community sources
 async function loadCommunitySources() {
     const container = document.getElementById('community-sources-list');
@@ -251,7 +259,9 @@ async function loadCommunitySources() {
         }
         let html = '';
         data.community_sources.forEach(s => {
-            const key = 'community_' + s.source_name.toLowerCase().replace(/ /g, '_').replace(/-/g, '_');
+            const key = sourceKey(s.source_name);
+            // Skip if a toggle for this source already exists (e.g. a default source)
+            if (document.querySelector(`input[data-key="${key}"]`)) return;
             const checked = s.enabled ? 'checked' : '';
             html += `
             <div class="toggle-row source-row">
@@ -463,6 +473,8 @@ async function savePrefs(region) {
 
     const changes = [];
     document.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+        // Community source toggles are saved separately by the savePrefs override
+        if (cb.dataset.type === 'community_source') return;
         changes.push({
             type: cb.dataset.type,
             key: cb.dataset.key,
