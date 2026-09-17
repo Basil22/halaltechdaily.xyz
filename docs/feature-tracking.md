@@ -102,3 +102,4 @@
 - [ ] What's New section on website (needs discussion — required?)
 - [ ] Personalization — subscriber selects sources + per-source article count; needs discussion on combo-load and upper limits
 - [ ] RSS feed delivery option — subscribers choose email or RSS; 1 combined RSS article or multiple articles (subject to discussion)
+- [ ] Subscriber frequency selection — dropdown: daily, every 2 days, weekly, monthly (frequency open to discussion)
