@@ -62,7 +62,7 @@ def main():
     leaked = set()
     if args.leaked_tokens:
         with open(args.leaked_tokens) as f:
-            leaked = {l.strip() for l in f if l.strip()}
+            leaked = {line.strip() for line in f if line.strip()}
 
     conn = open_db(db_path)
     cur = conn.execute("SELECT id, email, token FROM subscribers")
