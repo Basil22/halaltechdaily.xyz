@@ -105,3 +105,4 @@
 - [ ] Subscriber frequency selection — dropdown: daily, every 2 days, weekly, monthly (frequency open to discussion)
 - [ ] Data visibility control — admin data button/filter; lesser roles cannot see subscriber data
 - [ ] Token rotation — stateless HMAC (secret + period window), self-rotating, grace period, no DB writes needed
+- [ ] Cleanup md files — separate repo for docs, keep newsletter repo only for code
