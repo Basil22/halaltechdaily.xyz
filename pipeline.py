@@ -519,9 +519,11 @@ def run_pipeline(region_filter=None):
             sub_token = get_subscriber_token(sub["id"])
             if sub_token:
                 prefs_url = f"https://halaltechdaily.xyz/preferences?token={sub_token}"
+                unsub_url = f"https://halaltechdaily.xyz/unsubscribe?token={sub_token}"
             else:
-                prefs_url = f"https://halaltechdaily.xyz/preferences?email={sub['email']}"
-            unsub_url = f"https://halaltechdaily.xyz/unsubscribe?email={sub['email']}"
+                # Every subscriber has a token; fall back to the generic pages.
+                prefs_url = "https://halaltechdaily.xyz/preferences"
+                unsub_url = "https://halaltechdaily.xyz/unsubscribe"
             # Per-subscriber What's New with their personal preferences link
             sub_whats_new = get_whats_new(prefs_url=prefs_url)
             html = build_email(sections, date_str, email_hadith, prefs_url=prefs_url,

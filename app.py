@@ -8,7 +8,7 @@ import requests
 from config import RESEND_API_KEY, FROM_EMAIL, DOMAIN, ADMIN_TELEGRAM_BOT_TOKEN, ADMIN_TELEGRAM_CHAT_ID, TELEGRAM_WEBHOOK_SECRET
 from db import (
     init_db, get_db, insert_subscriber, get_subscriber_by_email,
-    confirm_subscriber, delete_subscriber, get_subscriber_count,
+    confirm_subscriber, delete_subscriber, delete_subscriber_by_token, get_subscriber_count,
     get_all_subscribers,
     set_default_preferences, get_preferences, update_preference,
     add_custom_source,
@@ -58,6 +58,22 @@ def send_email(to, subject, html):
     return resp.ok
 
 
+def _subscriber_from_token(token):
+    """Resolve a confirmed subscriber from their secret token, else None.
+
+    This is the single authentication primitive for subscriber-facing API
+    routes: a bare email address must never authenticate (see H1/H2).
+    """
+    if not token:
+        return None
+    conn = get_db()
+    row = conn.execute(
+        "SELECT id, email FROM subscribers WHERE token = ? AND confirmed = 1", (token,)
+    ).fetchone()
+    conn.close()
+    return row
+
+
 @app.route("/")
 def home():
     return render_template("landing.html")
@@ -82,25 +98,33 @@ def subscribe():
     if region not in REGIONS:
         region = "South Asia"
 
-    token = hashlib.sha256(f"{email}{time.time()}{__import__('os').urandom(8).hex()}".encode()).hexdigest()
+    # One generic reply for every outcome: this endpoint must never reveal
+    # whether an address is already subscribed (enumeration oracle).
+    reply = {"message": "If that email is valid, we've sent you a link — check your inbox."}
 
     existing = get_subscriber_by_email(email)
     if existing:
         if existing["confirmed"]:
-            return jsonify({"message": "You're already subscribed!"}), 200
+            # Already subscribed: email their personal preferences link so a lost
+            # link can always be recovered without reviving email-only auth.
+            prefs_url = f"https://{DOMAIN}/preferences?token={existing['token']}"
+            send_email(email, "Manage your Halal Tech Daily subscription",
+                f"<p>You're already subscribed. Manage what you receive and your region here:</p>"
+                f"<p><a href='{prefs_url}'>Manage my preferences</a></p>"
+                f"<p>If you didn't request this, you can safely ignore this email.</p>")
         else:
             # Resend confirmation using existing token
-            existing_token = existing["token"]
             send_email(email, "Confirm your Halal Tech Daily subscription",
-                f"<p>Click to confirm: <a href='https://{DOMAIN}/confirm?token={existing_token}'>halaltechdaily.xyz/confirm</a></p>"
+                f"<p>Click to confirm: <a href='https://{DOMAIN}/confirm?token={existing['token']}'>halaltechdaily.xyz/confirm</a></p>"
                 f"<p>If you didn't request this, ignore this email.</p>")
-            return jsonify({"message": "Confirmation email resent! Check your inbox."}), 200
+        return jsonify(reply), 200
 
+    token = hashlib.sha256(f"{email}{time.time()}{__import__('os').urandom(8).hex()}".encode()).hexdigest()
     insert_subscriber(email, token, region=region)
     send_email(email, "Confirm your Halal Tech Daily subscription",
         f"<p>Click to confirm: <a href='https://{DOMAIN}/confirm?token={token}'>halaltechdaily.xyz/confirm</a></p>"
         f"<p>If you didn't request this, ignore this email.</p>")
-    return jsonify({"message": "Check your email to confirm your subscription!"}), 201
+    return jsonify(reply), 200
 
 
 @app.route("/confirm")
@@ -124,15 +148,18 @@ def confirm():
 
 @app.route("/unsubscribe")
 def unsubscribe():
-    return render_template("unsubscribe.html")
+    token = request.args.get("token", "")
+    row = _subscriber_from_token(token)
+    return render_template("unsubscribe.html", valid=bool(row),
+                           token=token if row else "", email=row["email"] if row else "")
 
 
 @app.route("/api/unsubscribe", methods=["POST"])
 def api_unsubscribe():
-    email = (request.form.get("email") or (request.json.get("email", "") if request.json else "")).strip().lower()
-    if not email:
-        return jsonify({"message": "Email required"}), 400
-    delete_subscriber(email)
+    data = request.form if request.form else (request.get_json(silent=True) or {})
+    token = (data.get("token") or "").strip()
+    if not token or delete_subscriber_by_token(token) == 0:
+        return jsonify({"message": "That unsubscribe link is invalid or has already been used."}), 400
     return render_template("unsubscribed.html")
 
 
@@ -368,15 +395,7 @@ def api_community_sources():
     """Get community sources for the authenticated subscriber.
     Returns list of {name, url, type, enabled}."""
     token = request.args.get("token", "")
-    email = request.args.get("email", "")
-    conn = get_db()
-    if token:
-        row = conn.execute("SELECT id FROM subscribers WHERE token = ? AND confirmed = 1", (token,)).fetchone()
-    elif email:
-        row = conn.execute("SELECT id FROM subscribers WHERE email = ? AND confirmed = 1", (email.strip().lower(),)).fetchone()
-    else:
-        row = None
-    conn.close()
+    row = _subscriber_from_token(token)
     if not row:
         return jsonify({"error": "Not found"}), 404
 
@@ -456,21 +475,12 @@ def preview():
 @app.route("/preferences")
 def preferences_page():
     token = request.args.get("token", "")
-    email = request.args.get("email", "")
-    # Look up subscriber
-    conn = get_db()
-    if token:
-        row = conn.execute("SELECT id, email FROM subscribers WHERE token = ? AND confirmed = 1", (token,)).fetchone()
-    elif email:
-        row = conn.execute("SELECT id, email FROM subscribers WHERE email = ? AND confirmed = 1", (email.strip().lower(),)).fetchone()
-    else:
-        row = None
-    conn.close()
+    row = _subscriber_from_token(token)
     if not row:
-        # No token/email provided — show a friendly message with a link to resend
-        if not token and not email:
+        # Only a valid personalized link can open the settings form.
+        if not token:
             return render_template("preferences.html", error=None, email="", prefs=None, show_resend=True)
-        return render_template("preferences.html", error="Please use the link from your email.", email=email, prefs=None)
+        return render_template("preferences.html", error="Please use the link from your email.", email="", prefs=None)
     prefs = get_preferences(row["id"])
     return render_template("preferences.html", email=row["email"], token=token, prefs=prefs)
 
@@ -478,32 +488,13 @@ def preferences_page():
 @app.route("/api/preferences", methods=["GET"])
 def api_get_preferences():
     token = request.args.get("token", "")
-    email = request.args.get("email", "")
-    conn = get_db()
-    if token:
-        row = conn.execute("SELECT id FROM subscribers WHERE token = ? AND confirmed = 1", (token,)).fetchone()
-    elif email:
-        row = conn.execute("SELECT id FROM subscribers WHERE email = ? AND confirmed = 1", (email.strip().lower(),)).fetchone()
-    else:
-        row = None
-    conn.close()
+    row = _subscriber_from_token(token)
     if not row:
         return jsonify({"error": "Not found"}), 404
     prefs = get_preferences(row["id"])
-    # Include region in response
-    from db import get_subscriber_by_email
-    sub_email = email.strip().lower() if email else ""
-    if not sub_email:
-        # get email from token
-        conn2 = get_db()
-        row2 = conn2.execute("SELECT email FROM subscribers WHERE token = ? AND confirmed = 1", (token,)).fetchone()
-        conn2.close()
-        if row2:
-            sub_email = row2["email"]
-    if sub_email:
-        full_row = get_subscriber_by_email(sub_email)
-        if full_row:
-            prefs["region"] = full_row["region"] or "South Asia"
+    full_row = get_subscriber_by_email(row["email"])
+    if full_row:
+        prefs["region"] = full_row["region"] or "South Asia"
     return jsonify({"preferences": prefs})
 
 
@@ -511,19 +502,10 @@ def api_get_preferences():
 def api_update_preferences():
     data = request.json or {}
     token = data.get("token", "")
-    email = data.get("email", "")
     changes = data.get("changes", [])  # [{"type": "topic", "key": "hadith", "enabled": false}]
 
-    conn = get_db()
-    if token:
-        row = conn.execute("SELECT id, email FROM subscribers WHERE token = ? AND confirmed = 1", (token,)).fetchone()
-    elif email:
-        row = conn.execute("SELECT id, email FROM subscribers WHERE email = ? AND confirmed = 1", (email.strip().lower(),)).fetchone()
-    else:
-        row = None
-
+    row = _subscriber_from_token(token)
     if not row:
-        conn.close()
         return jsonify({"error": "Not found"}), 404
 
     sub_id = row["id"]
@@ -536,8 +518,6 @@ def api_update_preferences():
         if new_region in REGIONS:
             update_subscriber_region(sub_email, new_region)
 
-    conn.close()
-
     for ch in changes:
         update_preference(sub_id, ch["type"], ch["key"], ch["enabled"])
 
@@ -549,22 +529,13 @@ def api_check_custom_source():
     """Check if a URL has a valid RSS/Atom feed or is a scrapable page."""
     data = request.json or {}
     token = data.get("token", "")
-    email = data.get("email", "")
     url = data.get("url", "").strip()
 
     if not url:
         return jsonify({"error": "URL required"}), 400
 
     # Authenticate subscriber
-    conn = get_db()
-    if token:
-        row = conn.execute("SELECT id FROM subscribers WHERE token = ? AND confirmed = 1", (token,)).fetchone()
-    elif email:
-        row = conn.execute("SELECT id FROM subscribers WHERE email = ? AND confirmed = 1", (email.strip().lower(),)).fetchone()
-    else:
-        row = None
-    conn.close()
-
+    row = _subscriber_from_token(token)
     if not row:
         return jsonify({"error": "Not found"}), 404
 
@@ -683,7 +654,6 @@ def api_flag():
     """Submit a flag for a source or topic. Requires token or email auth."""
     data = request.json or {}
     token = data.get("token", "")
-    email = data.get("email", "")
     flag_type = data.get("flag_type", "")  # 'source' or 'topic'
     flag_value = data.get("flag_value", "").strip()
     reason = data.get("reason", "").strip()
@@ -694,15 +664,7 @@ def api_flag():
         return jsonify({"error": "Please enter a value to flag."}), 400
 
     # Authenticate subscriber
-    conn = get_db()
-    if token:
-        row = conn.execute("SELECT id, email FROM subscribers WHERE token = ? AND confirmed = 1", (token,)).fetchone()
-    elif email:
-        row = conn.execute("SELECT id, email FROM subscribers WHERE email = ? AND confirmed = 1", (email.strip().lower(),)).fetchone()
-    else:
-        row = None
-    conn.close()
-
+    row = _subscriber_from_token(token)
     if not row:
         return jsonify({"error": "Authentication required. Please use the link from your email."}), 401
 

@@ -222,6 +222,24 @@ def delete_subscriber(email):
     conn.close()
 
 
+def delete_subscriber_by_token(token):
+    """Delete a confirmed subscriber by their secret token.
+
+    Returns the number of rows deleted (0 = invalid/already-used token).
+    Used by the token-only unsubscribe flow so an email address alone can
+    never remove a subscription.
+    """
+    if not token:
+        return 0
+    conn = get_db()
+    rowcount = conn.execute(
+        "DELETE FROM subscribers WHERE token = ? AND confirmed = 1", (token,)
+    ).rowcount
+    conn.commit()
+    conn.close()
+    return rowcount
+
+
 # ── Preference helpers ──────────────────────────────────────────────
 
 DEFAULT_TOPICS = ["tech", "startups", "devtools", "security", "bigtech", "cloud", "general", "spotlight", "hadith", "friday"]
