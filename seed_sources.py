@@ -7,7 +7,6 @@ Run once: python3 seed_sources.py
 """
 
 import sqlite3
-import os
 import time
 
 DB_PATH = "/home/ec2-user/newsletter/subscribers.db"
@@ -113,12 +112,12 @@ def seed():
     active = conn.execute("SELECT COUNT(*) FROM newsletter_sources WHERE status = 'active'").fetchone()[0]
     community_count = conn.execute("SELECT COUNT(*) FROM newsletter_sources WHERE is_community = 1").fetchone()[0]
 
-    print(f"\n✅ Seeding complete!")
+    print("\n✅ Seeding complete!")
     print(f"   Total rows: {total}")
     print(f"   Active: {active}")
     print(f"   Community: {community_count}")
 
-    print(f"\n📋 All sources:")
+    print("\n📋 All sources:")
     for row in conn.execute(
         "SELECT id, name, source_type, is_community, status FROM newsletter_sources ORDER BY is_community ASC, id ASC"
     ).fetchall():

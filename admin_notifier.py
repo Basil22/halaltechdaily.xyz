@@ -21,7 +21,6 @@ import argparse
 import json
 import os
 import sys
-import time
 import requests
 
 # ── Config ──────────────────────────────────────────────────────────
@@ -165,7 +164,7 @@ def build_send_report(date_str=None):
 
     lines = [
         f"{status_emoji} <b>Newsletter Send Report — {date}</b>",
-        f"",
+        "",
         f"📬 Sent: <b>{sent_count}/{total}</b>",
     ]
 
@@ -176,20 +175,20 @@ def build_send_report(date_str=None):
 
     # List sent subscribers
     if report["sent"]:
-        lines.append(f"\n✅ <b>Sent to:</b>")
+        lines.append("\n✅ <b>Sent to:</b>")
         for s in report["sent"]:
             lines.append(f"  • {s['email']} ({s['region']})")
 
     # List failed subscribers
     if report["failed"]:
-        lines.append(f"\n❌ <b>Failed:</b>")
+        lines.append("\n❌ <b>Failed:</b>")
         for s in report["failed"]:
             error = s.get("error", "Unknown error")
             lines.append(f"  • {s['email']} ({s['region']}) — {error}")
 
     # List not sent (pending regions)
     if report["not_sent"]:
-        lines.append(f"\n⏳ <b>Pending (not in window yet):</b>")
+        lines.append("\n⏳ <b>Pending (not in window yet):</b>")
         for s in report["not_sent"]:
             lines.append(f"  • {s['email']} ({s['region']})")
 

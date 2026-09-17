@@ -229,11 +229,6 @@ DEFAULT_TOPICS = ["tech", "startups", "devtools", "security", "bigtech", "cloud"
 # Faith-based topics: new subscribers default them OFF (opt-in only).
 MUSLIM_TOPICS = {"spotlight", "hadith", "friday"}
 
-DEFAULT_SOURCES = [
-    "hacker_news", "techcrunch", "ars_technica", "lobsters", "inc42",
-    "the_verge", "wired", "rest_of_world", "muslim_tech_wire", "fintechnews_me"
-]
-
 def get_preferences(subscriber_id):
     """Return dict of {type: {key: enabled_bool}} for a subscriber."""
     conn = get_db()
@@ -397,66 +392,8 @@ def add_custom_source(subscriber_id, source_name, source_url, source_type="rss")
     return key, True, "new"
 
 
-def get_custom_sources(subscriber_id):
-    """Get all custom sources for a subscriber."""
-    conn = get_db()
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS custom_sources (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            subscriber_id INTEGER NOT NULL,
-            source_name TEXT NOT NULL,
-            source_url TEXT NOT NULL,
-            source_type TEXT DEFAULT 'rss',
-            enabled INTEGER DEFAULT 1,
-            created_at INTEGER NOT NULL,
-            FOREIGN KEY (subscriber_id) REFERENCES subscribers(id) ON DELETE CASCADE,
-            UNIQUE(subscriber_id, source_url)
-        )
-    """)
-    rows = conn.execute(
-        "SELECT source_name, source_url, source_type FROM custom_sources WHERE subscriber_id = ? AND enabled = 1",
-        (subscriber_id,)
-    ).fetchall()
-    conn.close()
-    return [{"name": r["source_name"], "url": r["source_url"], "type": r["source_type"]} for r in rows]
-
-
-def get_community_sources():
-    """Get all approved community sources. Returns list of dicts with unique URLs."""
-    conn = get_db()
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS custom_sources (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            subscriber_id INTEGER NOT NULL,
-            source_name TEXT NOT NULL,
-            source_url TEXT NOT NULL,
-            source_type TEXT DEFAULT 'rss',
-            enabled INTEGER DEFAULT 1,
-            status TEXT DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected')),
-            created_at INTEGER NOT NULL,
-            reviewed_at INTEGER,
-            FOREIGN KEY (subscriber_id) REFERENCES subscribers(id) ON DELETE CASCADE,
-            UNIQUE(subscriber_id, source_url)
-        )
-    """)
-    rows = conn.execute("""
-        SELECT source_name, source_url, source_type, MIN(id) as id, MIN(created_at) as created_at
-        FROM custom_sources
-        WHERE status = 'approved'
-        GROUP BY source_url
-        ORDER BY created_at DESC
-    """).fetchall()
-    conn.close()
-    result = []
-    for r in rows:
-        d = dict(r)
-        if not d.get('source_name') or not d['source_name'].strip():
-            d['source_name'] = d['source_url']
-        result.append(d)
-    return result
-
-
 def get_pending_community_sources():
+    """Get all pending community sources for admin review. Returns list of dicts."""
     """Get all pending community sources for admin review. Returns list of dicts."""
     conn = get_db()
     conn.execute("""
@@ -629,42 +566,6 @@ def get_approved_flags():
     return result
 
 
-def get_all_custom_sources():
-    """Get ALL custom sources across all subscribers (for admin). Returns list of dicts with subscriber email."""
-    conn = get_db()
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS custom_sources (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            subscriber_id INTEGER NOT NULL,
-            source_name TEXT NOT NULL,
-            source_url TEXT NOT NULL,
-            source_type TEXT DEFAULT 'rss',
-            enabled INTEGER DEFAULT 1,
-            status TEXT DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected')),
-            created_at INTEGER NOT NULL,
-            reviewed_at INTEGER,
-            FOREIGN KEY (subscriber_id) REFERENCES subscribers(id) ON DELETE CASCADE,
-            UNIQUE(subscriber_id, source_url)
-        )
-    """)
-    rows = conn.execute("""
-        SELECT cs.id, cs.source_name, cs.source_url, cs.source_type, cs.enabled, cs.created_at,
-               cs.status,
-               s.email as subscriber_email
-        FROM custom_sources cs
-        JOIN subscribers s ON cs.subscriber_id = s.id
-        ORDER BY cs.created_at DESC
-    """).fetchall()
-    conn.close()
-    result = []
-    for r in rows:
-        d = dict(r)
-        if not d.get('source_name') or not d['source_name'].strip():
-            d['source_name'] = d['source_url']
-        result.append(d)
-    return result
-
-
 # ── Newsletter Archive ───────────────────────────────────────────────
 
 def save_newsletter_to_archive(date_str, html_content, article_count=0):
@@ -789,7 +690,7 @@ def update_subscriber_region(email, region):
 
 def get_regions_for_current_hour():
     """Return list of regions where it's currently 8:30 AM (±30 min window)."""
-    from datetime import datetime, timezone, timedelta
+    from datetime import datetime, timezone
     now_utc = datetime.now(timezone.utc)
     current_utc_hour = now_utc.hour + now_utc.minute / 60.0
 
@@ -881,27 +782,6 @@ def get_newsletter_send_report(date_str=None):
 
 # ── Unified Source Management (newsletter_sources table) ─────────────
 
-def init_newsletter_sources_table():
-    """Create the newsletter_sources table if it doesn't exist."""
-    conn = get_db()
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS newsletter_sources (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL,
-            url TEXT,
-            source_type TEXT DEFAULT 'rss' CHECK(source_type IN ('rss', 'hn', 'api')),
-            fetch_limit INTEGER DEFAULT 6,
-            is_community INTEGER DEFAULT 0,
-            status TEXT DEFAULT 'active' CHECK(status IN ('active', 'disabled', 'pending')),
-            added_by_subscriber_id INTEGER,
-            created_at INTEGER NOT NULL,
-            FOREIGN KEY (added_by_subscriber_id) REFERENCES subscribers(id) ON DELETE SET NULL
-        )
-    """)
-    conn.commit()
-    conn.close()
-
-
 def get_all_active_sources():
     """Get all active sources (default + approved community).
     Returns list of dicts: {id, name, url, source_type, fetch_limit, is_community}"""
@@ -914,35 +794,6 @@ def get_all_active_sources():
     """).fetchall()
     conn.close()
     return [dict(r) for r in rows]
-
-
-def get_source_by_name(name):
-    """Get a source by name. Returns dict or None."""
-    conn = get_db()
-    row = conn.execute(
-        "SELECT * FROM newsletter_sources WHERE name = ?", (name,)
-    ).fetchone()
-    conn.close()
-    return dict(row) if row else None
-
-
-def add_newsletter_source(name, url, source_type="rss", fetch_limit=10,
-                          is_community=False, added_by_subscriber_id=None):
-    """Add a new source to newsletter_sources. Returns the new row id."""
-    conn = get_db()
-    now = int(__import__("time").time())
-    conn.execute(
-        """INSERT INTO newsletter_sources
-           (name, url, source_type, fetch_limit, is_community, status,
-            added_by_subscriber_id, created_at)
-           VALUES (?, ?, ?, ?, ?, 'active', ?, ?)""",
-        (name, url, source_type, fetch_limit, 1 if is_community else 0,
-         added_by_subscriber_id, now)
-    )
-    conn.commit()
-    row_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
-    conn.close()
-    return row_id
 
 
 def disable_source(source_id):
@@ -975,17 +826,6 @@ def get_source_key_map():
     for s in sources:
         m[s["name"]] = source_name_to_key(s["name"])
     return m
-
-
-def get_default_source_keys():
-    """Return list of preference keys for all active default (non-community) sources."""
-    conn = get_db()
-    rows = conn.execute("""
-        SELECT name FROM newsletter_sources
-        WHERE status = 'active' AND is_community = 0
-    """).fetchall()
-    conn.close()
-    return [source_name_to_key(r["name"]) for r in rows]
 
 
 def get_all_sources():

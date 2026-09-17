@@ -7,7 +7,6 @@ Run once: python3 migrate_sources.py
 """
 
 import sqlite3
-import os
 
 DB_PATH = "/home/ec2-user/newsletter/subscribers.db"
 
@@ -87,13 +86,13 @@ def migrate():
     count = conn.execute("SELECT COUNT(*) FROM sources").fetchone()[0]
     community_count = conn.execute("SELECT COUNT(*) FROM sources WHERE is_community = 1").fetchone()[0]
     active_count = conn.execute("SELECT COUNT(*) FROM sources WHERE status = 'active'").fetchone()[0]
-    print(f"\n✅ Migration complete!")
+    print("\n✅ Migration complete!")
     print(f"   Total sources: {count}")
     print(f"   Active: {active_count}")
     print(f"   Community: {community_count}")
 
     # Show all sources
-    print(f"\n📋 All sources:")
+    print("\n📋 All sources:")
     for row in conn.execute("SELECT id, name, source_type, is_community, status FROM sources ORDER BY id").fetchall():
         tag = "[C]" if row["is_community"] else "[D]"
         print(f"   {row['id']:>2}. {tag} {row['name']} ({row['source_type']}) — {row['status']}")
