@@ -10,6 +10,7 @@ import requests
 import time
 import re
 import html
+import os
 from collections import defaultdict, deque
 from datetime import datetime, timezone, timedelta
 
@@ -418,12 +419,20 @@ def run_pipeline(region_filter=None):
     _sections, _hero = build_sections_structure(categories, cat_order)
     _archive_article_count = sum(len(sec["articles"]) for sec in _sections) + (1 if _hero else 0)
 
-    if sub_count == 0:
+    # Always refresh the on-disk preview so /preview never serves stale content.
+    # preview_mode=True opens every link in a new tab and keeps the edition neutral.
+    try:
+        _preview_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "preview.html")
         preview_html = build_email(_sections, date_str, None, preview_mode=True,
                                    hero=_hero, spotlight=None,
                                    whats_new=get_whats_new(), friday=None)
-        with open("/home/ec2-user/newsletter/preview.html", "w") as f:
+        with open(_preview_path, "w") as f:
             f.write(preview_html)
+        print("Preview saved.")
+    except Exception as e:
+        print(f"⚠️ Preview save failed: {e}")
+
+    if sub_count == 0:
         print("No subscribers. Preview saved.")
         return
 
@@ -466,13 +475,6 @@ def run_pipeline(region_filter=None):
             print("\n⏰ No regions in 8:30 AM window right now. Skipping send.")
         else:
             print(f"\n⏰ Regions {', '.join(active_regions)} already sent today. Skipping.")
-        # Still save preview
-        preview_html = build_email(_sections, date_str, None, preview_mode=True,
-                                   hero=_hero, spotlight=None,
-                                   whats_new=get_whats_new(), friday=None)
-        with open("/home/ec2-user/newsletter/preview.html", "w") as f:
-            f.write(preview_html)
-        print("   Preview saved.")
         return
 
     print(f"\n🌍 Regions in 8:30 AM window: {', '.join(active_regions)}")
