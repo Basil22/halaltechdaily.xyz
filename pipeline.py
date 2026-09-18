@@ -120,6 +120,60 @@ def fetch_hn(limit=20):
         return []
 
 
+def _url_is_safe(url):
+    """Return True only for http(s) URLs that resolve to public IPs.
+
+    Guards the pipeline's outbound fetches (custom-source RSS) against SSRF:
+    refuses internal/private/loopback/link-local/reserved addresses so a
+    community source can never reach the newsletter host or AWS metadata
+    (169.254.169.254).
+    """
+    from urllib.parse import urlparse
+    import socket
+    import ipaddress
+    try:
+        parsed = urlparse(url)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            return False
+        resolved = False
+        for family, _, _, _, sockaddr in socket.getaddrinfo(parsed.hostname, None):
+            try:
+                ip = ipaddress.ip_address(sockaddr[0])
+            except ValueError:
+                continue
+            resolved = True
+            if (ip.is_private or ip.is_loopback or ip.is_link_local
+                    or ip.is_reserved or ip.is_multicast or ip.is_unspecified):
+                return False
+        return resolved
+    except Exception as e:
+        print(f"URL safety check failed ({url}): {e}")
+        return False
+
+
+def _safe_get(url, timeout=15, headers=None, max_hops=5):
+    """GET that validates the target (and every redirect hop) as public http(s).
+
+    Returns None when the URL is unsafe or redirects exceed max_hops; otherwise
+    the final response with the connection already open.
+    """
+    from urllib.parse import urljoin
+    current = url
+    for _ in range(max_hops + 1):
+        if not _url_is_safe(current):
+            return None
+        resp = requests.get(current, timeout=timeout, headers=headers, allow_redirects=False)
+        if resp.status_code in (301, 302, 303, 307, 308):
+            location = resp.headers.get("Location")
+            resp.close()
+            if not location:
+                return None
+            current = urljoin(current, location)
+            continue
+        return resp
+    return None
+
+
 def fetch_rss(url, source_name, limit=10):
     try:
         import feedparser
@@ -127,7 +181,9 @@ def fetch_rss(url, source_name, limit=10):
             "User-Agent": "Mozilla/5.0 (compatible; HalalTechDaily/1.0; +https://halaltechdaily.xyz)",
             "Accept": "application/rss+xml, application/xml, text/xml, */*",
         }
-        resp = requests.get(url, timeout=15, headers=headers)
+        resp = _safe_get(url, timeout=15, headers=headers)
+        if resp is None:
+            return []  # unsafe URL or redirect loop — skip silently
         if resp.status_code == 429:
             return []  # rate limited, skip silently
         if resp.status_code >= 400:

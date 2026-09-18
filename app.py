@@ -2,6 +2,7 @@ import hashlib
 import time
 import html as html_m
 from datetime import datetime, timedelta
+from functools import wraps
 from flask import Flask, request, jsonify, render_template, Response, redirect
 import requests
 
@@ -20,6 +21,7 @@ from db import (
     get_subscriber_region_counts, REGIONS, get_newsletter_send_report,
     get_all_sources, admin_add_source, disable_source, enable_source,
     create_admin_user, get_admin_by_username, get_all_admins, delete_admin_user,
+    rate_limit_check,
 )
 from admin_auth import require_role, hash_password
 
@@ -74,6 +76,96 @@ def _subscriber_from_token(token):
     return row
 
 
+def _client_ip():
+    """Best-effort real client IP for per-IP rate limiting.
+
+    Only returns an IP when one can be positively identified as public:
+    - the leftmost X-Forwarded-For entry if it parses as a real (non-loopback,
+      non-private) address;
+    - otherwise request.remote_addr if that is already a real address.
+    Returns None when the client is only reachable through an unlabeled proxy
+    (e.g. nginx that does not forward X-Forwarded-For), so per-IP limits are
+    skipped instead of pooling the entire site behind one shared key.
+    """
+    import ipaddress
+    candidate = ""
+    xff = (request.headers.get("X-Forwarded-For") or "").split(",")
+    if xff and xff[0].strip():
+        candidate = xff[0].strip()
+    if not candidate:
+        candidate = request.remote_addr or ""
+    try:
+        addr = ipaddress.ip_address(candidate)
+    except ValueError:
+        return None
+    if (addr.is_private or addr.is_loopback or addr.is_link_local
+            or addr.is_unspecified or addr.is_reserved or addr.is_multicast):
+        return None
+    return candidate
+
+
+def _request_is_same_origin():
+    """CSRF guard: reject cross-origin requests that carry an Origin header.
+
+    Lenient by design: requests without an Origin header (curl, scripts,
+    privacy browsers that strip it, same-origin non-browser clients) are
+    allowed so existing tools/flows keep working. Only a present-but-mismatched
+    Origin is rejected. The origin hostname is matched against BOTH the
+    configured DOMAIN and the request's own Host header, so the check holds
+    even when the site is reached via an IP or a different configured domain.
+    """
+    origin = request.headers.get("Origin")
+    if not origin:
+        return True
+    try:
+        from urllib.parse import urlsplit
+        origin_host = (urlsplit(origin).hostname or "").lower()
+    except Exception:
+        return False
+    if not origin_host:
+        return False
+    req_host = (request.host or "").split(":")[0].lower()
+    return origin_host in (DOMAIN.lower(), req_host)
+
+
+def require_same_origin(f):
+    """Decorator: apply Origin-based CSRF check to state-changing routes."""
+    @wraps(f)
+    def wrapper(*args, **kwargs):
+        if not _request_is_same_origin():
+            return Response("<h1>403 — Forbidden</h1>", 403)
+        return f(*args, **kwargs)
+    return wrapper
+
+
+# Content-Security-Policy: allow inline scripts/styles (templates rely on them)
+# and self-only network; remote images (data:/https:) permitted so embedded
+# edition content keeps rendering.
+_CSP = (
+    "default-src 'self'; "
+    "script-src 'self' 'unsafe-inline'; "
+    "style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: https:; "
+    "font-src 'self'; "
+    "connect-src 'self'; "
+    "frame-src 'self'; "
+    "frame-ancestors 'self'; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "form-action 'self'"
+)
+
+
+@app.after_request
+def add_security_headers(response):
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+    response.headers.setdefault("Content-Security-Policy", _CSP)
+    return response
+
+
 @app.route("/")
 def home():
     return render_template("landing.html")
@@ -97,6 +189,14 @@ def subscribe():
     region = data.get("region", "South Asia")
     if region not in REGIONS:
         region = "South Asia"
+
+    # Rate limit: per-address + per-IP (only when a real client IP is known).
+    # Reply stays generic so the 429 path leaks nothing about existing addresses.
+    cl_ip = _client_ip()
+    if (rate_limit_check(f"sub-em:{email}", 5, 3600)
+            or rate_limit_check(f"sub-em-day:{email}", 15, 86400)
+            or (cl_ip and rate_limit_check(f"sub-ip:{cl_ip}", 50, 3600))):
+        return jsonify({"message": "If that email is valid, we've sent you a link — check your inbox."}), 429
 
     # One generic reply for every outcome: this endpoint must never reveal
     # whether an address is already subscribed (enumeration oracle).
@@ -244,8 +344,8 @@ def admin_sources():
         active_html += f"""
         <tr>
             <td>{active_serial}</td>
-            <td><strong>{s['name']}</strong></td>
-            <td style="color:#666;font-size:11px;word-break:break-all;max-width:250px;">{s['url'] or ''}</td>
+            <td><strong>{html_m.escape(str(s['name']))}</strong></td>
+            <td style="color:#666;font-size:11px;word-break:break-all;max-width:250px;">{html_m.escape(str(s['url'] or ''))}</td>
             <td>{s['source_type']}</td>
             <td>{s['fetch_limit']}</td>
             <td>{origin_tag}</td>
@@ -269,8 +369,8 @@ def admin_sources():
         disabled_html += f"""
         <tr>
             <td>{disabled_serial}</td>
-            <td><strong>{s['name']}</strong></td>
-            <td style="color:#666;font-size:11px;word-break:break-all;max-width:250px;">{s['url'] or ''}</td>
+            <td><strong>{html_m.escape(str(s['name']))}</strong></td>
+            <td style="color:#666;font-size:11px;word-break:break-all;max-width:250px;">{html_m.escape(str(s['url'] or ''))}</td>
             <td>{s['source_type']}</td>
             <td>{origin_tag}</td>
             <td>
@@ -297,6 +397,7 @@ def admin_sources():
 
 @app.route("/admin/sources/toggle", methods=["POST"])
 @require_role("moderator")
+@require_same_origin
 def admin_sources_toggle():
     """Enable or disable a source."""
     source_id = int(request.form.get("source_id", 0))
@@ -330,10 +431,10 @@ def admin_community_sources():
         pending_html += f"""
         <tr>
             <td>{pending_serial}</td>
-            <td><strong>{name}</strong></td>
-            <td style="color:#666;font-size:11px;word-break:break-all;">{s['source_url']}</td>
+            <td><strong>{html_m.escape(str(name))}</strong></td>
+            <td style="color:#666;font-size:11px;word-break:break-all;">{html_m.escape(str(s['source_url']))}</td>
             <td>{type_badge}</td>
-            <td>{s['subscriber_email']}</td>
+            <td>{html_m.escape(str(s['subscriber_email']))}</td>
             <td>{created}</td>
             <td>
                 <form method="POST" action="/admin/community-sources/review" style="display:inline;">
@@ -358,6 +459,7 @@ def admin_community_sources():
 
 @app.route("/admin/community-sources/add", methods=["POST"])
 @require_role("moderator")
+@require_same_origin
 def admin_community_sources_add():
     """Add a new source from the admin form (goes directly to newsletter_sources as active)."""
     name = request.form.get("name", "").strip()
@@ -376,6 +478,7 @@ def admin_community_sources_add():
 
 @app.route("/admin/community-sources/review", methods=["POST"])
 @require_role("moderator")
+@require_same_origin
 def admin_community_sources_review():
     """Approve or reject a community source submission."""
     source_id = int(request.form.get("source_id", 0))
@@ -531,6 +634,10 @@ def api_check_custom_source():
     token = data.get("token", "")
     url = data.get("url", "").strip()
 
+    cl_ip = _client_ip()
+    if cl_ip and rate_limit_check(f"check-ip:{cl_ip}", 30, 3600):
+        return jsonify({"error": "Too many requests. Please try again later."}), 429
+
     if not url:
         return jsonify({"error": "URL required"}), 400
 
@@ -658,6 +765,10 @@ def api_flag():
     flag_value = data.get("flag_value", "").strip()
     reason = data.get("reason", "").strip()
 
+    cl_ip = _client_ip()
+    if cl_ip and rate_limit_check(f"flag-ip:{cl_ip}", 30, 3600):
+        return jsonify({"error": "Too many requests. Please try again later."}), 429
+
     if flag_type not in ("source", "topic"):
         return jsonify({"error": "Invalid flag type. Must be 'source' or 'topic'."}), 400
     if not flag_value:
@@ -719,10 +830,10 @@ def admin_flags():
         rows_html += f"""
         <tr>
             <td>{item['id']}</td>
-            <td>{item['subscriber_email']}</td>
+            <td>{html_m.escape(str(item['subscriber_email']))}</td>
             <td>{type_label}</td>
-            <td><code>{item['flag_value']}</code></td>
-            <td style="color:#888; font-size:12px;">{reason_display}</td>
+            <td><code>{html_m.escape(str(item['flag_value']))}</code></td>
+            <td style="color:#888; font-size:12px;">{html_m.escape(str(reason_display))}</td>
             <td>{status_badge}</td>
             <td>{created}</td>
             <td>{actions}</td>
@@ -739,6 +850,7 @@ def admin_flags():
 
 @app.route("/admin/flags/review", methods=["POST"])
 @require_role("moderator")
+@require_same_origin
 def admin_flags_review():
     """Approve or reject a flagged item."""
     flag_id = int(request.form.get("flag_id", 0))
@@ -800,6 +912,7 @@ def admin_users():
 
 @app.route("/admin/users/add", methods=["POST"])
 @require_role("admin")
+@require_same_origin
 def admin_users_add():
     """Create a new admin user."""
     username = request.form.get("username", "").strip()
@@ -826,6 +939,7 @@ def admin_users_add():
 
 @app.route("/admin/users/<int:admin_id>/delete", methods=["POST"])
 @require_role("admin")
+@require_same_origin
 def admin_users_delete(admin_id):
     """Delete an admin user. Cannot delete yourself."""
     from admin_auth import get_current_admin

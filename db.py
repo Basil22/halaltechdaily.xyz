@@ -1,5 +1,6 @@
 import sqlite3
 import os
+import time
 from config import DB_PATH
 
 
@@ -106,6 +107,13 @@ def init_db():
             added_by_subscriber_id INTEGER,
             created_at INTEGER NOT NULL,
             FOREIGN KEY (added_by_subscriber_id) REFERENCES subscribers(id) ON DELETE SET NULL
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS rate_limits (
+            key TEXT PRIMARY KEY,
+            count INTEGER NOT NULL DEFAULT 0,
+            window_end INTEGER NOT NULL
         )
     """)
     conn.commit()
@@ -238,6 +246,40 @@ def delete_subscriber_by_token(token):
     conn.commit()
     conn.close()
     return rowcount
+
+
+def rate_limit_check(key, limit, window_seconds):
+    """Consume one unit for a rate-limit key; return True if the request
+    should be BLOCKED (count exceeded).
+
+    Keys are stored in the shared SQLite DB so the limit holds across all
+    gunicorn workers. A window is keyed by an absolute expiry; expired rows
+    roll over to a fresh window.
+    """
+    now = int(time.time())
+    conn = get_db()
+    try:
+        conn.execute("DELETE FROM rate_limits WHERE window_end <= ?", (now,))
+        row = conn.execute(
+            "SELECT count, window_end FROM rate_limits WHERE key = ?", (key,)
+        ).fetchone()
+        if row and row["window_end"] > now:
+            new_count = row["count"] + 1
+            if new_count > limit:
+                return True
+            conn.execute(
+                "UPDATE rate_limits SET count = ? WHERE key = ?", (new_count, key)
+            )
+        else:
+            conn.execute(
+                "INSERT OR REPLACE INTO rate_limits (key, count, window_end) "
+                "VALUES (?, 1, ?)",
+                (key, now + int(window_seconds)),
+            )
+        conn.commit()
+        return False
+    finally:
+        conn.close()
 
 
 # ── Preference helpers ──────────────────────────────────────────────
