@@ -14,7 +14,7 @@ import os
 from collections import defaultdict, deque
 from datetime import datetime, timezone, timedelta
 
-from config import RESEND_API_KEY, FROM_EMAIL
+from config import RESEND_API_KEY, FROM_EMAIL, SUPPORT_URL
 from db import (get_db, get_subscriber_token,
                 get_approved_flags, save_newsletter_to_archive,
                 get_subscribers_by_region, get_regions_for_current_hour,
@@ -297,7 +297,7 @@ def build_spotlight_structure(muslim_tech_articles, limit=4):
 
 def build_email(sections, date_str, hadith, prefs_url=None, unsub_url=None,
                 preview_mode=False, hero=None, spotlight=None,
-                whats_new=None, friday=None):
+                whats_new=None, friday=None, support_url=None):
     """Render the complete newsletter HTML from structured content.
 
     sections = [{"label", "articles": [{title, url, summary, why, source}]}]
@@ -306,6 +306,8 @@ def build_email(sections, date_str, hadith, prefs_url=None, unsub_url=None,
     hadith = {"text", "source", "ref"} or None.
     whats_new = get_whats_new() result or None.
     friday = get_friday() result or None.
+    support_url = external support page or None (falls back to the configured
+        SUPPORT_URL so every caller gets the support card automatically).
     """
     from email_design import render_newsletter
     return render_newsletter({
@@ -318,6 +320,7 @@ def build_email(sections, date_str, hadith, prefs_url=None, unsub_url=None,
         "friday": friday,
         "prefs_url": prefs_url,
         "unsub_url": unsub_url,
+        "support_url": support_url or SUPPORT_URL,
     }, preview_mode=preview_mode)
 
 

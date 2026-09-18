@@ -101,6 +101,8 @@ MEDIA_QUERY = """<style>
         .wordmark { font-size: 24px !important; }
         .hero-title { font-size: 19px !important; }
         .footer { padding: 18px !important; }
+        .support-text { padding: 10px 14px 2px !important; }
+        .support-cta { display: block !important; padding: 0 14px 10px 14px !important; text-align: left !important; }
     }
 </style>"""
 
@@ -369,6 +371,48 @@ def render_whats_new(description, link, link_text, preview_mode=False):
     )
 
 
+def render_support(url, preview_mode=False):
+    """Compact, muted support card with a subtle outline CTA button.
+
+    A single quiet row (surface-alt background, thin emerald edge) so it fits
+    the design without shouting. In preview_mode the CTA renders as plain
+    non-clickable text, matching the footer's read-only convention.
+    """
+    if not url:
+        return ""
+    if preview_mode:
+        cta = (
+            f'<span style="display:inline-block; border:1px solid {ACCENT}; '
+            f'border-radius:99px; padding:6px 12px; font-family:{SANS}; '
+            f'font-size:11px; font-weight:700; letter-spacing:0.5px; '
+            f'color:{ACCENT};">Support us</span>'
+        )
+    else:
+        cta = (
+            f'<a href="{_esc(url)}" style="display:inline-block; '
+            f'border:1px solid {ACCENT}; border-radius:99px; padding:6px 12px; '
+            f'font-family:{SANS}; font-size:11px; font-weight:700; '
+            f'letter-spacing:0.5px; color:{ACCENT}; text-decoration:none;">'
+            'Support us</a>'
+        )
+    return (
+        f'<tr><td class="gutter" style="padding:0 28px 12px 28px;">'
+        '<table width="100%" cellpadding="0" cellspacing="0" role="presentation" '
+        f'style="background:{SURFACE_ALT}; border-left:3px solid {ACCENT};">'
+        '<tr>'
+        f'<td class="support-text" valign="middle" style="padding:8px 14px;">'
+        f'{kicker("Support", ACCENT)}'
+        f'<p style="margin:2px 0 0; font-family:{SERIF}; font-size:13px; font-weight:700; '
+        f'color:{INK}; line-height:1.2;">Keep it free</p>'
+        '</td>'
+        f'<td class="support-cta" valign="middle" align="center" '
+        f'style="padding:8px 14px; white-space:nowrap;">{cta}</td>'
+        '</tr>'
+        '</table>'
+        '</td></tr>'
+    )
+
+
 def render_friday(hadith_text, hadith_source, quran_text, quran_attrib,
                   sunnah_items, blessing_text, blessing_source):
     """Friday Jumu'ah block - gold card, typographic sunnah list (no icons)."""
@@ -535,6 +579,7 @@ def render_newsletter(structure, preview_mode=False):
         whats_new   {"description", "link", "link_text"} or None
         friday      {"hadith_text","hadith_source","quran_text","quran_attrib",
                      "sunnah":[{action,reference}], "blessing_text","blessing_source"} or None
+        support_url str or None      (external support/donation page, shown as a CTA card)
         prefs_url   str or None      (personalized preferences link)
         unsub_url   str or None
     """
@@ -567,6 +612,9 @@ def render_newsletter(structure, preview_mode=False):
     hadith = structure.get("hadith")
     if hadith:
         body_rows.append(render_hadith(hadith))
+    support_url = structure.get("support_url")
+    if support_url:
+        body_rows.append(render_support(support_url, preview_mode=preview_mode))
 
     content = "\n".join(row for row in body_rows if row)
     inner = _masthead(structure.get("date_str", "")) + content

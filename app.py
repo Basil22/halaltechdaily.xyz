@@ -1,12 +1,17 @@
 import hashlib
 import time
+import hmac
+import secrets
 import html as html_m
 from datetime import datetime, timedelta
 from functools import wraps
-from flask import Flask, request, jsonify, render_template, Response, redirect
+from flask import Flask, request, jsonify, render_template, Response, redirect, send_file
 import requests
+import os
 
-from config import RESEND_API_KEY, FROM_EMAIL, DOMAIN, ADMIN_TELEGRAM_BOT_TOKEN, ADMIN_TELEGRAM_CHAT_ID, TELEGRAM_WEBHOOK_SECRET
+from config import (RESEND_API_KEY, FROM_EMAIL, DOMAIN, ADMIN_TELEGRAM_BOT_TOKEN, 
+                    ADMIN_TELEGRAM_CHAT_ID, TELEGRAM_WEBHOOK_SECRET, SUPPORT_URL, 
+                    PAYPAL_URL, UPI_ID, UPI_PAYEE_NAME, SUPPORT_QR_SECRET, SUPPORT_QR_PATH)
 from db import (
     init_db, get_db, insert_subscriber, get_subscriber_by_email,
     confirm_subscriber, delete_subscriber, delete_subscriber_by_token, get_subscriber_count,
@@ -27,9 +32,15 @@ from db import (
 from admin_auth import require_role, hash_password
 
 app = Flask(__name__, template_folder="templates")
-app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 3600  # 1 hour static file cache
+app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0  # No caching for development
 init_db()
 init_flagged_items_table()
+
+
+@app.context_processor
+def inject_support_url():
+    """Expose the donation config to public templates."""
+    return {"support_url": SUPPORT_URL}
 
 
 @app.after_request
@@ -75,6 +86,29 @@ def _subscriber_from_token(token):
     ).fetchone()
     conn.close()
     return row
+
+
+def _issue_support_token():
+    conn = get_db()
+    token = secrets.token_urlsafe(32)
+    expires_at = int(time.time()) + 300  # 5 min
+    conn.execute("INSERT INTO support_qr_tokens (token, created_at, expires_at) VALUES (?, ?, ?)", 
+                 (token, int(time.time()), expires_at))
+    conn.commit()
+    conn.close()
+    return token
+
+
+def _verify_support_token(token):
+    conn = get_db()
+    row = conn.execute("SELECT expires_at, used FROM support_qr_tokens WHERE token = ?", (token,)).fetchone()
+    if not row or row["used"] or row["expires_at"] < time.time():
+        conn.close()
+        return False
+    conn.execute("UPDATE support_qr_tokens SET used = 1 WHERE token = ?", (token,))
+    conn.commit()
+    conn.close()
+    return True
 
 
 def _client_ip():
@@ -145,9 +179,9 @@ def require_same_origin(f):
 _CSP = (
     "default-src 'self'; "
     "script-src 'self' 'unsafe-inline'; "
-    "style-src 'self' 'unsafe-inline'; "
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
     "img-src 'self' data: https:; "
-    "font-src 'self'; "
+    "font-src 'self' https://fonts.gstatic.com; "
     "connect-src 'self'; "
     "frame-src 'self'; "
     "frame-ancestors 'self'; "
@@ -170,6 +204,38 @@ def add_security_headers(response):
 @app.route("/")
 def home():
     return render_template("landing.html")
+
+
+@app.route("/support")
+def support():
+    return render_template("support.html", paypal_url=PAYPAL_URL, upi_id=UPI_ID, upi_payee_name=UPI_PAYEE_NAME)
+
+
+@app.route("/api/support/upi-qr/reveal", methods=["POST"])
+@require_same_origin
+def api_support_upi_reveal():
+    cl_ip = _client_ip()
+    if cl_ip and rate_limit_check(f"support-qr-ip:{cl_ip}", 10, 3600):
+        return jsonify({"message": "Too many requests."}), 429
+    token = _issue_support_token()
+    return jsonify({"token": token})
+
+
+@app.route("/api/support/upi-qr/img/<token>.png")
+def api_support_upi_img(token):
+    if not _verify_support_token(token):
+        return "Invalid or expired", 404
+    
+    if not os.path.exists(SUPPORT_QR_PATH):
+        return "QR not found", 404
+    
+    with open(SUPPORT_QR_PATH, 'rb') as f:
+        img_data = f.read()
+    
+    resp = Response(img_data, mimetype="image/jpeg")
+    resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    return resp
 
 
 @app.route("/api/subscribe", methods=["POST"])

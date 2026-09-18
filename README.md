@@ -301,6 +301,11 @@ ADMIN_TELEGRAM_CHAT_ID=
 # Optional: webhook secret. If set, pass it as secret_token when calling
 # setWebhook and the callback verifies the X-Telegram-Bot-Api-Secret-Token header.
 TELEGRAM_WEBHOOK_SECRET=
+
+# Optional: external support/donation page (Ko-fi / Buy Me a Coffee).
+# When set, a support card is added to the newsletter email and the Ko-fi
+# overlay widget loads on public site pages (not preferences/admin). Leave empty to disable.
+SUPPORT_URL=https://ko-fi.com/halaltechnews
 ```
 
 An `.env.example` template is committed; never commit `.env` itself.

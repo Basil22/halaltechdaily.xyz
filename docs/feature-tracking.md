@@ -69,4 +69,4 @@
 - [ ] Token rotation — stateless HMAC (secret + period window), self-rotating, grace period, no DB writes needed
 - [ ] Cleanup md files — separate repo for docs, keep newsletter repo only for code
 - [ ] Cleanup of pending subscribers — remove subscribers who registered but didn't complete double opt-in verification (unverified subs clutter DB, no delivery value)
-- [ ] "Buy me a coffee" donation section — optional subscriber donation for those who value the newsletter; simple link/button, no paywall gating
+- [x] "Buy me a coffee" donation section — optional subscriber donation for those who value the newsletter; simple link/button, no paywall gating

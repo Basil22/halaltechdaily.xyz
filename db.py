@@ -5,7 +5,9 @@ from config import DB_PATH
 
 
 def get_db():
-    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
+    db_dir = os.path.dirname(DB_PATH)
+    if db_dir:
+        os.makedirs(db_dir, exist_ok=True)
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     return conn
@@ -127,6 +129,14 @@ def init_db():
                 CHECK(status IN ('new', 'read', 'resolved', 'rejected')),
             created_at INTEGER NOT NULL,
             reviewed_at INTEGER
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS support_qr_tokens (
+            token TEXT PRIMARY KEY,
+            created_at INTEGER NOT NULL,
+            expires_at INTEGER NOT NULL,
+            used INTEGER NOT NULL DEFAULT 0
         )
     """)
     conn.commit()
