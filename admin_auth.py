@@ -1,6 +1,7 @@
 """admin_auth.py — Role-based authentication for admin routes."""
 
 import bcrypt
+import hmac
 from functools import wraps
 from flask import request, Response
 
@@ -12,6 +13,20 @@ ROLE_HIERARCHY = {
     "moderator": 1,
     "admin": 2,
 }
+
+_DUMMY_HASH = None
+
+
+def _dummy_hash() -> str:
+    """A valid bcrypt hash for a throwaway password.
+
+    When a username does not exist we still run a bcrypt comparison so the
+    response time matches a real password check (username oracle hardening).
+    """
+    global _DUMMY_HASH
+    if _DUMMY_HASH is None:
+        _DUMMY_HASH = hash_password("timing-equalizer-dummy-password")
+    return _DUMMY_HASH
 
 
 def hash_password(password: str) -> str:
@@ -45,9 +60,13 @@ def get_current_admin():
     conn.close()
 
     if not row:
+        # Equalize timing with a dummy bcrypt check so a missing username is
+        # indistinguishable from a wrong password.
+        verify_password(auth.password, _dummy_hash())
         return None
 
     if not row["is_active"]:
+        verify_password(auth.password, _dummy_hash())
         return None
 
     if not verify_password(auth.password, row["password_hash"]):
@@ -96,7 +115,8 @@ def require_role(required_role: str):
             auth = request.authorization
             if (
                 auth and auth.username and auth.password
-                and auth.username == ADMIN_USER and auth.password == ADMIN_PASS
+                and hmac.compare_digest(auth.username, ADMIN_USER)
+                and hmac.compare_digest(auth.password, ADMIN_PASS)
             ):
                 conn = get_db()
                 admin_count = conn.execute("SELECT COUNT(*) FROM admin_users").fetchone()[0]
