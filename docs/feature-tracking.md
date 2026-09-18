@@ -1,5 +1,5 @@
 # Halal Tech Daily — Feature Tracking
-# Last updated: June 15, 2026
+# Last updated: September 18, 2026
 
 ## Deployment Workflow (MANDATORY — NO EXCEPTIONS)
 1. Create feature branch
@@ -12,68 +12,30 @@
 ⚠️ **NEVER push directly to main or deploy to production without Basil's explicit approval. No exceptions — not even for "small" fixes.**
 
 ## Infrastructure
-- [x] Landing page + signup + double opt-in
-- [x] Flask + Gunicorn + Nginx + SSL
-- [x] Resend email delivery
-- [x] Content pipeline (5+ sources) + halal filter
-- [x] Telegram Admin Bot (@halal_tech_admin_bot)
-- [x] Telegram Admin "Get Send Report" button — date picker, per-region breakdown
-- [x] EC2 24/7 — AWS scheduler deleted
-- [x] Staging workflow (port 8081)
-- [x] "What's New" section in email
 - [ ] Static landing page on S3/CloudFront (site stays up when EC2 is off)
 - [ ] PostgreSQL via RDS (managed DB with automated backups)
 - [ ] Search functionality
 - [ ] API rate limiting
 
 ## Community Features
-- [x] Subscriber preferences (topic + source toggles)
-- [x] Community flagging system
-- [x] Archive page for past editions
 - [ ] Muslim Creator of the Week — spotlight section
 - [ ] Discord channel news source
 
-## Bugs
-- [x] Muslim Tech Wire RSS feed is dead — replaced with 5 active Muslim/MENA news sources (Islamic Voice, The Islamic Information, Islam Awareness, Muslim Matters, Islamic College). Muslim Tech Wire disabled in DB.
-- [x] Community approved sources not fetched by pipeline — pipeline now uses dynamic `newsletter_sources` table. All 20 sources (9 default + 11 community) fetched automatically.
-- [x] Archive page shows per-user article personalization — fixed June 13
-- [x] Yesterday's news in today's mail — RSS feeds now filter to last 24h only (fixed June 14)
-- [x] What's New "Manage preferences" broken — duplicated token in URL `?token=xxx?token=xxx` (fixed June 14)
-- [x] What's New box appearing in next day's mail — expires_at timestamp corrected (fixed June 14)
-
-## Sources
-- [x] Dynamic sources from DB — `newsletter_sources` table with `is_community`, `status`, `fetch_limit` columns
-- [x] Replaced hardcoded sources list in pipeline.py with `get_all_active_sources()`
-- [x] Sources cleanup — disabled dead Muslim Tech Wire + Y Combinator, fixed 6 community source URLs, removed test entries
-- [x] Added 5 Muslim/MENA news sources with 2-week fetch window (limit 10-15)
-- [x] Matrimonial filter — `FILTERED_TITLE_KEYWORDS` added to haram_keywords.py (wanted groom/bride, matrimonial, matchmaking, etc.)
-- [x] What's New expiration — only shows in today's mail, expires end of day IST
-
 ## Content & Curation
-- [x] Region-based send times — 8:30 AM per subscriber's region
-- [x] RSS date filtering — only articles from last 24h included in newsletter
 - [ ] Region-based curation — tag sources by region, 2x weight
 - [ ] RSS feed — static feed.xml, full content per item, feed discovery tag
 
 ## Delivery Channels
-- [x] Email (Resend)
 - [ ] RSS feed — static feed.xml, full content per item, feed discovery tag
 - [ ] Telegram newsletter delivery
 - [ ] WhatsApp newsletter delivery
 
-## Admin & Roles
-- [x] Admin page (HTTP Basic Auth)
-- [x] Telegram inline Approve/Reject buttons
-- [x] Admin roles system:
-  - Admin (full access + user management)
-  - Moderator (sources, flags, community approvals — no PII)
-  - Viewer (dashboard stats only)
-  - `/admin/users` page for managing admin accounts
-  - bcrypt password hashing, role-based access control
-
 ## Analytics
 - [ ] Email open/click tracking — click-through rate per source, topic, and article; weekly + monthly admin report
 - [ ] Per-subscriber engagement score — identify most/least engaged readers over time
+
+## Feedback
+- [ ] Attach feedback to the reporting subscriber's token when submitted from a personalized email link (currently optional free-text email field only)
 
 ## Security
 - [ ] Weekly API key rotation — cron reminder to rotate keys every 7 days
@@ -105,7 +67,6 @@
 - [ ] Subscriber frequency selection — dropdown: daily, every 2 days, weekly, monthly (frequency open to discussion)
 - [ ] Data visibility control — admin data button/filter; lesser roles cannot see subscriber data
 - [ ] Token rotation — stateless HMAC (secret + period window), self-rotating, grace period, no DB writes needed
-- [ ] Modify the read me file — update README.md to reflect current architecture (sources, pipeline, RBAC)
 - [ ] Cleanup md files — separate repo for docs, keep newsletter repo only for code
 - [ ] Cleanup of pending subscribers — remove subscribers who registered but didn't complete double opt-in verification (unverified subs clutter DB, no delivery value)
 - [ ] "Buy me a coffee" donation section — optional subscriber donation for those who value the newsletter; simple link/button, no paywall gating

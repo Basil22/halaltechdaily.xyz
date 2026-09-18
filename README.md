@@ -1,4 +1,4 @@
-# ☀️ Halal Tech Daily
+# Halal Tech Daily
 
 A daily tech newsletter curated through an ethical lens — no crypto shilling, no gambling, no clickbait, no haram content. Built for the ummah, one newsletter at a time.
 
@@ -16,7 +16,9 @@ A daily tech newsletter curated through an ethical lens — no crypto shilling, 
 - [Deployment](#deployment)
 - [Configuration](#configuration)
 - [Database Schema](#database-schema)
-- [Email Template](#email-template)
+- [Email Design](#email-design)
+- [Dark Mode](#dark-mode)
+- [Telegram Admin Bot](#telegram-admin-bot)
 - [Cron Jobs](#cron-jobs)
 - [Security](#security)
 - [Backup](#backup)
@@ -25,20 +27,26 @@ A daily tech newsletter curated through an ethical lens — no crypto shilling, 
 
 ## What It Is
 
-Halal Tech Daily is a daily newsletter that aggregates tech news from 10+ sources, filters out haram content (crypto, gambling, adult, movies/TV), and delivers a clean, curated email every morning at 8:30 AM IST.
+Halal Tech Daily aggregates tech news from 20+ active sources (RSS, Hacker News API, and community-submitted feeds), filters out haram content (crypto, gambling, adult, movies/TV, matrimonial matchmaking, etc.), and delivers a cleanly curated, region-timed email every morning at 8:30 AM in each subscriber's timezone.
 
 **Features:**
-- 📰 Daily curated tech news from 10 sources
-- 🚫 Automatic haram content filtering (keywords + community flagging)
-- 🌙 Muslim Tech Spotlight section
-- 📖 Daily hadith in every email
-- ⚙️ Subscriber preferences (topic toggles + source toggles)
-- 🏷️ Community flagging — readers can flag sources/topics as haram
-- 🌐 Community sources — subscribers can submit sources, admin approves them, others can opt-in
-- 🕐 Timezone-aware delivery time display on landing page
-- 📱 Mobile-responsive light-themed email design (editorial serif typography, emoji-free)
-- 🔐 Double opt-in subscription flow
-- 🛡️ Admin dashboard for subscriber + flag + community source management
+
+- **Daily news** — curated tech news from 20+ sources (9 defaults + approved community sources)
+- **Halal filter** — automatic haram content filtering (keywords + community flagging)
+- **Muslim Tech Spotlight** — featured section in every edition
+- **Daily hadith** — in every email (plus special Friday hadith + Quran block)
+- **Region-aware delivery** — each subscriber receives the newsletter around 8:30 AM in their own region/timezone (10 regions)
+- **Subscriber preferences** — topic toggles + source toggles, region, per-source limits
+- **Community flagging** — readers can flag sources/topics as haram
+- **Community sources** — subscribers submit sources, admins approve, others opt-in
+- **Archive page** — past editions grouped by month
+- **User feedback** — public feedback form + admin review queue, and a `/feedbacks` Telegram command
+- **Dark mode** — automatic (follows device/browser theme) + manual toggle, persisted per visitor
+- **Timezone-aware delivery** — delivery time display on landing page
+- **Emoji-free design** — mobile-responsive light-themed email (editorial serif typography)
+- **Double opt-in** — subscription flow with SHA256 token auth
+- **Admin dashboard** — role-based access control, rate-limited public APIs, bcrypt-hashed admin accounts
+- **Telegram admin bot** — `/report` send reports, `/feedbacks`, inline Approve/Reject buttons for flag and community-source reviews
 
 ---
 
@@ -54,9 +62,10 @@ Halal Tech Daily is a daily newsletter that aggregates tech news from 10+ source
 | **Email Service** | Resend API |
 | **SSL** | Let's Encrypt (Certbot) |
 | **RSS Parsing** | feedparser |
-| **Frontend** | Jinja2 templates, vanilla HTML/CSS |
-| **Scheduling** | Hermes cron (pipeline), systemd (service) |
-| **Hosting** | AWS EC2 t3.micro |
+| **Auth** | bcrypt (admin accounts), SHA256 subscriber tokens |
+| **Frontend** | Jinja2 templates, vanilla HTML/CSS/JS |
+| **Scheduling** | Hermes cron (region pipeline runs), systemd (service) |
+| **Hosting** | AWS EC2 t3.micro, 24/7 |
 | **OS** | Amazon Linux 2023 |
 | **DNS** | GoDaddy |
 | **Version Control** | GitHub (`Basil22/halaltechdaily.xyz`) |
@@ -67,30 +76,51 @@ Halal Tech Daily is a daily newsletter that aggregates tech news from 10+ source
 
 ```
 newsletter/
-├── app.py                      # Flask app — all web routes
+├── app.py                      # Flask app — all web routes, Telegram webhook
 ├── pipeline.py                 # Newsletter pipeline — fetch, filter, build, send
-├── db.py                       # Database helpers — subscribers, preferences, flags
+├── db.py                       # Database helpers + schema (all tables)
 ├── config.py                   # Loads .env config
+├── admin_auth.py               # Role-based auth (viewer/moderator/admin), bcrypt
+├── admin_notifier.py           # Telegram notifications for pending reviews
+├── email_design.py             # Email HTML builder (design tokens, sections, footer)
+├── email_templates/
+│   └── newsletter.html         # Reference email shell (light theme, mobile-responsive)
+├── seed_sources.py             # Seeds the default sources into newsletter_sources
+├── migrate_sources.py          # One-off migration for the unified sources table
 ├── gen_preview.py              # Regenerates preview.html with live data
+├── staging.sh                  # Staging server on port 8081 (test before deploy)
+├── run_newsletter.sh           # Runs the pipeline for one region (cron entrypoint)
 ├── newsletter.service          # systemd service file (Gunicorn)
 ├── subscribers.db              # SQLite database (gitignored)
 ├── .env                        # Secrets — API keys, passwords (gitignored)
-├── email_templates/
-│   └── newsletter.html         # Reference email shell (light theme, mobile-responsive)
 ├── templates/
-│   ├── landing.html            # Homepage — signup form with source list
+│   ├── landing.html            # Homepage — signup form (region + email)
 │   ├── success.html            # Post-signup confirmation page
-│   ├── unsubscribe.html        # Unsubscribe page
-│   ├── preferences.html        # Subscriber preferences (topics, sources, flagging)
-│   ├── admin.html              # Admin dashboard — subscriber list
+│   ├── unsubscribe.html        # Unsubscribe page (token protected)
+│   ├── unsubscribed.html       # Confirmation after unsubscribing
+│   ├── preferences.html        # Subscriber preferences (topics, sources, region, flag, add source)
+│   ├── feedback.html           # Public feedback form
+│   ├── archive.html            # Archive listing grouped by month/year
+│   ├── archive_detail.html     # Single archived edition
+│   ├── sample.html             # Newsletter preview (live, read-only footer)
+│   ├── admin.html              # Admin dashboard — stats + subscriber lists
+│   ├── admin_users.html        # Admin — account management (admin role only)
 │   ├── admin_flags.html        # Admin — flag review queue
-│   ├── admin_sources.html      # Admin — custom sources list
-│   └── sample.html             # Preview page wrapper
+│   ├── admin_sources.html      # Admin — all sources (toggle active/disabled)
+│   ├── admin_add_source.html   # Admin — add a source manually + review pending community sources
+│   └── admin_feedback.html     # Admin — feedback review queue
+├── static/
+│   ├── style.css               # Design-token stylesheet (light + dark themes)
+│   └── theme.js                # Dark mode toggle + persistence
 ├── data/
 │   ├── hadiths.py              # Collection of hadiths (rotated daily)
+│   ├── friday.py               # Friday-specific hadith, Quran verses, blessings
 │   └── haram_keywords.py       # Blocked keywords + halal filter logic
 ├── preview.html                # Auto-generated preview (regen via gen_preview.py)
-└── HOSTING.md                  # Hosting architecture document
+├── requirements.txt            # Python dependencies
+├── docs/                       # Architecture, feature-tracking, workflows
+├── HOSTING.md                  # Hosting architecture document
+└── tools/                      # Helper scripts
 ```
 
 ---
@@ -101,41 +131,54 @@ newsletter/
 
 | Route | Method | Description |
 |-------|--------|-------------|
-| `/` | GET | Landing page — signup form with source list |
+| `/` | GET | Landing page — signup form with region selector |
 | `/confirm?token=...` | GET | Email confirmation page (double opt-in) |
-| `/unsubscribe` | GET | Unsubscribe page |
-| `/preview` | GET | Newsletter preview (read-only, links stripped) |
-| `/preferences?token=...` | GET | Subscriber preferences page (topics, sources, flagging) |
+| `/unsubscribe?token=...` | GET | Unsubscribe page (token required) |
+| `/preferences?token=...` | GET | Subscriber preferences (topics, sources, region, flagging) |
+| `/feedback` | GET | Public feedback form (category + optional email + message) |
+| `/archive` | GET | Archive listing of past editions grouped by month |
+| `/archive/<date_str>` | GET | Single archived edition (e.g. `June 05, 2026`) |
+| `/preview` | GET | Newsletter preview (live data, footer read-only, links open new tab) |
+| `/robots.txt` | GET | Robots policy (disallows `/admin`, `/api/`, private pages) |
 
 ### API Routes
 
 | Route | Method | Auth | Description |
 |-------|--------|------|-------------|
-| `/api/subscribe` | POST | Public | Submit email for subscription (sends confirmation email) |
-| `/api/unsubscribe` | POST | Public | Unsubscribe by email |
+| `/api/subscribe` | POST | Public + rate-limited | Submit email + region for subscription (generic anti-enumeration reply) |
+| `/api/unsubscribe` | POST | Token | Unsubscribe by token (never email-only) |
 | `/api/subscribers/count` | GET | Public | Returns `{"count": N}` of confirmed subscribers |
 | `/api/preferences?token=...` | GET | Token | Get subscriber preferences |
-| `/api/preferences` | POST | Token | Update subscriber preferences |
-| `/api/custom-source/check` | POST | Token | Submit a custom source URL (goes to pending for admin approval) |
+| `/api/preferences` | POST | Token | Update subscriber preferences (topics, sources, region) |
+| `/api/custom-source/check` | POST | Token + rate-limited | Validate + submit a custom source URL (goes to pending) |
 | `/api/community-sources?token=...` | GET | Token | Get approved community sources for the subscriber |
-| `/api/flag` | POST | Token | Flag a source or topic as haram |
+| `/api/flag` | POST | Token + rate-limited | Flag a source or topic as haram |
+| `/api/feedback` | POST | Public + rate-limited | Submit user feedback (10/IP/hour) |
+| `/api/telegram/callback` | POST | Webhook secret | Telegram bot updates (commands + inline callbacks) |
 
 ### Admin Routes
 
-| Route | Method | Auth | Description |
-|-------|--------|------|-------------|
-| `/admin` | GET | HTTP Basic Auth | Subscriber dashboard — list, export, manage |
-| `/admin/flags` | GET | HTTP Basic Auth | Flag review queue — approve/reject community flags |
-| `/admin/flags/review` | POST | HTTP Basic Auth | Approve or reject a flagged item |
-| `/admin/sources` | GET | HTTP Basic Auth | Custom sources list (subscriber-added) |
-| `/admin/community-sources` | GET | HTTP Basic Auth | Community sources — review pending submissions |
-| `/admin/community-sources/review` | POST | HTTP Basic Auth | Approve or reject a community source submission |
+| Route | Method | Min Role | Description |
+|-------|--------|----------|-------------|
+| `/admin` | GET | viewer | Dashboard — subscriber stats + confirmed/pending lists |
+| `/admin/sources` | GET | moderator | All sources — toggle active/disabled |
+| `/admin/sources/toggle` | POST | moderator | Enable/disable a source |
+| `/admin/community-sources` | GET | moderator | Community sources — review pending submissions |
+| `/admin/community-sources/add` | POST | moderator | Add a source manually |
+| `/admin/community-sources/review` | POST | moderator | Approve or reject a community source |
+| `/admin/flags` | GET | moderator | Flag review queue — approve/reject |
+| `/admin/flags/review` | POST | moderator | Approve or reject a flagged item |
+| `/admin/feedback` | GET | moderator | Feedback review queue with status filters |
+| `/admin/feedback/<id>/review` | POST | moderator | Mark feedback read/resolved/rejected |
+| `/admin/users` | GET | admin | Admin account management |
+| `/admin/users/add` | POST | admin | Create an admin account |
+| `/admin/users/<id>/delete` | POST | admin | Delete an admin account |
 
 ### Query Parameters
 
-- `token` — SHA256 subscriber token (used in preferences, flagging, confirmation)
-- `email` — Subscriber email (alternative to token in some routes)
-- `#flag` — Anchor to auto-open flag form on preferences page
+- `token` — SHA256 subscriber token, used everywhere subscriber identity is needed (never rely on bare email)
+- `region` — Delivery region captured at signup and editable in preferences
+- `#flag` — Anchor to auto-open the flag form on the preferences page
 
 ---
 
@@ -143,45 +186,52 @@ newsletter/
 
 ### Subscription Flow
 
-1. User enters email on landing page → `POST /api/subscribe`
-2. System generates SHA256 token, stores subscriber as unconfirmed
-3. Confirmation email sent via Resend with `halaltechdaily.xyz/confirm?token=...`
-4. User clicks link → subscriber marked as `confirmed = 1`
-5. User redirected to preferences page to customize topics
+1. User enters email + region on landing page → `POST /api/subscribe`
+2. System generates a SHA256 token, stores an unconfirmed subscriber
+3. A confirmation email is sent with `halaltechdaily.xyz/confirm?token=...`
+4. User clicks the link → subscriber marked `confirmed = 1`
+5. User is redirected to preferences to customize topics/sources/region
+6. Public subscribe/unsubscribe/flag/feedback endpoints are rate-limited and reply generically so they never reveal whether an address exists
 
-### Newsletter Pipeline (Daily, 8:30 AM IST)
+### Newsletter Pipeline (runner: `run_newsletter.sh "Region"`)
 
 ```
-Fetch → Filter → Deduplicate → Categorize → Build Email → Send
+Fetch → Filter → Deduplicate → Round-Robin → Flag Filter → Categorize → Build Email → Send
 ```
 
-1. **Fetch** — Pulls from 10 sources: Hacker News, TechCrunch, Ars Technica, Lobste.rs, Inc42, The Verge, Wired, Rest of World, Muslim Tech Wire, Fintechnews ME
-2. **Filter** — Removes articles matching haram keywords (crypto, gambling, adult, movies/TV, etc.)
-3. **Deduplicate** — By URL across all sources
-4. **Round-Robin** — Fair distribution: picks one article from each source in rotation until 20 articles selected
-5. **Flag Filter** — Removes articles from community-flagged sources or matching flagged topic keywords
-6. **Categorize** — AI & Agents, Startups, MENA & Asia, Dev Tools, Security, Big Tech, Cloud, General
-7. **Build Email** — Dark-themed HTML with sections, Muslim Tech Spotlight, daily hadith, personalized footer links
-8. **Send** — Via Resend API to all confirmed subscribers with their topic preferences applied
+1. **Fetch** — Pulls from all active sources in the `newsletter_sources` table (RSS feeds, Hacker News API, community sources). RSS articles are filtered to the last 24 hours only.
+2. **Filter** — Removes articles matching haram keywords (crypto, gambling, adult, movies/TV, matrimonial matchmaking, etc.) via `data/haram_keywords.py`.
+3. **Deduplicate** — By URL across all sources.
+4. **Round-Robin** — Fair distribution — one article per source in rotation until the category targets are filled.
+5. **Flag Filter** — Drops articles from community-flagged sources or matching flagged topic keywords.
+6. **Categorize** — AI & Agents, Startups & Funding, MENA & Asia Tech, Dev Tools & Engineering, Security, Big Tech, Cloud & Infrastructure, General Tech.
+7. **Build Email** — Light-themed editorial HTML via `email_design.py`: What's New banner, spotlight, per-category sections, daily hadith (+ Friday block), personalized footer.
+8. **Send** — Via Resend to all confirmed subscribers in the target region, with their topic/source prefs applied.
+
+Regions are sent independently: the cron invokes one `run_newsletter.sh "Region"` per region at its 8:30 AM window. A `.sent_today.json` marker and the `newsletter_sends` table prevent duplicate sends.
 
 ### Community Flagging Flow
 
-1. Reader clicks "Flag Content" in email footer → goes to `/preferences?token=...#flag`
-2. Submits flag form: type (source/topic) + value + reason
-3. Flag stored in `flagged_items` table with status `pending`
-4. Admin reviews at `/admin/flags` → approves or rejects
-5. Approved flags automatically block future articles from that source or matching that keyword
+1. Reader clicks "Flag Content" in the email footer → `/preferences?token=...#flag`
+2. Submits flag: type (source/topic) + value + reason
+3. Flag stored in `flagged_items` with status `pending`
+4. Admin reviews at `/admin/flags` (or approves/rejects inline via the Telegram bot)
+5. Approved flags automatically block future articles from that source or keyword
 
 ### Community Sources Flow
 
-1. Subscriber enters a URL in "Add Custom Source" on preferences page
-2. System validates the URL (RSS or webpage) → adds to `custom_sources` with status `pending`
-3. Submitter gets a confirmation that the source is under review
-4. Admin reviews pending submissions at `/admin/community-sources`
-5. Admin approves or rejects the source
-6. Once approved, the source appears in **Community Sources** section for ALL subscribers
-7. Community sources are **disabled by default** for other subscribers — they must opt-in via preferences
-8. The original submitter keeps it enabled for themselves automatically
+1. Subscriber enters a URL in "Add Custom Source" on the preferences page (validated, rate-limited)
+2. Source is added to `custom_sources` / `newsletter_sources` with status `pending`
+3. Admin reviews pending submissions at `/admin/community-sources` (or via Telegram inline buttons)
+4. Once approved, the source joins the shared pool — visible to all subscribers, **off by default** unless the submitter or a subscriber opts in
+5. The original submitter keeps it enabled automatically
+
+### Feedback Flow
+
+1. Reader clicks "Report Issue" in the email footer or landing page footer (or visits `/feedback`)
+2. Submits category + optional email + message (`/api/feedback`, 10/IP/hour)
+3. Admin reviews at `/admin/feedback` — New/Read/Resolved/Rejected filters with counts
+4. Admin can also pull feedback via the Telegram bot (`/feedbacks`, `feedbacks all`)
 
 ---
 
@@ -189,9 +239,9 @@ Fetch → Filter → Deduplicate → Categorize → Build Email → Send
 
 ### Server
 
-- **AWS EC2 t3.micro** (2 vCPU, 1 GB RAM, Amazon Linux 2023)
-- **Nginx** on port 80/443 → reverse proxies to Gunicorn on 127.0.0.1:8080
-- **Gunicorn** runs Flask app with 2 workers
+- **AWS EC2 t3.micro** (2 vCPU, 1 GB RAM, Amazon Linux 2023) — running 24/7
+- **Nginx** on ports 80/443 → reverse proxies to Gunicorn on 127.0.0.1:8080
+- **Gunicorn** runs the Flask app with 2 workers
 - **systemd** service (`newsletter.service`) auto-starts Gunicorn on boot
 - **Let's Encrypt** SSL via Certbot with auto-renewal
 
@@ -202,13 +252,17 @@ Fetch → Filter → Deduplicate → Categorize → Build Email → Send
 | `@` | A | EC2 Elastic IP |
 | `www` | CNAME | halaltechdaily.xyz |
 
-### Schedule
+### Staging Workflow (MANDATORY — NO EXCEPTIONS)
 
-| Time (IST) | Event |
-|------------|-------|
-| 8:00 AM | EC2 boots, systemd starts Flask + Nginx |
-| 8:30 AM | Newsletter pipeline runs |
-| 12:00 AM | EC2 stops |
+Every feature is tested on staging **before** production:
+
+1. Create a feature branch
+2. Test on EC2 port 8081 — `./staging.sh start`
+3. Basil tests and explicitly approves
+4. Create PR on GitHub → merge to main
+5. Deploy to production (port 8080) — `sudo systemctl restart newsletter`
+
+> **Never push directly to main, and never deploy to production without Basil's explicit approval.** See `docs/staging-workflow.md`.
 
 ### How to Deploy Changes
 
@@ -239,26 +293,56 @@ FROM_EMAIL=newsletter@halaltechdaily.xyz
 DOMAIN=halaltechdaily.xyz
 ADMIN_USER=admin
 ADMIN_PASS=<secure-password>
+
+# Telegram Admin Bot (optional)
+ADMIN_TELEGRAM_BOT_TOKEN=
+ADMIN_TELEGRAM_CHAT_ID=
+
+# Optional: webhook secret. If set, pass it as secret_token when calling
+# setWebhook and the callback verifies the X-Telegram-Bot-Api-Secret-Token header.
+TELEGRAM_WEBHOOK_SECRET=
 ```
+
+An `.env.example` template is committed; never commit `.env` itself.
 
 ### Haram Keywords
 
-Edit `data/haram_keywords.py` to add/remove blocked keywords. The `is_halal_friendly()` function checks both title and summary against the blocklist.
+Edit `data/haram_keywords.py` to add/remove blocked keywords. `is_halal_friendly()` checks both title and summary, and `FILTERED_TITLE_KEYWORDS` catches matrimonial/matchmaking listings.
 
 ### Hadiths
 
-Edit `data/hadiths.py` to add/remove hadiths. One is selected per day based on day-of-year rotation.
+Edit `data/hadiths.py` (daily rotation) and `data/friday.py` (Friday-specific hadith + Quran). One daily hadith is picked per day.
+
+### Sources
+
+The default source list lives in `seed_sources.py` (10 sources: Hacker News, TechCrunch, Ars Technica, Lobste.rs, Inc42, The Verge, Wired, Rest of World, Muslim Tech Wire, Fintechnews ME). The pipeline reads **all** active sources from the `newsletter_sources` table — including approved community sources and the 5 added Muslim/MENA sources. Enable/disable any source from `/admin/sources`.
+
+### What's New Banner
+
+`WHATS_NEW` in `pipeline.py` controls the announcement banner in the email — set `title`, `description`, `link_url`, `link_text`, and `expires_at` (UTC). Once the timestamp passes, the banner auto-disables.
 
 ### Email Design
 
-The email is assembled at runtime by `email_design.py` (design tokens, masthead, article grids,
-hadith/friday/spotlight blocks, footer) via `pipeline.build_email()`. `email_templates/newsletter.html`
-is a reference-only shell that mirrors the same layout. All styles are inline (email-client safe),
-mobile responsive via the single `@media` rule.
+The email is assembled at runtime by `email_design.py` (design tokens, masthead, What's New, spotlight, article grids, hadith/Friday blocks, footer) via `pipeline.build_email()`. `email_templates/newsletter.html` is a reference-only shell. All styles are inline (email-client safe) with a mobile-responsive `@media` rule. **Edit the email only through `email_design.py`.**
 
 ---
 
 ## Database Schema
+
+Tables created by `init_db()` in `db.py`:
+
+| Table | Purpose |
+|-------|---------|
+| `admin_users` | Admin accounts — bcrypt password hash, role (`viewer`/`moderator`/`admin`), active flag |
+| `subscribers` | Subscribers — email, SHA256 token, region, confirmed status, timestamps |
+| `subscriber_preferences` | Topic/source toggle rows per subscriber (`preference_type`, `preference_key`, `enabled`) |
+| `custom_sources` | Subscriber-submitted sources with admin approval status |
+| `newsletter_sources` | Unified source pool — name, URL, type (`rss`/`hn`/`api`), fetch limit, community flag, status (`active`/`disabled`/`pending`) |
+| `newsletter_archive` | Past editions — date, full HTML, article count |
+| `newsletter_sends` | Send log per subscriber per region per date (+ status/errors) |
+| `flagged_items` | Community haram flags with review status |
+| `rate_limits` | Sliding-window rate limit counters |
+| `feedback` | User feedback submissions with review status |
 
 ### `subscribers` Table
 
@@ -266,60 +350,73 @@ mobile responsive via the single `@media` rule.
 |--------|------|-------------|
 | `id` | INTEGER PK | Auto-increment ID |
 | `email` | TEXT UNIQUE | Subscriber email |
-| `name` | TEXT | Optional name |
 | `token` | TEXT | SHA256 token for URL auth |
+| `region` | TEXT | Delivery region (10 supported) |
 | `confirmed` | INTEGER | 0 = pending, 1 = confirmed |
 | `created_at` | INTEGER | Unix timestamp |
 | `confirmed_at` | INTEGER | Unix timestamp |
 
-### `preferences` Table
-
-| Column | Type | Description |
-|--------|------|-------------|
-| `subscriber_id` | INTEGER FK | Links to subscribers.id |
-| `pref_key` | TEXT | e.g. `topic_ai`, `source_techcrunch` |
-| `pref_value` | TEXT | `1` (enabled) or `0` (disabled) |
-
-### `flagged_items` Table
+### `admin_users` Table
 
 | Column | Type | Description |
 |--------|------|-------------|
 | `id` | INTEGER PK | Auto-increment ID |
-| `subscriber_id` | INTEGER FK | Who submitted the flag |
-| `flag_type` | TEXT | `source` or `topic` |
-| `flag_value` | TEXT | Domain or keyword |
-| `reason` | TEXT | Why it was flagged |
-| `status` | TEXT | `pending`, `approved`, `rejected` |
+| `username` | TEXT UNIQUE | Login name |
+| `password_hash` | TEXT | bcrypt hash (12 rounds) |
+| `role` | TEXT | `viewer`, `moderator`, or `admin` |
 | `created_at` | INTEGER | Unix timestamp |
-| `reviewed_at` | INTEGER | Unix timestamp |
-
-### `custom_sources` Table
-
-| Column | Type | Description |
-|--------|------|-------------|
-| `id` | INTEGER PK | Auto-increment ID |
-| `subscriber_id` | INTEGER FK | Who added the source |
-| `source_name` | TEXT | Display name |
-| `source_url` | TEXT | RSS feed or webpage URL |
-| `source_type` | TEXT | `rss` or `page` |
-| `enabled` | INTEGER | 1 = active for this subscriber, 0 = removed |
-| `status` | TEXT | `pending`, `approved`, `rejected` (admin approval workflow) |
-| `created_at` | INTEGER | Unix timestamp |
-| `reviewed_at` | INTEGER | Unix timestamp (when admin reviewed) |
+| `is_active` | INTEGER | 1 = active, 0 = disabled |
 
 ---
 
-## Email Template
+## Email Design
 
-- **Design:** Dark theme (#111 background, #4ade80 green accent, #fbbf24 gold for spotlight)
+- **Design:** Light editorial theme — warm paper background, green accent `#0d7a54`, gold `#a4740c`, plum accents, serif typography, emoji-free
 - **Fonts:** Georgia (body), Inter (headings) — web-safe fallbacks
 - **Responsive:** `@media` queries for screens ≤600px
 - **Sections per email:**
-  - Header with date + tagline
-  - Article categories (AI, Startups, MENA, Dev Tools, Security, Big Tech, Cloud, General)
-  - Muslim Tech Spotlight (articles from Muslim Tech Wire + Fintechnews ME)
-  - Daily Hadith
-  - Footer: Preferences · Flag Content · Unsubscribe · Visit Site
+  - Masthead with date + tagline
+  - What's New banner (configurable)
+  - Muslim Tech Spotlight
+  - Article categories (AI & Agents, Startups & Funding, MENA & Asia Tech, Dev Tools, Security, Big Tech, Cloud & Infrastructure, General)
+  - Daily Hadith (Friday editions add a special hadith + Quran blessing block)
+  - Personalized footer: Preferences · Flag Content · Report Issue · Unsubscribe · Visit Site
+
+---
+
+## Dark Mode
+
+- Every site page supports light and dark themes — driven by design tokens in `static/style.css` (`:root` custom properties; `html { color-scheme: light dark }`).
+- **Auto-detect:** on first visit the site follows the device/browser theme via `prefers-color-scheme`.
+- **Manual toggle:** a fixed sun/moon button (`class="theme-toggle"`) on every page switches themes instantly.
+- **Persistence:** the visitor's explicit choice is stored in `localStorage` key `htd-theme` (`light` | `dark`) and always wins over the OS setting (cascade order: `:root` → `@media (prefers-color-scheme: dark)` → `:root[data-theme="dark"]` → `:root[data-theme="light"]`).
+- A FOUC-blocking inline snippet reads the stored choice before the stylesheet loads, and `static/theme.js` (deferred) drives the toggle + a `matchMedia` listener so auto mode follows live OS changes.
+- Colors were chosen for WCAG AA contrast (text/background ≈ 15.6:1, muted/surface ≈ 5.1:1). The email preview card follows the site theme; the actual email itself stays light.
+
+---
+
+## Telegram Admin Bot
+
+See `docs/telegram-admin-notifications.md` for full setup. The bot:
+
+- Reports pending community sources and flags, with inline **Approve/Reject** buttons (no web login needed)
+- `/report` — newsletter send report (default today, `/report YYYY-MM-DD` for any date)
+- `/feedbacks` — new feedback by default, `/feedbacks all` for everything
+- Webhook payloads are verified via the `TELEGRAM_WEBHOOK_SECRET` header when configured
+
+Registering commands:
+
+```bash
+curl -X POST "https://api.telegram.org/bot<TOKEN>/setWebhook" \
+  -H "Content-Type: application/json" \
+  -d '{"url": "https://<DOMAIN>/api/telegram/callback"}'
+
+curl -X POST "https://api.telegram.org/bot<TOKEN>/setMyCommands" \
+  -H "Content-Type: application/json" \
+  -d '{"commands": [
+        {"command":"report","description":"Get newsletter send report (usage: /report [YYYY-MM-DD])"},
+        {"command":"feedbacks","description":"Get user feedback (usage: /feedbacks [all])"}]}'
+```
 
 ---
 
@@ -327,21 +424,22 @@ mobile responsive via the single `@media` rule.
 
 | Job | Schedule | Description |
 |-----|----------|-------------|
-| Newsletter pipeline | 8:30 AM IST daily | Fetch, filter, build, send newsletter |
+| Newsletter pipeline per region | Each region's 8:30 AM | `./run_newsletter.sh "Region"` for every supported region |
+| Telegram pending-review notifier | Daily (~03:30 UTC) | Alerts admin to pending flags / community sources |
 | GitHub backup | Hourly | Auto-push code to `Basil22/hermes-backup` |
 
 ---
 
 ## Security
 
-- All secrets in `.env` (gitignored) — never hardcoded
-- Admin routes protected by HTTP Basic Auth
-- Subscriber tokens are SHA256 hashes (unguessable)
-- Gunicorn binds to localhost only (127.0.0.1:8080)
-- SSL enforced — all HTTP redirected to HTTPS
-- EC2 security group: ports 80, 443 open; SSH restricted
-- SQLite DB is local only (no network exposure)
-- No PII stored in Notion or external services
+- Admin access uses **role-based access control** (`admin_auth.py`): `admin` (full + user management), `moderator` (sources, flags, feedback, community approvals — no PII), `viewer` (dashboard stats only). Passwords hashed with bcrypt (12 rounds); login failure is timing-hardened against username enumeration.
+- All secrets in `.env` (gitignored) — never hardcoded.
+- Subscriber tokens are SHA256 hashes — unguessable, and unsubscribe is token-only (an email address alone can never remove a subscription).
+- Public endpoints (subscribe, flag, feedback, custom-source check) are rate-limited via the `rate_limits` table and reply generically to prevent enumeration.
+- Gunicorn binds to localhost only (127.0.0.1:8080 / 8081 for staging).
+- SSL enforced — all HTTP redirected to HTTPS; `robots.txt` disallows admin/private paths.
+- SQLite DB is local only (no network exposure).
+- Telegram webhook optionally verified via `TELEGRAM_WEBHOOK_SECRET`.
 
 ---
 
@@ -353,27 +451,24 @@ mobile responsive via the single `@media` rule.
 | Full system snapshot | GitHub `Basil22/hermes-backup` | Hourly (Hermes cron) |
 | Subscriber DB | EC2 local disk only | Not backed up |
 
-> ⚠️ **Note:** `subscribers.db` is only on EC2 disk. If the instance is terminated, subscriber data is lost. Consider migrating to RDS or regular S3 backups as the list grows.
+> **Note:** `subscribers.db` is only on EC2 disk. If the instance is terminated, subscriber data is lost. Consider migrating to RDS or regular S3 backups as the list grows (see `HOSTING.md`).
 
 ---
 
 ## Future Improvements
 
-See **[docs/feature-tracking.md](docs/feature-tracking.md)** for the full consolidated feature checklist.
+See **[docs/feature-tracking.md](docs/feature-tracking.md)** for the full consolidated feature checklist and the mandatory staging workflow.
 
-Completed:
-- [x] Community sources — shared source pool with admin approval
-- [x] Timezone-aware delivery time on landing page
-
-Pending (16 items across 7 categories):
-- Infrastructure: Static landing page (S3/CloudFront), PostgreSQL (RDS), Search, API rate limiting
+Planned / in discussion:
+- Infrastructure: PostgreSQL via RDS, static landing page on S3/CloudFront, search, more advanced API limiting
 - Community: Muslim Creator of the Week, Discord news source
-- Content: Region-based curation
-- Delivery: RSS feed, Telegram, WhatsApp
-- Admin: Role-based access control
-- Analytics: Email open/click tracking
-- Security: Weekly API key rotation, switch to direct provider
+- Content: Region-based curation, configurable pages (What's New toggle, hadith management)
+- Delivery: RSS feed, Telegram/WhatsApp delivery, subscriber frequency selection
+- Admin: Data-visibility controls for limited roles
+- Analytics: Open/click tracking, per-subscriber engagement scores
+- Cleanup: Remove pending (unconfirmed) subscribers automatically + manually
+- Donations: "Buy me a coffee" section
 
 ---
 
-*Built with ❤️ for the ummah. No crypto, no gambling, no noise.*
+*Built with sincerity for the ummah. No crypto, no gambling, no noise.*

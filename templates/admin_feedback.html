@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>User Feedback — Admin</title>
+<script>(function(){try{var t=localStorage.getItem('htd-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();</script>
+<link rel="stylesheet" href="/static/style.css?v=27">
+<script src="/static/theme.js" defer></script>
+</head>
+<body>
+<button type="button" class="theme-toggle" id="theme-toggle" aria-label="Switch to dark mode" aria-pressed="false">
+<svg class="icon-sun" xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+<svg class="icon-moon" xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+</button>
+<div class="container wide">
+    <a href="/admin" class="logout">Logout</a>
+    <h1 style="font-family:var(--serif);">User Feedback</h1>
+    <p class="subtitle">Halal Tech Daily — feedback from readers and visitors</p>
+
+    <div class="stats">
+        <div class="stat-box">
+            <div class="number">{{ total }}</div>
+            <div class="label">Total</div>
+        </div>
+        <div class="stat-box">
+            <div class="number warn">{{ counts['new'] }}</div>
+            <div class="label">New</div>
+        </div>
+        <div class="stat-box">
+            <div class="number blue">{{ counts['read'] }}</div>
+            <div class="label">Read</div>
+        </div>
+        <div class="stat-box">
+            <div class="number">{{ counts['resolved'] }}</div>
+            <div class="label">Resolved</div>
+        </div>
+        <div class="stat-box">
+            <div class="number red">{{ counts['rejected'] }}</div>
+            <div class="label">Rejected</div>
+        </div>
+    </div>
+
+    <div class="filters">
+        <a href="/admin/feedback?status=new" class="{{ 'active' if current_status == 'new' }}">New ({{ counts['new'] }})</a>
+        <a href="/admin/feedback?status=read" class="{{ 'active' if current_status == 'read' }}">Read ({{ counts['read'] }})</a>
+        <a href="/admin/feedback?status=resolved" class="{{ 'active' if current_status == 'resolved' }}">Resolved ({{ counts['resolved'] }})</a>
+        <a href="/admin/feedback?status=rejected" class="{{ 'active' if current_status == 'rejected' }}">Rejected ({{ counts['rejected'] }})</a>
+        <a href="/admin/feedback?status=all" class="{{ 'active' if not current_status }}">All ({{ total }})</a>
+    </div>
+
+    {% if feedback_rows %}
+    <div class="table-wrapper">
+    <table>
+        <tr>
+            <th>#</th>
+            <th>Category</th>
+            <th>Message</th>
+            <th>Email</th>
+            <th>Submitted</th>
+            <th>Status</th>
+            <th>Actions</th>
+        </tr>
+        {{ feedback_rows|safe }}
+    </table>
+    </div>
+    {% else %}
+    <div class="empty">
+        <p>No feedback here yet.</p>
+    </div>
+    {% endif %}
+
+    <h2>Quick Links</h2>
+    <p class="quick-links">
+        <a href="/admin">Dashboard</a>
+        <a href="/admin/flags">Review Flagged Items</a>
+        <a href="/admin/sources">All Sources</a>
+    </p>
+</div>
+</body>
+</html>

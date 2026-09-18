@@ -116,6 +116,19 @@ def init_db():
             window_end INTEGER NOT NULL
         )
     """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS feedback (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email TEXT,
+            category TEXT NOT NULL DEFAULT 'other'
+                CHECK(category IN ('bug', 'broken_link', 'content_issue', 'suggestion', 'other')),
+            message TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'new'
+                CHECK(status IN ('new', 'read', 'resolved', 'rejected')),
+            created_at INTEGER NOT NULL,
+            reviewed_at INTEGER
+        )
+    """)
     conn.commit()
     conn.close()
     migrate_community_preference_keys()
@@ -961,4 +974,79 @@ def delete_admin_user(admin_id: int) -> bool:
     conn.commit()
     conn.close()
     return True
+
+
+# ── Feedback ─────────────────────────────────────────────────────────
+
+FEEDBACK_CATEGORIES = ("bug", "broken_link", "content_issue", "suggestion", "other")
+FEEDBACK_STATUSES = ("new", "read", "resolved", "rejected")
+
+
+def save_feedback(email: str, category: str, message: str) -> int:
+    """Store a feedback submission. Category defaults to 'other' if invalid.
+    Email is optional; blank becomes NULL. Returns the new row id."""
+    if category not in FEEDBACK_CATEGORIES:
+        category = "other"
+    message = (message or "").strip()
+    now = int(time.time())
+    conn = get_db()
+    cur = conn.execute(
+        "INSERT INTO feedback (email, category, message, status, created_at) "
+        "VALUES (?, ?, ?, 'new', ?)",
+        (email or None, category, message, now),
+    )
+    conn.commit()
+    row_id = cur.lastrowid
+    conn.close()
+    return row_id
+
+
+def get_all_feedback(status=None, limit=200):
+    """Return recent feedback rows (newest first), optionally filtered by status.
+    Each row: {id, email, category, message, status, created_at, reviewed_at}.
+    Ordered by id DESC — id is monotonic, so it stays deterministic even when
+    several rows share the same created_at second."""
+    conn = get_db()
+    if status and status in FEEDBACK_STATUSES:
+        rows = conn.execute(
+            "SELECT id, email, category, message, status, created_at, reviewed_at "
+            "FROM feedback WHERE status = ? ORDER BY id DESC LIMIT ?",
+            (status, limit),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT id, email, category, message, status, created_at, reviewed_at "
+            "FROM feedback ORDER BY id DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def get_feedback_counts():
+    """Return dict of {status: count} for all feedback rows."""
+    conn = get_db()
+    rows = conn.execute(
+        "SELECT status, COUNT(*) as cnt FROM feedback GROUP BY status"
+    ).fetchall()
+    conn.close()
+    counts = {s: 0 for s in FEEDBACK_STATUSES}
+    for r in rows:
+        counts[r["status"]] = r["cnt"]
+    return counts
+
+
+def update_feedback_status(feedback_id: int, status: str) -> bool:
+    """Set a feedback row's status. Returns True if a row was updated."""
+    if status not in FEEDBACK_STATUSES:
+        return False
+    conn = get_db()
+    cur = conn.execute(
+        "UPDATE feedback SET status = ?, reviewed_at = ? WHERE id = ?",
+        (status, int(time.time()), feedback_id),
+    )
+    conn.commit()
+    updated = cur.rowcount > 0
+    conn.close()
+    return updated
 
