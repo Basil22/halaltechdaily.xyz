@@ -1,5 +1,5 @@
 # Halal Tech Daily — Feature Tracking
-# Last updated: June 15, 2026
+# Last updated: September 18, 2026
 
 ## Deployment Workflow (MANDATORY — NO EXCEPTIONS)
 1. Create feature branch
@@ -84,6 +84,18 @@
 - [x] "Report Issue" link in newsletter footer + landing page footer
 - [x] Preview footer — all 5 footer items (Preferences, Flag Content, Report Issue, Unsubscribe, Visit Site) render read-only in preview mode; article links stay clickable
 - [ ] Attach feedback to the reporting subscriber's token when submitted from a personalized email link (currently optional free-text email field only)
+
+## Dark Mode
+- [x] Dark theme on every site page (landing, sample/preview, archive, archive detail, preferences, unsubscribe, unsubscribed, success, feedback, all admin pages) — token-driven via `:root` custom properties; `html { color-scheme: light dark }` present
+- [x] Follows device theme (`prefers-color-scheme`) on first visit — no flash (FOUC-blocking inline snippet reads `localStorage['htd-theme']` before the stylesheet loads)
+- [x] Manual light/dark toggle — fixed sun/moon button (`class="theme-toggle"`, top-right, `aria-pressed` + dynamic `aria-label`) on every page
+- [x] Persistence — choice stored in `localStorage` key `htd-theme` (`light` | `dark`); explicit choice always wins over the OS via cascade order `:root` → `@media dark` → `:root[data-theme="dark"]` → `:root[data-theme="light"]`
+- [x] Shared `static/theme.js` (defer) drives toggle + `matchMedia` listener; icon state handled in CSS so there is no flash on load
+- [x] All hardcoded hex colors migrated to design tokens, including new dark-friendly tokens (`--accent-bg`, `--accent-line`, `--gold-bg`, `--blue-line`, `--rust-line`, `--neutral-bg`, `--btn-text`, `--overlay`, `--select-arrow`)
+- [x] app.py-injected inline badge/status colors (admin feedback/users tables) rethemed via CSS attribute-selector overrides (`!important`), no backend changes
+- [x] Email preview card (`#newsletter-content`) rethemed via CSS attribute-selector overrides: stays light in light theme, follows the site toggle/OS in dark (inline palette remapped to dark tokens; container + stacked-half borders use `var(--surface)`/`var(--line)`); email templates untouched
+- [x] Contrast verified against WCAG AA for text (ink/bg ≈ 15.6:1, muted/surface ≈ 5.1:1, accent/bg ≈ 7.5:1); button text uses dark-on-bright `--btn-text` in dark mode to preserve legibility on `#3fb98b`
+- [x] Stylesheet cache-buster bumped `?v=25` → `?v=27` in all templates
 
 ## Security
 - [ ] Weekly API key rotation — cron reminder to rotate keys every 7 days

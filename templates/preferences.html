@@ -4,16 +4,22 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Preferences — Halal Tech Daily</title>
-<link rel="stylesheet" href="/static/style.css?v=25">
+<script>(function(){try{var t=localStorage.getItem('htd-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();</script>
+<link rel="stylesheet" href="/static/style.css?v=27">
+<script src="/static/theme.js" defer></script>
 </head>
 <body>
+<button type="button" class="theme-toggle" id="theme-toggle" aria-label="Switch to dark mode" aria-pressed="false">
+<svg class="icon-sun" xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+<svg class="icon-moon" xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+</button>
 {%- macro topic_checked(key, default=true) -%}
 {{ 'checked' if (prefs.topic.get(key, default) if prefs and prefs.topic is defined else default) -}}
 {%- endmacro -%}
 <div class="container narrow">
     <div class="page-header">
         <div class="kicker">The Ethical Tech Briefing</div>
-        <h1 class="wordmark">Halal Tech <em style="color:#0d7a54; font-style:italic;">Daily</em></h1>
+        <h1 class="wordmark">Halal Tech <em style="color:var(--accent); font-style:italic;">Daily</em></h1>
         <p class="sub">Customize what you receive</p>
         {% if email %}<div class="email-badge">{{ email }}</div>{% endif %}
     </div>
@@ -24,8 +30,8 @@
 
     {% if show_resend %}
     <div class="card" style="text-align:center;">
-        <p style="margin-bottom:12px; color:#40464f;">To manage your preferences, please use the link from your newsletter email.</p>
-        <p style="font-size:12px; color:#5b656f;">Can't find the email? <a href="/">Subscribe</a> again and we'll send you a new one.</p>
+        <p style="margin-bottom:12px; color:var(--ink-soft);">To manage your preferences, please use the link from your newsletter email.</p>
+        <p style="font-size:12px; color:var(--muted);">Can't find the email? <a href="/">Subscribe</a> again and we'll send you a new one.</p>
     </div>
     {% endif %}
 
@@ -71,7 +77,7 @@
     <!-- Islamic Content (opt-in) -->
     <div class="section">
         <div class="section-title">Islamic Content</div>
-        <p style="color:#5b656f; font-size:12px; margin-bottom:8px;">Only for subscribers who want faith-based content — off by default.</p>
+        <p style="color:var(--muted); font-size:12px; margin-bottom:8px;">Only for subscribers who want faith-based content — off by default.</p>
         <div class="toggle-row">
             <div class="toggle-label">Muslim Tech Spotlight<br><small>News from the Muslim tech ecosystem</small></div>
             <label class="toggle"><input type="checkbox" data-type="topic" data-key="spotlight" {{ topic_checked('spotlight', default=false) }}><span class="slider"></span></label>
@@ -89,7 +95,7 @@
     <!-- Region Selection -->
     <div class="section">
         <div class="section-title">Delivery Region</div>
-        <p style="color:#5b656f; font-size:12px; margin-bottom:4px;">Choose your region so the newsletter arrives at 8:30 AM in your part of the world.</p>
+        <p style="color:var(--muted); font-size:12px; margin-bottom:4px;">Choose your region so the newsletter arrives at 8:30 AM in your part of the world.</p>
         <select id="region-select" class="region-select" onchange="onRegionChange()">
             <option value="South Asia">South Asia (IST)</option>
             <option value="Middle East">Middle East (GST)</option>
@@ -156,14 +162,14 @@
 
             <div class="divider"></div>
             <div class="section-title" style="margin-top:8px;">Community Sources</div>
-            <p style="color:#5b656f; font-size:12px; margin-bottom:8px;">Sources added by other subscribers and approved by admin. Enable any you'd like to receive articles from.</p>
+            <p style="color:var(--muted); font-size:12px; margin-bottom:8px;">Sources added by other subscribers and approved by admin. Enable any you'd like to receive articles from.</p>
             <div id="community-sources-list">
-                <p style="color:#5b656f; font-size:12px;">Loading...</p>
+                <p style="color:var(--muted); font-size:12px;">Loading...</p>
             </div>
 
             <div class="divider"></div>
             <div class="section-title" style="margin-top:8px;">Add Custom Source</div>
-            <p style="color:#5b656f; font-size:12px; margin-bottom:8px;">Enter a website URL. Hermes will check if it has a valid RSS/Atom feed and add it to your sources.</p>
+            <p style="color:var(--muted); font-size:12px; margin-bottom:8px;">Enter a website URL. Hermes will check if it has a valid RSS/Atom feed and add it to your sources.</p>
             <div class="custom-source-row">
                 <input type="url" id="custom-source-url" placeholder="https://example.com/feed.xml">
                 <button class="btn" onclick="addCustomSource()">Check &amp; Add</button>
@@ -172,7 +178,7 @@
 
             <div class="divider"></div>
             <div id="flag" class="section-title" style="margin-top:8px;">Flag Inappropriate Content</div>
-            <p style="color:#5b656f; font-size:12px; margin-bottom:8px;">See a source or topic that doesn't belong? Flag it and it'll be reviewed by the admin.</p>
+            <p style="color:var(--muted); font-size:12px; margin-bottom:8px;">See a source or topic that doesn't belong? Flag it and it'll be reviewed by the admin.</p>
             <div class="flag-form">
                 <select id="flag-type" class="flag-select">
                     <option value="source">Source (block a website/domain)</option>
@@ -254,7 +260,7 @@ async function loadCommunitySources() {
         const resp = await fetch('/api/community-sources?token=' + encodeURIComponent(TOKEN) + '&email=' + encodeURIComponent(EMAIL));
         const data = await resp.json();
         if (!data.community_sources || data.community_sources.length === 0) {
-            container.innerHTML = '<p style="color:#5b656f; font-size:12px;">No community sources available yet. Be the first to add one!</p>';
+            container.innerHTML = '<p style="color:var(--muted); font-size:12px;">No community sources available yet. Be the first to add one!</p>';
             return;
         }
         let html = '';
@@ -278,7 +284,7 @@ async function loadCommunitySources() {
             initialStates[cb.dataset.key] = cb.checked;
         });
     } catch(e) {
-        container.innerHTML = '<p style="color:#b3261e; font-size:12px;">Error loading community sources.</p>';
+        container.innerHTML = '<p style="color:var(--rust); font-size:12px;">Error loading community sources.</p>';
     }
 }
 

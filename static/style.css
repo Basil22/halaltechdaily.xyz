@@ -10,7 +10,13 @@
                 eyebrows, meta, date (smallest, tracked semibold).
      MONO     : code blocks only (site pages, never the newsletter).          */
 
+/* Native form controls, scrollbars and select pop-ups follow the active theme.
+   Explicit :root color-scheme blocks below override this per theme. */
+html { color-scheme: light dark; }
+
 :root {
+    color-scheme: light;
+
     --bg: #ffffff;
     --surface: #ffffff;
     --surface-alt: #f5f6f2;
@@ -21,16 +27,128 @@
     --line: #e3e4de;
     --accent: #0d7a54;
     --accent-deep: #0a5f41;
+    --accent-bg: #e4f2ec;
+    --accent-line: #bfe0d2;
     --gold: #a4740c;
     --gold-deep: #7d5a08;
+    --gold-bg: #f6eed7;
     --blue: #1d4ed8;
     --blue-bg: #eef3fc;
+    --blue-line: #cfddf5;
     --rust: #b3261e;
     --rust-bg: #fbeae8;
+    --rust-line: #f3c4bf;
+    --neutral-bg: #e2e3e5;
+    --btn-text: #fdfdfb;
+    --overlay: rgba(25, 29, 33, 0.5);
+    --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%235b656f' d='M6 8L1 3h10z'/%3E%3C/svg%3E");
+
     --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     --serif: Georgia, "Times New Roman", serif;
     --mono: Consolas, Menlo, "SF Mono", "Courier New", monospace;
     --radius: 12px;
+}
+
+/* ── Dark mode ────────────────────────────────────────────────────────
+   Cascade order is load-bearing:
+     1. :root                  → light (default)
+     2. @media dark :root      → auto-detect, applies when the OS is dark
+     3. :root[data-theme=dark] → explicit dark, wins over the OS
+     4. :root[data-theme=light]→ explicit light, wins over the OS
+   The data-theme rules come AFTER the media query so a stored choice always
+   beats the device theme. Every block also re-declares color-scheme so
+   native controls match the active theme. */
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        color-scheme: dark;
+
+        --bg: #0d1117;
+        --surface: #161b22;
+        --surface-alt: #1c2128;
+        --ink: #e6edf3;
+        --ink-soft: #c1c9d1;
+        --muted: #8b949e;
+        --faint: #6e7681;
+        --line: #30363d;
+        --accent: #3fb98b;
+        --accent-deep: #4fd39f;
+        --accent-bg: #1e3a2f;
+        --accent-line: #2b5a47;
+        --gold: #d4a52e;
+        --gold-deep: #e0b03c;
+        --gold-bg: #3b3526;
+        --blue: #539bf5;
+        --blue-bg: #1f2a3d;
+        --blue-line: #2f4470;
+        --rust: #f47067;
+        --rust-bg: #3d2523;
+        --rust-line: #6b3a35;
+        --neutral-bg: #262b31;
+        --btn-text: #0b241a;
+        --overlay: rgba(6, 10, 16, 0.55);
+        --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%238b949e' d='M6 8L1 3h10z'/%3E%3C/svg%3E");
+    }
+}
+
+:root[data-theme="dark"] {
+    color-scheme: dark;
+
+    --bg: #0d1117;
+    --surface: #161b22;
+    --surface-alt: #1c2128;
+    --ink: #e6edf3;
+    --ink-soft: #c1c9d1;
+    --muted: #8b949e;
+    --faint: #6e7681;
+    --line: #30363d;
+    --accent: #3fb98b;
+    --accent-deep: #4fd39f;
+    --accent-bg: #1e3a2f;
+    --accent-line: #2b5a47;
+    --gold: #d4a52e;
+    --gold-deep: #e0b03c;
+    --gold-bg: #3b3526;
+    --blue: #539bf5;
+    --blue-bg: #1f2a3d;
+    --blue-line: #2f4470;
+    --rust: #f47067;
+    --rust-bg: #3d2523;
+    --rust-line: #6b3a35;
+    --neutral-bg: #262b31;
+    --btn-text: #0b241a;
+    --overlay: rgba(6, 10, 16, 0.55);
+    --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%238b949e' d='M6 8L1 3h10z'/%3E%3C/svg%3E");
+}
+
+:root[data-theme="light"] {
+    color-scheme: light;
+
+    --bg: #ffffff;
+    --surface: #ffffff;
+    --surface-alt: #f5f6f2;
+    --ink: #1a1d21;
+    --ink-soft: #40464f;
+    --muted: #5b656f;
+    --faint: #9aa1a9;
+    --line: #e3e4de;
+    --accent: #0d7a54;
+    --accent-deep: #0a5f41;
+    --accent-bg: #e4f2ec;
+    --accent-line: #bfe0d2;
+    --gold: #a4740c;
+    --gold-deep: #7d5a08;
+    --gold-bg: #f6eed7;
+    --blue: #1d4ed8;
+    --blue-bg: #eef3fc;
+    --blue-line: #cfddf5;
+    --rust: #b3261e;
+    --rust-bg: #fbeae8;
+    --rust-line: #f3c4bf;
+    --neutral-bg: #e2e3e5;
+    --btn-text: #fdfdfb;
+    --overlay: rgba(25, 29, 33, 0.5);
+    --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%235b656f' d='M6 8L1 3h10z'/%3E%3C/svg%3E");
 }
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -211,7 +329,7 @@ input[type="email"], input[type="text"], input[type="url"], input[type="password
 input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 select {
     appearance: none; -webkit-appearance: none;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%235b656f' d='M6 8L1 3h10z'/%3E%3C/svg%3E");
+    background-image: var(--select-arrow);
     background-repeat: no-repeat;
     background-position: right 14px center;
     cursor: pointer;
@@ -235,7 +353,7 @@ select {
     display: block; width: 100%;
     padding: 13px 22px;
     background: var(--accent);
-    color: #fdfdfb;
+    color: var(--btn-text);
     border: 1px solid var(--accent);
     border-radius: 10px;
     font-size: 15px;
@@ -247,18 +365,18 @@ select {
     text-decoration: none;
     text-align: center;
 }
-.btn:hover { background: var(--accent-deep); border-color: var(--accent-deep); color: #fdfdfb; }
-.btn:disabled { background: var(--faint); border-color: var(--faint); color: #fdfdfb; cursor: not-allowed; }
+.btn:hover { background: var(--accent-deep); border-color: var(--accent-deep); color: var(--btn-text); }
+.btn:disabled { background: var(--faint); border-color: var(--faint); color: var(--btn-text); cursor: not-allowed; }
 .btn-secondary { background: var(--surface); color: var(--ink-soft); border-color: var(--line); }
 .btn-secondary:hover { background: var(--surface-alt); color: var(--ink); }
-.btn-flag { background: var(--rust-bg); color: var(--rust); border-color: #f3c4bf; }
-.btn-flag:hover { background: var(--rust); color: #fdfdfb; border-color: var(--rust); }
-.btn-add { background: var(--accent); color: #fdfdfb; border: 1px solid var(--accent); }
-.btn-approve { background: #e4f2ec; color: var(--accent-deep); border: 1px solid #bfe0d2; }
-.btn-reject, .btn-remove { background: var(--rust-bg); color: var(--rust); border: 1px solid #f3c4bf; }
-.btn-restore { background: #e4f2ec; color: var(--accent-deep); border: 1px solid #bfe0d2; }
-.btn-approve:hover, .btn-restore:hover { background: var(--accent); color: #fdfdfb; border-color: var(--accent); }
-.btn-reject:hover, .btn-remove:hover { background: var(--rust); color: #fdfdfb; border-color: var(--rust); }
+.btn-flag { background: var(--rust-bg); color: var(--rust); border-color: var(--rust-line); }
+.btn-flag:hover { background: var(--rust); color: var(--btn-text); border-color: var(--rust); }
+.btn-add { background: var(--accent); color: var(--btn-text); border: 1px solid var(--accent); }
+.btn-approve { background: var(--accent-bg); color: var(--accent-deep); border: 1px solid var(--accent-line); }
+.btn-reject, .btn-remove { background: var(--rust-bg); color: var(--rust); border: 1px solid var(--rust-line); }
+.btn-restore { background: var(--accent-bg); color: var(--accent-deep); border: 1px solid var(--accent-line); }
+.btn-approve:hover, .btn-restore:hover { background: var(--accent); color: var(--btn-text); border-color: var(--accent); }
+.btn-reject:hover, .btn-remove:hover { background: var(--rust); color: var(--btn-text); border-color: var(--rust); }
 button.btn, button.btn-approve, button.btn-reject, button.btn-remove,
 button.btn-restore, button.btn-add, button.btn-secondary, button.btn-flag {
     padding: 7px 14px; font-size: 12px; font-weight: 600; font-family: inherit;
@@ -289,16 +407,16 @@ button.btn-restore, button.btn-add, button.btn-secondary, button.btn-flag {
 
 /* ── Messages / toasts / overlays ─────────────────────────────────────── */
 .msg { text-align: center; padding: 12px; border-radius: 9px; font-size: 14px; margin-bottom: 16px; display: none; }
-.msg.success { background: #e4f2ec; color: var(--accent-deep); border: 1px solid #bfe0d2; display: block; }
-.msg.error { background: var(--rust-bg); color: var(--rust); border: 1px solid #f3c4bf; display: block; }
+.msg.success { background: var(--accent-bg); color: var(--accent-deep); border: 1px solid var(--accent-line); display: block; }
+.msg.error { background: var(--rust-bg); color: var(--rust); border: 1px solid var(--rust-line); display: block; }
 .msg-success, .msg-error { padding: 10px 14px; border-radius: 9px; font-size: 13px; margin-bottom: 20px; }
-.msg-success { background: #e4f2ec; color: var(--accent-deep); border: 1px solid #bfe0d2; }
-.msg-error { background: var(--rust-bg); color: var(--rust); border: 1px solid #f3c4bf; }
+.msg-success { background: var(--accent-bg); color: var(--accent-deep); border: 1px solid var(--accent-line); }
+.msg-error { background: var(--rust-bg); color: var(--rust); border: 1px solid var(--rust-line); }
 
 #toast {
     position: fixed; top: 20px; left: 50%;
     transform: translateX(-50%) translateY(-100px);
-    background: var(--accent); color: #fdfdfb;
+    background: var(--accent); color: var(--btn-text);
     padding: 14px 28px; border-radius: 10px; font-size: 14px; font-weight: 600;
     z-index: 9999; box-shadow: 0 6px 24px rgba(10, 95, 65, 0.25);
     transition: transform 0.3s ease, opacity 0.3s ease; opacity: 0; pointer-events: none;
@@ -307,7 +425,7 @@ button.btn-restore, button.btn-add, button.btn-secondary, button.btn-flag {
 
 #save-overlay {
     position: fixed; inset: 0; width: 100%; height: 100%;
-    background: rgba(25, 29, 33, 0.5); z-index: 10000;
+    background: var(--overlay); z-index: 10000;
     display: none; align-items: center; justify-content: center;
 }
 #save-overlay.show { display: flex; }
@@ -362,11 +480,11 @@ code { background: var(--surface-alt); padding: 2px 6px; border-radius: 4px; fon
     display: inline-block; padding: 2px 8px; border-radius: 4px;
     font-size: 11px; font-weight: 600;
 }
-.badge.confirmed { background: #e4f2ec; color: var(--accent-deep); }
-.badge.pending { background: #f6eed7; color: var(--gold-deep); }
+.badge.confirmed { background: var(--accent-bg); color: var(--accent-deep); }
+.badge.pending { background: var(--gold-bg); color: var(--gold-deep); }
 .badge.rejected { background: var(--rust-bg); color: var(--rust); }
-.tag-community { background: #e4f2ec; color: var(--accent-deep); border: 1px solid #bfe0d2; }
-.tag-default { background: var(--blue-bg); color: var(--blue); border: 1px solid #cfddf5; }
+.tag-community { background: var(--accent-bg); color: var(--accent-deep); border: 1px solid var(--accent-line); }
+.tag-default { background: var(--blue-bg); color: var(--blue); border: 1px solid var(--blue-line); }
 
 /* ── Archive listing ──────────────────────────────────────────────────── */
 .month-group { margin-bottom: 28px; }
@@ -410,17 +528,72 @@ code { background: var(--surface-alt); padding: 2px 6px; border-radius: 4px; fon
 /* The embedded edition ships its own <table class="container"> with the email
    styling inline. The email itself is full-bleed (fills the pane in the inbox),
    but on the WEBSITE preview it must be presented as a bordered paper card so it
-   doesn't span the whole page. Constrain ONLY here — never in email_design.py. */
+   doesn't span the whole page. Constrain ONLY here — never in email_design.py.
+   The card surface follows the site theme (the email itself, sent in the inbox,
+   is always light — our overrides only exist on this web page). */
 #newsletter-content > table { background: transparent !important; }
 #newsletter-content table.container {
     margin: 0 auto;
     padding: 0 !important;
-    background: #ffffff !important;
+    background: var(--surface) !important;
     width: 100% !important;
     max-width: 680px !important;
     border: 1px solid var(--line) !important;
     border-radius: 8px !important;
 }
+
+/* ── Newsletter preview dark theme ────────────────────────────────────
+   The injected edition carries its own inline palette. On this web page we
+   remap it to the site palette whenever the dark theme is active, so the
+   sample edition follows the toggle. Only reactive within #newsletter-content.
+   Same dark-scope pattern as the :root tokens: media-match (auto dark) unless
+   an explicit light choice wins, then a top-level explicit-dark rule so a
+   toggled dark theme works even when the OS is light. */
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) #newsletter-content [style*="color:#1a1d21"] { color: #e6edf3 !important; }
+    :root:not([data-theme="light"]) #newsletter-content [style*="color:#5b656f"] { color: #8b949e !important; }
+    :root:not([data-theme="light"]) #newsletter-content [style*="color:#9aa1a9"] { color: #6e7681 !important; }
+    :root:not([data-theme="light"]) #newsletter-content [style*="color:#0d7a54"] { color: #4fd39f !important; }
+    :root:not([data-theme="light"]) #newsletter-content [style*="color:#a4740c"] { color: #d4a52e !important; }
+    :root:not([data-theme="light"]) #newsletter-content [style*="color:#7d5a08"] { color: #e0b03c !important; }
+    :root:not([data-theme="light"]) #newsletter-content [style*="color:#6d4a7a"] { color: #c9a7dc !important; }
+    :root:not([data-theme="light"]) #newsletter-content [style*="color:#55365f"] { color: #b28fd0 !important; }
+
+    :root:not([data-theme="light"]) #newsletter-content [style*="background:#fdfdfb"] { background-color: #161b22 !important; }
+    :root:not([data-theme="light"]) #newsletter-content [style*="background:#f5f6f2"] { background-color: #1c2128 !important; }
+    :root:not([data-theme="light"]) #newsletter-content [style*="background:#0d7a54"] { background-color: #3fb98b !important; }
+    :root:not([data-theme="light"]) #newsletter-content [style*="background:#e3e4de"] { background-color: #30363d !important; }
+
+    :root:not([data-theme="light"]) #newsletter-content [style*="border-left:3px solid #0d7a54"] { border-left-color: #3fb98b !important; }
+    :root:not([data-theme="light"]) #newsletter-content [style*="border-left:3px solid #a4740c"] { border-left-color: #d4a52e !important; }
+    :root:not([data-theme="light"]) #newsletter-content [style*="border-left:3px solid #6d4a7a"] { border-left-color: #b28fd0 !important; }
+    :root:not([data-theme="light"]) #newsletter-content [style*="border-right:1px solid #e3e4de"] { border-right-color: #30363d !important; }
+    :root:not([data-theme="light"]) #newsletter-content [style*="border-top:1px solid #e3e4de"] { border-top-color: #30363d !important; }
+    :root:not([data-theme="light"]) #newsletter-content [style*="border-left:1px solid #e3e4de"] { border-left-color: #30363d !important; }
+    :root:not([data-theme="light"]) #newsletter-content [style*="border-bottom:1px solid #e3e4de"] { border-bottom-color: #30363d !important; }
+}
+
+:root[data-theme="dark"] #newsletter-content [style*="color:#1a1d21"] { color: #e6edf3 !important; }
+:root[data-theme="dark"] #newsletter-content [style*="color:#5b656f"] { color: #8b949e !important; }
+:root[data-theme="dark"] #newsletter-content [style*="color:#9aa1a9"] { color: #6e7681 !important; }
+:root[data-theme="dark"] #newsletter-content [style*="color:#0d7a54"] { color: #4fd39f !important; }
+:root[data-theme="dark"] #newsletter-content [style*="color:#a4740c"] { color: #d4a52e !important; }
+:root[data-theme="dark"] #newsletter-content [style*="color:#7d5a08"] { color: #e0b03c !important; }
+:root[data-theme="dark"] #newsletter-content [style*="color:#6d4a7a"] { color: #c9a7dc !important; }
+:root[data-theme="dark"] #newsletter-content [style*="color:#55365f"] { color: #b28fd0 !important; }
+
+:root[data-theme="dark"] #newsletter-content [style*="background:#fdfdfb"] { background-color: #161b22 !important; }
+:root[data-theme="dark"] #newsletter-content [style*="background:#f5f6f2"] { background-color: #1c2128 !important; }
+:root[data-theme="dark"] #newsletter-content [style*="background:#0d7a54"] { background-color: #3fb98b !important; }
+:root[data-theme="dark"] #newsletter-content [style*="background:#e3e4de"] { background-color: #30363d !important; }
+
+:root[data-theme="dark"] #newsletter-content [style*="border-left:3px solid #0d7a54"] { border-left-color: #3fb98b !important; }
+:root[data-theme="dark"] #newsletter-content [style*="border-left:3px solid #a4740c"] { border-left-color: #d4a52e !important; }
+:root[data-theme="dark"] #newsletter-content [style*="border-left:3px solid #6d4a7a"] { border-left-color: #b28fd0 !important; }
+:root[data-theme="dark"] #newsletter-content [style*="border-right:1px solid #e3e4de"] { border-right-color: #30363d !important; }
+:root[data-theme="dark"] #newsletter-content [style*="border-top:1px solid #e3e4de"] { border-top-color: #30363d !important; }
+:root[data-theme="dark"] #newsletter-content [style*="border-left:1px solid #e3e4de"] { border-left-color: #30363d !important; }
+:root[data-theme="dark"] #newsletter-content [style*="border-bottom:1px solid #e3e4de"] { border-bottom-color: #30363d !important; }
 
 /* ── Landing sources chips ────────────────────────────────────────────── */
 .sources { margin-top: 26px; padding-top: 18px; border-top: 1px solid var(--line); }
@@ -437,7 +610,7 @@ code { background: var(--surface-alt); padding: 2px 6px; border-radius: 4px; fon
 .quick-links a { text-decoration: none; font-size: 14px; }
 .quick-links a:hover { text-decoration: underline; }
 
-.logout { float: right; color: var(--rust); text-decoration: none; font-size: 13px; }
+.logout { float: right; color: var(--rust); text-decoration: none; font-size: 13px; margin-right: 48px; }
 
 /* ── Filters (admin flags) ────────────────────────────────────────────── */
 .filters { margin-bottom: 20px; }
@@ -446,15 +619,68 @@ code { background: var(--surface-alt); padding: 2px 6px; border-radius: 4px; fon
     text-decoration: none; margin-right: 8px; margin-bottom: 6px;
     background: var(--surface); color: var(--muted); border: 1px solid var(--line);
 }
-.filters a.active { background: var(--accent); color: #fdfdfb; border-color: var(--accent); font-weight: 600; }
+.filters a.active { background: var(--accent); color: var(--btn-text); border-color: var(--accent); font-weight: 600; }
 .filters a:hover { border-color: var(--accent); color: var(--accent-deep); }
-.filters a.active:hover { color: #fdfdfb; }
+.filters a.active:hover { color: var(--btn-text); }
 
 /* ── Admin add-source form inline status ──────────────────────────────── */
 .success {
-    background: #e4f2ec; border: 1px solid #bfe0d2; color: var(--accent-deep);
+    background: var(--accent-bg); border: 1px solid var(--accent-line); color: var(--accent-deep);
     padding: 12px 16px; border-radius: 9px; margin-bottom: 20px; font-size: 13px;
 }
+
+/* ── Theme toggle ─────────────────────────────────────────────────────── */
+/* Fixed top-right, sized to stay clear of the floating .logout (which gets a
+   matching right margin) and the mobile nav. Sun/moon icon follows the
+   EFFECTIVE theme (explicit choice, else the device theme): sun = dark,
+   moon = light, including auto mode. */
+.theme-toggle {
+    position: fixed;
+    top: 14px;
+    right: 14px;
+    z-index: 1000;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    color: var(--muted);
+    cursor: pointer;
+    font-family: inherit;
+    transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+.theme-toggle:hover { color: var(--accent); border-color: var(--accent); }
+.theme-toggle svg { display: block; }
+.theme-toggle .icon-sun { display: none; }
+.theme-toggle .icon-moon { display: block; }
+@media (prefers-color-scheme: dark) {
+    .theme-toggle .icon-sun { display: block; }
+    .theme-toggle .icon-moon { display: none; }
+}
+:root[data-theme="light"] .theme-toggle .icon-sun { display: none; }
+:root[data-theme="light"] .theme-toggle .icon-moon { display: block; }
+:root[data-theme="dark"] .theme-toggle .icon-sun { display: block; }
+:root[data-theme="dark"] .theme-toggle .icon-moon { display: none; }
+
+/* ── Retheme app.py-injected inline styles (read-only backend) ──────────
+   Badges/statuses are emitted with hardcoded hex colors straight from app.py.
+   Those can't be edited, so remap them to the theme tokens with !important
+   overrides. In light mode each override resolves to (near-)identical shades,
+   preserving the exact current look; in dark mode they flip to the palette. */
+.badge[style*="background:#fbeae8"] { background: var(--rust-bg) !important; color: var(--rust) !important; }
+.badge[style*="background:#f6eed7"] { background: var(--gold-bg) !important; color: var(--gold-deep) !important; }
+.badge[style*="background:#e8ecf7"],
+.badge[style*="background:#cce5ff"] { background: var(--blue-bg) !important; color: var(--blue) !important; }
+.badge[style*="background:#e4f2ec"],
+.badge[style*="background:#d4edda"] { background: var(--accent-bg) !important; color: var(--accent-deep) !important; }
+.badge[style*="background:#e2e3e5"] { background: var(--neutral-bg) !important; color: var(--ink-soft) !important; }
+[style*="color:#9aa1a9"] { color: var(--faint) !important; }
+[style*="color:#383d41"] { color: var(--ink-soft) !important; }
+[style*="color:#666"] { color: var(--muted) !important; }
+[style*="color:#888"] { color: var(--muted) !important; }
 
 /* ── Unsubscribe ──────────────────────────────────────────────────────── */
 .box form input[type="email"] { width: 280px; max-width: 100%; margin: 10px 0; }
@@ -499,7 +725,7 @@ code { background: var(--surface-alt); padding: 2px 6px; border-radius: 4px; fon
     #newsletter-content td { word-wrap: break-word !important; overflow-wrap: break-word !important; }
     /* Stacked halves: breathing room above, single rule between the pair */
     #newsletter-content .half { padding-bottom: 18px !important; }
-    #newsletter-content .half.grid-card-left { border-bottom: 1px solid #e3e4de !important; }
+    #newsletter-content .half.grid-card-left { border-bottom: 1px solid var(--line) !important; }
     #newsletter-content .half.grid-card-right { padding-top: 16px !important; }
     /* Masthead date: keep right-aligned, stack Sunday/date/year */
     #newsletter-content .masthead td[align="right"] { text-align: right; white-space: normal !important; overflow-wrap: normal !important; word-wrap: normal !important; }
