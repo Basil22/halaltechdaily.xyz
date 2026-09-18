@@ -88,17 +88,27 @@ def build_edition():
         whats_new=get_whats_new(prefs_url=prefs_url),
         friday=get_friday(friday_enabled=True),
     )
-    return date_str, html
+    # Neutral, read-only edition for the /preview page: links open in a new tab
+    # and no personal preferences/unsubscribe token is written to disk.
+    preview_html = build_email(
+        sections, date_str, None,
+        preview_mode=True,
+        hero=hero,
+        spotlight=None,
+        whats_new=get_whats_new(),
+        friday=None,
+    )
+    return date_str, html, preview_html
 
 
 def main():
     subject_prefix = "Sample: "
-    date_str, html = build_edition()
+    date_str, html, preview_html = build_edition()
 
     out_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "preview.html")
     with open(out_path, "w", encoding="utf-8") as f:
-        f.write(html)
-    print(f"Preview saved to {out_path} ({len(html)} bytes)")
+        f.write(preview_html)
+    print(f"Preview saved to {out_path} ({len(preview_html)} bytes, read-only)")
 
     api_key = os.environ.get("RESEND_API_KEY")
     if not api_key:
