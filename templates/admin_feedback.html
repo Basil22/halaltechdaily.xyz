@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>User Feedback — Admin</title>
+<link rel="stylesheet" href="/static/style.css?v=25">
+</head>
+<body>
+<div class="container wide">
+    <a href="/admin" class="logout">Logout</a>
+    <h1 style="font-family:var(--serif);">User Feedback</h1>
+    <p class="subtitle">Halal Tech Daily — feedback from readers and visitors</p>
+
+    <div class="stats">
+        <div class="stat-box">
+            <div class="number">{{ total }}</div>
+            <div class="label">Total</div>
+        </div>
+        <div class="stat-box">
+            <div class="number warn">{{ counts['new'] }}</div>
+            <div class="label">New</div>
+        </div>
+        <div class="stat-box">
+            <div class="number blue">{{ counts['read'] }}</div>
+            <div class="label">Read</div>
+        </div>
+        <div class="stat-box">
+            <div class="number">{{ counts['resolved'] }}</div>
+            <div class="label">Resolved</div>
+        </div>
+        <div class="stat-box">
+            <div class="number red">{{ counts['rejected'] }}</div>
+            <div class="label">Rejected</div>
+        </div>
+    </div>
+
+    <div class="filters">
+        <a href="/admin/feedback?status=new" class="{{ 'active' if current_status == 'new' }}">New ({{ counts['new'] }})</a>
+        <a href="/admin/feedback?status=read" class="{{ 'active' if current_status == 'read' }}">Read ({{ counts['read'] }})</a>
+        <a href="/admin/feedback?status=resolved" class="{{ 'active' if current_status == 'resolved' }}">Resolved ({{ counts['resolved'] }})</a>
+        <a href="/admin/feedback?status=rejected" class="{{ 'active' if current_status == 'rejected' }}">Rejected ({{ counts['rejected'] }})</a>
+        <a href="/admin/feedback?status=all" class="{{ 'active' if not current_status }}">All ({{ total }})</a>
+    </div>
+
+    {% if feedback_rows %}
+    <div class="table-wrapper">
+    <table>
+        <tr>
+            <th>#</th>
+            <th>Category</th>
+            <th>Message</th>
+            <th>Email</th>
+            <th>Submitted</th>
+            <th>Status</th>
+            <th>Actions</th>
+        </tr>
+        {{ feedback_rows|safe }}
+    </table>
+    </div>
+    {% else %}
+    <div class="empty">
+        <p>No feedback here yet.</p>
+    </div>
+    {% endif %}
+
+    <h2>Quick Links</h2>
+    <p class="quick-links">
+        <a href="/admin">Dashboard</a>
+        <a href="/admin/flags">Review Flagged Items</a>
+        <a href="/admin/sources">All Sources</a>
+    </p>
+</div>
+</body>
+</html>

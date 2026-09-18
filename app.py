@@ -22,6 +22,7 @@ from db import (
     get_all_sources, admin_add_source, disable_source, enable_source,
     create_admin_user, get_admin_by_username, get_all_admins, delete_admin_user,
     rate_limit_check,
+    save_feedback, get_all_feedback, get_feedback_counts, update_feedback_status,
 )
 from admin_auth import require_role, hash_password
 
@@ -268,6 +269,34 @@ def subscriber_count():
     return jsonify({"confirmed": get_subscriber_count()})
 
 
+@app.route("/feedback")
+def feedback_form():
+    """Public feedback page — report bugs, broken links, or submit suggestions."""
+    return render_template("feedback.html")
+
+
+@app.route("/api/feedback", methods=["POST"])
+def api_feedback():
+    """Submit a feedback form. Rate-limited per IP."""
+    data = request.json
+    if not data or not (data.get("message") or "").strip():
+        return jsonify({"message": "Message is required."}), 400
+
+    from db import FEEDBACK_CATEGORIES
+    category = (data.get("category") or "other").strip().lower()
+    if category not in FEEDBACK_CATEGORIES:
+        category = "other"
+    message = data["message"].strip()
+    email = (data.get("email") or "").strip()
+
+    cl_ip = _client_ip()
+    if cl_ip and rate_limit_check(f"feedback-ip:{cl_ip}", 10, 3600):
+        return jsonify({"message": "Too many submissions. Please try again later."}), 429
+
+    save_feedback(email, category, message)
+    return jsonify({"message": "Feedback submitted. Thank you for helping us improve!"}), 200
+
+
 @app.route("/robots.txt")
 def robots():
     return Response(
@@ -276,7 +305,8 @@ def robots():
         "Disallow: /api/\n"
         "Disallow: /confirm\n"
         "Disallow: /unsubscribe\n"
-        "Disallow: /preferences\n",
+        "Disallow: /preferences\n"
+        "Disallow: /feedback\n",
         mimetype="text/plain",
     )
 
@@ -491,6 +521,89 @@ def admin_community_sources_review():
     review_community_source(source_id, action)
     msg = "Source approved!" if action == "approved" else "Source rejected."
     return redirect(f"/admin/community-sources?message={msg}")
+
+
+# ── Admin Feedback ────────────────────────────────────────────────────
+
+
+@app.route("/admin/feedback")
+@require_role("moderator")
+def admin_feedback():
+    """Admin feedback review queue — show all feedback with status filter."""
+    status_filter = request.args.get("status", "new")
+    from db import FEEDBACK_STATUSES
+    if status_filter not in FEEDBACK_STATUSES:
+        status_filter = None
+
+    feedback_items = get_all_feedback(status=status_filter, limit=200)
+    counts = get_feedback_counts()
+    total = sum(counts.values())
+
+    items_html = ""
+    from datetime import datetime as _dt
+    for fb in feedback_items:
+        created = _dt.fromtimestamp(fb["created_at"]).strftime("%Y-%m-%d %H:%M") if fb["created_at"] else "-"
+        email_col = html_m.escape(fb["email"]) if fb["email"] else '<span style="color:#9aa1a9;">(anonymous)</span>'
+        category_labels = {
+            "bug": '<span class="badge" style="background:#fbeae8;color:#b3261e;">Bug</span>',
+            "broken_link": '<span class="badge" style="background:#f6eed7;color:#7d5a08;">Broken Link</span>',
+            "content_issue": '<span class="badge" style="background:#e8ecf7;color:#1d4ed8;">Content Issue</span>',
+            "suggestion": '<span class="badge" style="background:#e4f2ec;color:#0a5f41;">Suggestion</span>',
+            "other": '<span class="badge" style="background:#e2e3e5;color:#383d41;">Other</span>',
+        }.get(fb["category"], fb["category"])
+        status_badges = {
+            "new": '<span class="badge" style="background:#f6eed7;color:#7d5a08;">New</span>',
+            "read": '<span class="badge" style="background:#e2e3e5;color:#383d41;">Read</span>',
+            "resolved": '<span class="badge" style="background:#e4f2ec;color:#0a5f41;">Resolved</span>',
+            "rejected": '<span class="badge" style="background:#fbeae8;color:#b3261e;">Rejected</span>',
+        }.get(fb["status"], fb["status"])
+        msg_preview = html_m.escape(fb["message"][:120]) + ("…" if len(fb["message"]) > 120 else "")
+        next_status_options = [
+            ("read", "Mark Read"),
+            ("resolved", "Resolve"),
+            ("rejected", "Reject"),
+        ]
+        buttons = ""
+        for val, label in next_status_options:
+            if val == fb["status"]:
+                continue
+            buttons += (
+                f'<form method="POST" action="/admin/feedback/{fb["id"]}/review" style="display:inline;">'
+                f'<input type="hidden" name="status" value="{val}">'
+                f'<button type="submit" class="btn-{"approve" if val == "resolved" else "reject" if val == "rejected" else "remove"}">{label}</button>'
+                f'</form>'
+            )
+        items_html += (
+            f'<tr>'
+            f'<td>#{fb["id"]}</td>'
+            f'<td>{category_labels}</td>'
+            f'<td style="font-size:13px;max-width:320px;word-break:break-word;">{msg_preview}</td>'
+            f'<td style="font-size:12px;">{email_col}</td>'
+            f'<td style="white-space:nowrap;">{created}</td>'
+            f'<td>{status_badges}</td>'
+            f'<td>{buttons}</td>'
+            f'</tr>'
+        )
+
+    return render_template("admin_feedback.html",
+        feedback_rows=items_html,
+        total=total,
+        counts=counts,
+        current_status=status_filter,
+    )
+
+
+@app.route("/admin/feedback/<int:feedback_id>/review", methods=["POST"])
+@require_role("moderator")
+@require_same_origin
+def admin_feedback_review(feedback_id):
+    """Update a feedback item's status."""
+    new_status = request.form.get("status", "")
+    from db import FEEDBACK_STATUSES
+    if new_status not in FEEDBACK_STATUSES or not feedback_id:
+        return redirect("/admin/feedback")
+    update_feedback_status(feedback_id, new_status)
+    return redirect("/admin/feedback")
 
 
 @app.route("/api/community-sources")
@@ -1109,6 +1222,7 @@ def telegram_callback():
     Supports:
       - Callback queries: source/report/flag actions
       - Bot commands: /report [date] — send newsletter send report
+      - Bot commands: /feedbacks [all] — list user feedback
 
     Setup:
       curl -X POST "https://api.telegram.org/bot<TOKEN>/setWebhook" \
@@ -1121,7 +1235,10 @@ def telegram_callback():
       # Register bot commands:
       curl -X POST "https://api.telegram.org/bot<TOKEN>/setMyCommands" \
            -H "Content-Type: application/json" \
-           -d '{"commands": [{"command": "report", "description": "Get newsletter send report (usage: /report [YYYY-MM-DD])"}]}''
+           -d '{"commands": [
+                 {"command": "report", "description": "Get newsletter send report (usage: /report [YYYY-MM-DD])"},
+                 {"command": "feedbacks", "description": "Get user feedback (usage: /feedbacks [all])"}
+               ]}''
     """
     data = request.json or {}
 
@@ -1139,6 +1256,9 @@ def telegram_callback():
 
     if text and text.startswith("/report"):
         return _handle_report_command(text, message)
+
+    if text and text.startswith("/feedbacks"):
+        return _handle_feedbacks_command(text, message)
 
     # Unknown message — silently ignore
     return jsonify({"ok": True})
@@ -1221,6 +1341,56 @@ def _handle_report_command(text, message):
     report_text_with_hint = report_text + "\n\n💡 Tip: Type <code>/report YYYY-MM-DD</code> for any date"
 
     _bot_send(bot_token, chat_id, report_text_with_hint)
+    return jsonify({"ok": True})
+
+
+def _handle_feedbacks_command(text, message):
+    """Handle /feedbacks [all] slash command from Telegram."""
+    chat_id = message.get("chat", {}).get("id")
+    bot_token = ADMIN_TELEGRAM_BOT_TOKEN
+
+    # Parse mode: /feedbacks all lists everything, default shows new items.
+    parts = text.strip().split()
+    show_all = len(parts) > 1 and parts[1].lower() == "all"
+
+    from db import FEEDBACK_STATUSES
+    counts = get_feedback_counts()
+    total = sum(counts.values())
+
+    if show_all:
+        items = get_all_feedback(status=None, limit=30)
+    else:
+        items = get_all_feedback(status="new", limit=30)
+
+    category_labels = {
+        "bug": "bug",
+        "broken_link": "broken link",
+        "content_issue": "content",
+        "suggestion": "suggestion",
+        "other": "other",
+    }
+
+    lines = [
+        f"💬 <b>User Feedback</b> — {total} total · {counts['new']} new"
+    ]
+    if not items:
+        lines.append("\nNo feedback yet." if show_all else "\nNo new feedback. 🎉")
+    else:
+        label = "latest" if show_all else "new"
+        lines.append(f"\n{label.capitalize()} ({len(items)}):")
+        for fb in items:
+            created = datetime.fromtimestamp(fb["created_at"]).strftime("%b %d") if fb["created_at"] else "-"
+            sender = fb["email"] or "anonymous"
+            cat = category_labels.get(fb["category"], fb["category"])
+            status_marker = f" · {fb['status']}" if show_all else ""
+            msg_preview = fb["message"].replace("\n", " ")[:100]
+            lines.append(
+                f"<b>[#{fb['id']}]</b> {cat} · {msg_preview}…\n"
+                f"   · {sender} · {created}{status_marker}"
+            )
+
+    lines.append("\n💡 Use <code>/feedbacks all</code> to see everything.")
+    _bot_send(bot_token, chat_id, "\n".join(lines))
     return jsonify({"ok": True})
 
 

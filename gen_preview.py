@@ -80,7 +80,8 @@ for article in top_articles:
 # Build the structured edition (real sharing with pipeline.py + email_design.py)
 sections, hero = build_sections_structure(categories, CATEGORY_ORDER)
 
-# preview_mode=True strips links to make it read-only
+# preview_mode=True keeps article links clickable (target="_blank") but renders
+# the footer (Preferences/Flag/Report Issue/Unsubscribe/Visit) as read-only text.
 # Preview is NEUTRAL: no hadith / spotlight / friday (non-Muslim audiences)
 preview_html = build_email(
     sections, date_str, None,

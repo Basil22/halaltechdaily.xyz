@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Feedback — Halal Tech Daily</title>
+<link rel="stylesheet" href="/static/style.css?v=25">
+</head>
+<body>
+<div class="container narrow">
+    <header class="page-header">
+        <div class="kicker">Halal Tech Daily</div>
+        <h1 class="wordmark">Feedback</h1>
+        <p class="sub">Spotted something broken? Got a suggestion? Let us know.</p>
+    </header>
+
+    <a href="/" class="back">&larr; Back to home</a>
+
+    <div class="card">
+        <form id="feedbackForm">
+            <div class="form-group">
+                <label for="category">What's it about?</label>
+                <select id="category" name="category">
+                    <option value="bug">Broken something / Bug</option>
+                    <option value="broken_link">Broken link in the newsletter</option>
+                    <option value="content_issue">Content issue (wrong info)</option>
+                    <option value="suggestion">Suggestion / idea</option>
+                    <option value="other">Something else</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="email">Your email <span class="form-hint" style="display:inline;">(optional — only if you'd like a reply)</span></label>
+                <input type="email" id="email" name="email" placeholder="you@example.com">
+            </div>
+            <div class="form-group">
+                <label for="message">Message</label>
+                <textarea id="message" name="message" rows="6" placeholder="Tell us what happened or what you'd like to see…" required></textarea>
+            </div>
+            <button type="submit" class="btn">Send feedback</button>
+            <p class="form-hint">We read every submission. No auto-replies, just people fixing things.</p>
+            <div id="msg" class="msg"></div>
+        </form>
+    </div>
+
+    <div class="footer">
+        <p><a href="/">Halal Tech Daily</a> &middot; Independent tech, curated with restraint.</p>
+    </div>
+</div>
+
+<script>
+document.getElementById('feedbackForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById('msg');
+    const submitBtn = e.target.querySelector('button[type="submit"]');
+    submitBtn.disabled = true;
+    try {
+        const resp = await fetch('/api/feedback', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({
+                category: document.getElementById('category').value,
+                email: document.getElementById('email').value,
+                message: document.getElementById('message').value
+            })
+        });
+        const data = await resp.json();
+        msg.style.display = 'block';
+        msg.className = 'msg ' + (resp.ok ? 'success' : 'error');
+        msg.textContent = data.message || 'Something went wrong. Please try again.';
+        if (resp.ok) {
+            document.getElementById('feedbackForm').reset();
+            document.getElementById('category').value = 'bug';
+        }
+    } catch (err) {
+        msg.style.display = 'block';
+        msg.className = 'msg error';
+        msg.textContent = 'Something went wrong. Please try again.';
+    } finally {
+        submitBtn.disabled = false;
+    }
+});
+</script>
+</body>
+</html>

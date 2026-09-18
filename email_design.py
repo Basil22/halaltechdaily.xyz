@@ -441,15 +441,32 @@ def _masthead(date_str):
     )
 
 
-def _footer(prefs_url, unsub_url):
-    """Preferences / Flag / Unsubscribe / Visit links + imprint line."""
+def _footer(prefs_url, unsub_url, preview_mode=False):
+    """Preferences / Flag Content / Report Issue / Unsubscribe / Visit links + imprint line.
+
+    In preview_mode every item is rendered as plain non-clickable text so the
+    footer matches a real send without letting reviewers navigate away.
+    """
     parts = []
-    if prefs_url:
-        parts.append(f'<a href="{_esc(prefs_url)}" style="color:{MUTED}; text-decoration:none;">Preferences</a>')
-    if prefs_url:
-        parts.append(f'<a href="{_esc(prefs_url + "#flag")}" style="color:{MUTED}; text-decoration:none;">Flag Content</a>')
-    parts.append(f'<a href="{_esc(unsub_url or "https://halaltechdaily.xyz/unsubscribe")}" style="color:{MUTED}; text-decoration:none;">Unsubscribe</a>')
-    parts.append(f'<a href="https://halaltechdaily.xyz" style="color:{MUTED}; text-decoration:none;">Visit Site</a>')
+
+    def _item(label, url, show):
+        if not show:
+            return None
+        if preview_mode:
+            return f'<span style="color:{MUTED};">{label}</span>'
+        return f'<a href="{_esc(url)}" style="color:{MUTED}; text-decoration:none;">{label}</a>'
+
+    # Preferences / Flag Content only exist for real sends (personalized links);
+    # in preview mode they always render so the footer looks complete.
+    parts.append(_item("Preferences", prefs_url or "https://halaltechdaily.xyz/preferences",
+                       bool(prefs_url) or preview_mode))
+    parts.append(_item("Flag Content", (prefs_url or "https://halaltechdaily.xyz/preferences") + "#flag",
+                       bool(prefs_url) or preview_mode))
+    parts.append(_item("Report Issue", "https://halaltechdaily.xyz/feedback", True))
+    parts.append(_item("Unsubscribe", unsub_url or "https://halaltechdaily.xyz/unsubscribe", True))
+    parts.append(_item("Visit Site", "https://halaltechdaily.xyz", True))
+    parts = [p for p in parts if p]
+
     link_html = f'<span style="color:{FAINT};"> &middot; </span>'.join(parts)
     return (
         f'<tr><td class="gutter footer" style="padding:20px 28px 26px 28px; '
@@ -553,7 +570,8 @@ def render_newsletter(structure, preview_mode=False):
 
     content = "\n".join(row for row in body_rows if row)
     inner = _masthead(structure.get("date_str", "")) + content
-    inner += _footer(structure.get("prefs_url"), structure.get("unsub_url"))
+    inner += _footer(structure.get("prefs_url"), structure.get("unsub_url"),
+                     preview_mode=preview_mode)
 
     out = _SHELL_TOP + inner + _SHELL_BOTTOM
     if preview_mode:

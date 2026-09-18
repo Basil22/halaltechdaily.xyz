@@ -75,6 +75,16 @@
 - [ ] Email open/click tracking — click-through rate per source, topic, and article; weekly + monthly admin report
 - [ ] Per-subscriber engagement score — identify most/least engaged readers over time
 
+## Feedback
+- [x] User feedback page (`/feedback`) — category + optional email + message
+- [x] Rate-limited submit endpoint (`/api/feedback`, 10/IP/hour)
+- [x] Admin feedback review queue (`/admin/feedback`, moderator+) + status actions
+- [x] "User Feedbacks" quick link on admin dashboard
+- [x] Telegram `/feedbacks` command — lists new by default, `/feedbacks all` for everything
+- [x] "Report Issue" link in newsletter footer + landing page footer
+- [x] Preview footer — all 5 footer items (Preferences, Flag Content, Report Issue, Unsubscribe, Visit Site) render read-only in preview mode; article links stay clickable
+- [ ] Attach feedback to the reporting subscriber's token when submitted from a personalized email link (currently optional free-text email field only)
+
 ## Security
 - [ ] Weekly API key rotation — cron reminder to rotate keys every 7 days
 - [ ] Switch to direct provider (Anthropic/OpenAI) when monetizing
