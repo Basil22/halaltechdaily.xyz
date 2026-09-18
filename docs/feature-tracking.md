@@ -98,7 +98,7 @@
 
 ## Newly Added Features (Sept 15)
 - [ ] Archive page — show only from 1st of month to latest (not full archive)
-- [ ] Configuration page — enable/disable elements dynamically (e.g., What's New box message, expiry)
+- [ ] Configuration page — enable/disable elements dynamically: toggle What's New banner on/off, set banner message/expiry; plus section for adding/deleting hadiths (daily/inspirational quotes for newsletter content)
 - [ ] What's New section on website (needs discussion — required?)
 - [ ] Personalization — subscriber selects sources + per-source article count; needs discussion on combo-load and upper limits
 - [ ] RSS feed delivery option — subscribers choose email or RSS; 1 combined RSS article or multiple articles (subject to discussion)
@@ -106,3 +106,4 @@
 - [ ] Data visibility control — admin data button/filter; lesser roles cannot see subscriber data
 - [ ] Token rotation — stateless HMAC (secret + period window), self-rotating, grace period, no DB writes needed
 - [ ] Modify the read me file — update README.md to reflect current architecture (sources, pipeline, RBAC)
+- [ ] Cleanup of pending subscribers — remove subscribers who registered but didn't complete double opt-in verification (unverified subs clutter DB, no delivery value)
