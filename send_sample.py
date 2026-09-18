@@ -75,9 +75,10 @@ def build_edition():
     _token = get_subscriber_token(1)  # admin@example.com has id=1
     if _token:
         prefs_url = f"https://halaltechdaily.xyz/preferences?token={_token}"
+        unsub_url = f"https://halaltechdaily.xyz/unsubscribe?token={_token}"
     else:
         prefs_url = "https://halaltechdaily.xyz/preferences"
-    unsub_url = "https://halaltechdaily.xyz/unsubscribe?email=admin@example.com"
+        unsub_url = "https://halaltechdaily.xyz/unsubscribe"
 
     html = build_email(
         sections, date_str, hadith,
