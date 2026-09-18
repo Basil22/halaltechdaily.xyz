@@ -123,7 +123,7 @@ def main():
         "https://api.resend.com/emails",
         headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
         json={"from": "Halal Tech Daily <newsletter@halaltechdaily.xyz>",
-              "to": ["admin@example.com"], "subject": subject, "html": html},
+              "to": ["basilrasheed24@gmail.com"], "subject": subject, "html": html},
     )
     print(f"Status: {resp.status_code}")
     if resp.status_code == 200:
