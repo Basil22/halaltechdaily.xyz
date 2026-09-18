@@ -514,3 +514,6 @@ code { background: var(--surface-alt); padding: 2px 6px; border-radius: 4px; fon
     #newsletter-content p[style*="font-size:10px"] { font-size: 11px !important; }
     #newsletter-content td[style*="font-size:18px"] { font-size: 17px !important; }
 }
+/* Center the unsubscribe button inside its box (page-scoped, no global effect) */
+.unsub-form { text-align: center; }
+.unsub-form .btn { width: auto; display: inline-block; }

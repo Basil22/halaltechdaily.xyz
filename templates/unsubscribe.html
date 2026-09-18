@@ -11,7 +11,7 @@
     <h1>Unsubscribe</h1>
     {% if valid %}
     <p style="margin-bottom:10px;">Click below to stop receiving Halal Tech Daily{% if email %} at <strong>{{ email }}</strong>{% endif %}.</p>
-    <form method="POST" action="/api/unsubscribe">
+    <form method="POST" action="/api/unsubscribe" class="unsub-form">
         <input type="hidden" name="token" value="{{ token }}">
         <button type="submit" class="btn btn-flag">Unsubscribe</button>
     </form>
