@@ -1133,18 +1133,15 @@ def admin_users_add():
         return redirect(f"/admin/users?error=Error creating user: {e}")
 
 
-@app.route("/admin/users/<int:admin_id>/delete", methods=["POST"])
-@require_role("admin")
-@require_same_origin
-def admin_users_delete(admin_id):
-    """Delete an admin user. Cannot delete yourself."""
-    from admin_auth import get_current_admin
-    current = get_current_admin()
-    if current and current["id"] == admin_id:
-        return redirect("/admin/users?error=You cannot delete your own account.")
-
-    delete_admin_user(admin_id)
-    return redirect("/admin/users?message=Admin user deleted.")
+@app.route("/admin/logout")
+def admin_logout():
+    """Clear basic auth credentials by forcing a 401."""
+    return Response(
+        "<h1>Logged out.</h1><p>You have been logged out. Close your browser to fully secure your session.</p>"
+        '<p><a href="/">Return to home</a></p>',
+        401,
+        {"WWW-Authenticate": 'Basic realm="Halal Tech Daily Admin"'}
+    )
 
 
 def _handle_report_callback(callback_query, action, date_str):
