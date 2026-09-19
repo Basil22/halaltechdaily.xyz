@@ -41,11 +41,12 @@ Halal Tech Daily aggregates tech news from 20+ active sources (RSS, Hacker News 
 - **Community sources** — subscribers submit sources, admins approve, others opt-in
 - **Archive page** — past editions grouped by month
 - **User feedback** — public feedback form + admin review queue, and a `/feedbacks` Telegram command
+- **Support system** — secure UPI QR-reveal, PayPal, and Ko-fi links for donations
 - **Dark mode** — automatic (follows device/browser theme) + manual toggle, persisted per visitor
 - **Timezone-aware delivery** — delivery time display on landing page
 - **Emoji-free design** — mobile-responsive light-themed email (editorial serif typography)
 - **Double opt-in** — subscription flow with SHA256 token auth
-- **Admin dashboard** — role-based access control, rate-limited public APIs, bcrypt-hashed admin accounts
+- **Admin dashboard** — role-based access control, rate-limited public APIs, bcrypt-hashed admin accounts, explicit logout
 - **Telegram admin bot** — `/report` send reports, `/feedbacks`, inline Approve/Reject buttons for flag and community-source reviews
 
 ---
