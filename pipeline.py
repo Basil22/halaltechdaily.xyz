@@ -30,11 +30,11 @@ IST = timezone(timedelta(hours=5, minutes=30))
 # Set active announcement here. Leave empty to show nothing.
 # expires_at is a UTC timestamp — after this, the banner auto-disables.
 WHATS_NEW = {
-    "title": "Styling Refresh",
-    "description": "Halal Tech Daily just got a fresh look. Clean designs on the email. Clean design on the website as well.",
-    "link_url": "https://halaltechdaily.xyz/",
-    "link_text": "See our website →",
-    "expires_at": 1789842599,  # End of day Saturday, September 19, 2026 23:59:59 IST
+    "title": "What's New",
+    "description": "We've added dark mode to the website. There's also a new feedback section — if you run into any issue, use the new 'Report issue' button in the email footer.",
+    "link_url": "https://halaltechdaily.xyz/feedback",
+    "link_text": "Send feedback →",
+    "expires_at": 1790262599,
 }
 
 # Display order for category sections in the newsletter (clean, emoji-free labels)
@@ -53,7 +53,7 @@ def get_whats_new(prefs_url=None):
         return None
     return {
         "description": WHATS_NEW.get("description", ""),
-        "link": prefs_url or WHATS_NEW.get("link_url", "https://halaltechdaily.xyz/preferences"),
+        "link": WHATS_NEW.get("link_url", "https://halaltechdaily.xyz/preferences"),
         "link_text": WHATS_NEW.get("link_text", "Manage preferences"),
     }
 
