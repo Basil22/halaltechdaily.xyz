@@ -16,6 +16,7 @@ Design direction (agreed):
 
 import html as _html
 import re as _re
+from config import SUPPORT_URL
 
 # ── Design tokens ────────────────────────────────────────────────────
 PAGE_BG = "#eceeea"
@@ -363,6 +364,9 @@ def render_whats_new(description, link, link_text, preview_mode=False):
         f'<p style="margin:6px 0 0; font-family:{SANS}; font-size:13px; line-height:1.6; '
         f'color:{MUTED};">{_esc(description)}</p>'
         + cta
+        + f'<p style="margin:8px 0 0; font-family:{SANS}; font-size:12px; line-height:1.4; '
+        f'color:{MUTED};">Halal Tech Daily is reader-supported. '
+        f'<a href="https://halaltechdaily.xyz{_esc(SUPPORT_URL)}" style="color:{ACCENT}; text-decoration:underline;">Support us here</a>.</p>'
     )
     return _feature_card(
         PLUM, "What's New", inner,
@@ -404,6 +408,8 @@ def render_support(url, preview_mode=False):
         f'{kicker("Support", ACCENT)}'
         f'<p style="margin:2px 0 0; font-family:{SERIF}; font-size:13px; font-weight:700; '
         f'color:{INK}; line-height:1.2;">Keep it free</p>'
+        f'<p style="margin:2px 0 0; font-family:{SANS}; font-size:11px; line-height:1.4; '
+        f'color:{MUTED};">If this brings you benefit, consider supporting us.</p>'
         '</td>'
         f'<td class="support-cta" valign="middle" align="center" '
         f'style="padding:8px 14px; white-space:nowrap;">{cta}</td>'

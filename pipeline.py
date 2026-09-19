@@ -34,8 +34,9 @@ WHATS_NEW = {
     "description": "We've added dark mode to the website. There's also a new feedback section — if you run into any issue, use the new 'Report issue' button in the email footer.",
     "link_url": "https://halaltechdaily.xyz/feedback",
     "link_text": "Send feedback →",
-    "expires_at": 1790262599,
+    "expires_at": 1790435399,
 }
+
 
 # Display order for category sections in the newsletter (clean, emoji-free labels)
 CATEGORY_ORDER = ["AI & Agents", "Startups & Funding", "MENA & Asia Tech",
