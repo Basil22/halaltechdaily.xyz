@@ -14,3 +14,12 @@ ADMIN_TELEGRAM_CHAT_ID = os.environ.get("ADMIN_TELEGRAM_CHAT_ID", "")
 TELEGRAM_WEBHOOK_SECRET = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "")
 # Overridable via env (e.g. local dev) — production default unchanged.
 DB_PATH = os.environ.get("DB_PATH", "/home/ec2-user/newsletter/subscribers.db")
+# Optional: external support/donation page.
+# When set, a support card is added to the newsletter.
+SUPPORT_URL = os.environ.get("SUPPORT_URL", "/support")
+
+PAYPAL_URL = os.environ.get("PAYPAL_URL", "")
+UPI_ID = os.environ.get("UPI_ID", "")
+UPI_PAYEE_NAME = os.environ.get("UPI_PAYEE_NAME", "Halal Tech Daily")
+SUPPORT_QR_SECRET = os.environ.get("SUPPORT_QR_SECRET", "dev-only-secret-change-in-prod")
+SUPPORT_QR_PATH = os.environ.get("SUPPORT_QR_PATH", "private/Paytm QR Code.jpeg")

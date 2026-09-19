@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Support — Halal Tech Daily</title>
+<script>(function(){try{var t=localStorage.getItem('htd-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();</script>
+<link rel="stylesheet" href="/static/style.css?v=35">
+<script src="/static/theme.js" defer></script>
+</head>
+<body>
+<button type="button" class="theme-toggle" id="theme-toggle" aria-label="Switch to dark mode" aria-pressed="false">
+<svg class="icon-sun" xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+<svg class="icon-moon" xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+</button>
+
+<div class="container narrow">
+    <header class="page-header">
+        <div class="kicker">The Ethical Tech Briefing</div>
+        <h1 class="wordmark support-title">Support <em style="color:var(--accent); font-style:italic;">Halal Tech Daily</em></h1>
+        <p class="sub">Independent tech, curated with restraint. Keep it free for everyone.</p>
+    </header>
+
+    <a href="/" class="back">&larr; Back to home</a>
+
+    <div class="card">
+        <p style="color:var(--muted); font-size:14px; line-height:1.6; margin-bottom:20px;">
+            Halal Tech Daily is completely free and reader-supported. If the daily briefing saves you time or brings you benefit, consider supporting our work.
+        </p>
+
+        <div class="support-cards">
+            <!-- Ko-fi Card -->
+            <div class="support-card">
+                <div class="support-card-header">
+                    <div class="support-card-title-group">
+                        <span class="support-method-name">Ko-fi</span>
+                        <span class="tag tag-default">International</span>
+                    </div>
+                    <span class="support-card-badge-desc">One-time donations, familiar brand</span>
+                </div>
+                <p class="support-card-sub">
+                    A recognized way to support our work. Quick, simple, and trusted.
+                </p>
+                <a href="https://ko-fi.com/halaltechnews" class="btn" target="_blank" rel="noopener" style="margin-top:14px; text-decoration:none;">
+                    Buy me a coffee &rarr;
+                </a>
+            </div>
+
+            <!-- PayPal Card (International) -->
+            <div class="support-card">
+                <div class="support-card-header">
+                    <div class="support-card-title-group">
+                        <span class="support-method-name">PayPal</span>
+                        <span class="tag tag-default">International</span>
+                    </div>
+                    <span class="support-card-badge-desc">Cards &amp; PayPal balances outside India</span>
+                </div>
+                <p class="support-card-sub">
+                    For supporters outside India. Pay securely via card or your PayPal account.
+                </p>
+                <a href="{{ paypal_url }}" class="btn" target="_blank" rel="noopener" style="margin-top:14px; text-decoration:none;">
+                    Support via PayPal &rarr;
+                </a>
+            </div>
+
+            <!-- UPI Card (India) -->
+            <div class="support-card" id="upi-card">
+                <div class="support-card-header">
+                    <div class="support-card-title-group">
+                        <span class="support-method-name">UPI / QR Payment</span>
+                        <span class="tag tag-community">India</span>
+                    </div>
+                    <span class="support-card-badge-desc">Google Pay, PhonePe, Paytm, BHIM</span>
+                </div>
+                <p class="support-card-sub">
+                    Direct transfer via UPI with zero merchant cut. To protect against automated scrapers, the payment QR code is revealed on demand.
+                </p>
+
+                <div id="upi-qr-container">
+                    <button type="button" class="btn" id="reveal-qr-btn">Reveal scan-to-pay QR</button>
+                    
+                    <div id="qr-result" style="display:none; text-align:center; margin-top:20px;">
+                        <div class="qr-img-wrapper">
+                            <img id="qr-img" src="" alt="Scan to pay via UPI" loading="eager" oncontextmenu="return false;" draggable="false">
+                        </div>
+                        <div class="upi-id-box">
+                            <span class="upi-label">UPI ID</span>
+                            <code class="upi-value" id="upi-val">{{ upi_id }}</code>
+                            <button type="button" class="btn-copy" id="copy-upi-btn" title="Copy UPI ID">Copy</button>
+                        </div>
+                        <p class="form-hint" style="margin-top:10px;">
+                            Scan using any UPI app. Token valid for 5 minutes.
+                        </p>
+                        <div class="qr-action-row" style="margin-top:16px; display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
+                            <button type="button" class="btn btn-outline" id="refresh-qr-btn" style="width:auto; margin:0; padding:9px 18px; font-size:13px;">Refresh QR</button>
+                            <button type="button" class="btn btn-secondary" id="hide-qr-btn" style="width:auto; margin:0; padding:9px 18px; font-size:13px;">Hide QR code</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="footer">
+        <p><a href="/">Halal Tech Daily</a> &middot; Independent tech, curated with restraint.</p>
+        <p style="margin-top:6px;"><a href="/feedback">Report an issue / Send feedback</a></p>
+    </div>
+</div>
+
+<script src="/static/support.js?v=2" defer></script>
+</body>
+</html>

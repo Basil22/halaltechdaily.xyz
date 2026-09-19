@@ -377,7 +377,7 @@ select {
 .btn-restore { background: var(--accent-bg); color: var(--accent-deep); border: 1px solid var(--accent-line); }
 .btn-approve:hover, .btn-restore:hover { background: var(--accent); color: var(--btn-text); border-color: var(--accent); }
 .btn-reject:hover, .btn-remove:hover { background: var(--rust); color: var(--btn-text); border-color: var(--rust); }
-button.btn, button.btn-approve, button.btn-reject, button.btn-remove,
+button.btn-approve, button.btn-reject, button.btn-remove,
 button.btn-restore, button.btn-add, button.btn-secondary, button.btn-flag {
     padding: 7px 14px; font-size: 12px; font-weight: 600; font-family: inherit;
     border-radius: 6px; cursor: pointer; margin: 2px; width: auto;
@@ -692,6 +692,7 @@ code { background: var(--surface-alt); padding: 2px 6px; border-radius: 4px; fon
     .container { padding: 22px 14px 30px; }
     .page-header { padding-top: 30px; }
     .page-header .wordmark { font-size: 28px; }
+    .page-header .support-title { font-size: clamp(20px, 6vw, 28px); }
     .masthead { padding-top: 44px; }
     .masthead .wordmark { font-size: 34px; }
     .masthead .lede { font-size: 14px; }
@@ -743,3 +744,176 @@ code { background: var(--surface-alt); padding: 2px 6px; border-radius: 4px; fon
 /* Center the unsubscribe button inside its box (page-scoped, no global effect) */
 .unsub-form { text-align: center; }
 .unsub-form .btn { width: auto; display: inline-block; }
+
+/* ── Support Page & Floating Widget ──────────────────────────────────── */
+.support-float {
+    position: fixed;
+    bottom: 20px;
+    left: 20px;
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    padding: 9px 18px;
+    border-radius: 999px;
+    text-decoration: none;
+    font-weight: 600;
+    font-size: 13px;
+    letter-spacing: 0.2px;
+    z-index: 1000;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
+    transition: background 0.15s, border-color 0.15s, color 0.15s, transform 0.15s;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+}
+.support-float::before {
+    content: "";
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+}
+.support-float:hover {
+    background: var(--surface-alt);
+    border-color: var(--accent);
+    color: var(--accent-deep);
+    transform: translateY(-1px);
+}
+
+.support-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    margin-top: 10px;
+}
+.support-card {
+    background: var(--surface-alt);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 20px;
+    transition: border-color 0.15s;
+}
+.support-card:hover {
+    border-color: var(--faint);
+}
+.support-card-header {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin-bottom: 8px;
+}
+.support-card-title-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.support-method-name {
+    font-family: var(--serif);
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--ink);
+}
+.support-card-badge-desc {
+    font-size: 12px;
+    color: var(--muted);
+}
+.support-card-sub {
+    font-size: 13.5px;
+    color: var(--ink-soft);
+    line-height: 1.5;
+    margin-bottom: 14px;
+}
+
+.qr-img-wrapper {
+    display: inline-block;
+    background: #ffffff;
+    padding: 14px;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
+    user-select: none;
+    -webkit-user-select: none;
+}
+.qr-img-wrapper img {
+    display: block;
+    max-width: 240px;
+    width: 100%;
+    height: auto;
+    border-radius: 4px;
+    pointer-events: none;
+}
+
+.upi-id-box {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 14px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    padding: 6px 14px;
+    border-radius: 20px;
+}
+.upi-label {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--faint);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+.upi-value {
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--ink);
+    background: transparent;
+    padding: 0;
+}
+.btn-copy {
+    background: transparent;
+    border: none;
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    padding: 2px 6px;
+    border-radius: 4px;
+    transition: background 0.15s;
+}
+.btn-copy:hover {
+    background: var(--accent-bg);
+    color: var(--accent-deep);
+}
+
+.page-header .support-title {
+    font-size: clamp(20px, 5.2vw, 32px);
+    white-space: nowrap;
+}
+
+.btn-outline {
+    background: transparent;
+    color: var(--accent);
+    border: 1px solid var(--accent);
+    border-radius: 8px;
+    cursor: pointer;
+    font-family: inherit;
+    font-weight: 600;
+    transition: background 0.15s, color 0.15s;
+}
+.btn-outline:hover {
+    background: var(--accent-bg);
+    color: var(--accent-deep);
+}
+
+.support-card .btn-secondary {
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    font-family: inherit;
+    font-weight: 600;
+}
+.support-card .btn-secondary:hover {
+    background: var(--surface-alt);
+    border-color: var(--faint);
+}
+
