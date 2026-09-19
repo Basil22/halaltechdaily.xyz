@@ -607,6 +607,11 @@ def run_pipeline(region_filter=None):
         archive_html = build_email(_sections, date_str, None, preview_mode=True,
                                    hero=_hero, spotlight=None,
                                    whats_new=None, friday=None)
+        # Store only the <body> inner content so the embedded edition never leaks
+        # the email's own <body> attributes (background/color) onto the site page.
+        _body_match = re.search(r"<body[^>]*>(.*?)</body>", archive_html, re.DOTALL)
+        if _body_match:
+            archive_html = _body_match.group(1).strip()
         archive_date_str = now.strftime("%B %d, %Y")
         save_newsletter_to_archive(archive_date_str, archive_html, article_count=_archive_article_count)
         print(f"📦 Archived edition for {archive_date_str}")
