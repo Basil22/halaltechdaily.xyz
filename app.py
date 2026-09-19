@@ -647,6 +647,22 @@ def archive_listing():
     return render_template("archive.html", grouped=grouped, total=len(newsletters))
 
 
+def _email_body_inner(html):
+    """Return only the content between <body>...</body> of a full email document.
+
+    Injected into a site page, a nested <body> start tag would merge its own
+    inline attributes (background:#eceeea, color:#1a1d21, margin/padding) onto
+    the page's real <body> element, pinning the page to the email's light
+    palette in both themes. Stripping the shell keeps the embedded edition
+    neutral so the site theme applies.
+    """
+    if not html:
+        return html
+    import re
+    body_match = re.search(r"<body[^>]*>(.*?)</body>", html, re.DOTALL)
+    return body_match.group(1).strip() if body_match else html
+
+
 @app.route("/archive/<date_str>")
 def archive_detail(date_str):
     """View a specific archived newsletter edition."""
@@ -661,11 +677,15 @@ def archive_detail(date_str):
             newsletter = get_archived_newsletter(date_formatted)
             if not newsletter:
                 return render_template("archive.html", grouped={}, total=0, error="Edition not found."), 404
+            newsletter = dict(newsletter)
+            newsletter["html_content"] = _email_body_inner(newsletter["html_content"])
             return render_template("archive_detail.html", newsletter=newsletter, date_str=date_formatted)
     date_formatted = dt.strftime("%B %d, %Y")
     newsletter = get_archived_newsletter(date_formatted)
     if not newsletter:
         return render_template("archive.html", grouped={}, total=0, error="Edition not found."), 404
+    newsletter = dict(newsletter)
+    newsletter["html_content"] = _email_body_inner(newsletter["html_content"])
     return render_template("archive_detail.html", newsletter=newsletter, date_str=date_formatted)
 
 
@@ -680,10 +700,7 @@ def preview():
         with open(preview_path, "r", encoding="utf-8") as f:
             newsletter_html = f.read()
         # Extract body content from the preview HTML
-        import re
-        body_match = re.search(r'<body[^>]*>(.*?)</body>', newsletter_html, re.DOTALL)
-        inner = body_match.group(1).strip() if body_match else newsletter_html
-        # Remove the outer body/wrapper table from email HTML, keep article content
+        inner = _email_body_inner(newsletter_html)
         return render_template("sample.html", newsletter_html=inner)
     return "<p style='color:#888;text-align:center;padding:40px;'>No preview available yet. Run the pipeline first.</p>", 404
 

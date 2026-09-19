@@ -4,6 +4,7 @@ __pycache__/
 .env
 subscribers.db
 subscribers.db-*
+subscribers.local.db
 *.db.backup
 *.log
 .pytest_cache/
