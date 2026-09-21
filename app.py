@@ -1,3 +1,4 @@
+import sys
 import hashlib
 import time
 import hmac
@@ -21,13 +22,16 @@ from db import (
     init_flagged_items_table, add_flagged_item, get_flagged_items,
     review_flagged_item,
     get_pending_community_sources, review_community_source,
-    get_subscriber_community_sources,
     get_archive_newsletters, get_archived_newsletter,
     get_subscriber_region_counts, REGIONS, get_newsletter_send_report,
-    get_all_sources, admin_add_source, disable_source, enable_source,
+    get_all_sources, get_all_active_sources, admin_add_source, disable_source, enable_source,
+    source_name_to_key,
     create_admin_user, get_admin_by_username, get_all_admins, delete_admin_user,
     rate_limit_check,
     save_feedback, get_all_feedback, get_feedback_counts, update_feedback_status,
+    get_setting, set_setting, get_hadiths, add_hadith, edit_hadith, delete_hadith,
+    clear_unconfirmed_subscribers, update_source_fetch_limit, update_admin_user,
+    get_subscriber_count, get_unconfirmed_count,
 )
 from admin_auth import require_role, hash_password
 
@@ -39,8 +43,9 @@ init_flagged_items_table()
 
 @app.context_processor
 def inject_support_url():
-    """Expose the donation config to public templates."""
-    return {"support_url": SUPPORT_URL}
+    """Expose the donation config to public templates (config-page editable,
+    falling back to the SUPPORT_URL environment variable)."""
+    return {"support_url": get_setting("support_url") or SUPPORT_URL}
 
 
 @app.after_request
@@ -308,7 +313,8 @@ def confirm():
             set_default_preferences(row["id"])
             prefs = get_preferences(row["id"])
             return render_template("preferences.html", email=row["email"], token=token,
-                                   just_confirmed=True, prefs=prefs)
+                                   just_confirmed=True, prefs=prefs,
+                                   source_toggles=_source_toggle_list(prefs))
         return render_template("success.html")
     return "Invalid or expired link.", 400
 
@@ -380,6 +386,11 @@ def robots():
 @app.route("/admin")
 @require_role("viewer")
 def admin():
+    from admin_auth import get_current_admin
+    user = get_current_admin()
+    role = user["role"] if user else "viewer"
+    is_admin = role == "admin"
+    
     rows = get_all_subscribers()
     confirmed_count = sum(1 for r in rows if r["confirmed"] == 1)
     pending_count = sum(1 for r in rows if r["confirmed"] == 0)
@@ -393,6 +404,14 @@ def admin():
         if count > 0:
             region_stats_html += f'<div class="stat-box"><div class="number">{count}</div><div class="label">{region}</div></div>'
 
+    def redact_email(email):
+        if is_admin:
+            return email
+        parts = email.split('@')
+        if len(parts) != 2:
+            return email
+        return f"{parts[0][0]}***@{parts[1]}"
+
     # Subscriber tables with serial numbers (not user IDs)
     confirmed_rows_html = ""
     pending_rows_html = ""
@@ -401,93 +420,71 @@ def admin():
     for r in rows:
         created = datetime.fromtimestamp(r["created_at"]).strftime("%Y-%m-%d %H:%M") if r["created_at"] else "-"
         region = r["region"] or "—"
+        email = r["email"]
+        redacted = redact_email(email)
+        
+        email_td = f'<td class="email-cell" data-email="{html_m.escape(email)}">{html_m.escape(redacted)}</td>'
+
         if r["confirmed"] == 1:
             confirmed_serial += 1
             confirmed_at = datetime.fromtimestamp(r["confirmed_at"]).strftime("%Y-%m-%d %H:%M") if r["confirmed_at"] else "-"
-            confirmed_rows_html += f"<tr><td>{confirmed_serial}</td><td>{r['email']}</td><td>{region}</td><td>{created}</td><td>{confirmed_at}</td></tr>"
+            confirmed_rows_html += f"<tr><td>{confirmed_serial}</td>{email_td}<td>{region}</td><td>{created}</td><td>{confirmed_at}</td></tr>"
         else:
             pending_serial += 1
-            pending_rows_html += f"<tr><td>{pending_serial}</td><td>{r['email']}</td><td>{region}</td><td>{created}</td></tr>"
+            pending_rows_html += f"<tr><td>{pending_serial}</td>{email_td}<td>{region}</td><td>{created}</td></tr>"
 
     # Source stats
     all_sources = get_all_sources()
     active_sources = sum(1 for s in all_sources if s["status"] == "active")
-    community_sources = sum(1 for s in all_sources if s["is_community"] == 1 and s["status"] == "active")
     pending_sources = len(get_pending_community_sources())
 
     return render_template("admin.html",
+        role=role,
         confirmed=confirmed_count, pending=pending_count, total=total,
         confirmed_rows=confirmed_rows_html, pending_rows=pending_rows_html,
         region_stats=region_stats_html,
-        active_sources=active_sources, community_sources=community_sources,
+        active_sources=active_sources,
         pending_sources=pending_sources)
 
 
 @app.route("/admin/sources")
 @require_role("moderator")
 def admin_sources():
-    """Admin page to manage all sources — active + removed tables."""
+    """Admin page to manage all sources — one unified list with enable/disable."""
     all_src = get_all_sources()
 
-    # Build active sources HTML with serial numbers
-    active_html = ""
-    active_serial = 0
-    for s in all_src:
-        if s["status"] != "active":
-            continue
-        active_serial += 1
-        origin_tag = '<span class="tag tag-community">Community</span>' if s["is_community"] else '<span class="tag tag-default">Default</span>'
-        active_html += f"""
+    rows_html = ""
+    for serial, s in enumerate(all_src, 1):
+        if s["status"] == "active":
+            status_badge = '<span class="badge confirmed">Active</span>'
+            action = (f'<form method="POST" action="/admin/sources/toggle" style="display:inline;">'
+                      f'<input type="hidden" name="source_id" value="{s["id"]}">'
+                      f'<input type="hidden" name="action" value="disable">'
+                      f'<button type="submit" class="btn-remove">Remove</button></form>')
+        else:
+            status_badge = '<span class="badge rejected">Removed</span>'
+            action = (f'<form method="POST" action="/admin/sources/toggle" style="display:inline;">'
+                      f'<input type="hidden" name="source_id" value="{s["id"]}">'
+                      f'<input type="hidden" name="action" value="enable">'
+                      f'<button type="submit" class="btn-restore">Restore</button></form>')
+        rows_html += f"""
         <tr>
-            <td>{active_serial}</td>
+            <td>{serial}</td>
             <td><strong>{html_m.escape(str(s['name']))}</strong></td>
             <td style="color:#666;font-size:11px;word-break:break-all;max-width:250px;">{html_m.escape(str(s['url'] or ''))}</td>
             <td>{s['source_type']}</td>
             <td>{s['fetch_limit']}</td>
-            <td>{origin_tag}</td>
-            <td>
-                <form method="POST" action="/admin/sources/toggle" style="display:inline;">
-                    <input type="hidden" name="source_id" value="{s['id']}">
-                    <input type="hidden" name="action" value="disable">
-                    <button type="submit" class="btn-remove">Remove</button>
-                </form>
-            </td>
-        </tr>"""
-
-    # Build removed/disabled sources HTML with serial numbers
-    disabled_html = ""
-    disabled_serial = 0
-    for s in all_src:
-        if s["status"] != "disabled":
-            continue
-        disabled_serial += 1
-        origin_tag = '<span class="tag tag-community">Community</span>' if s["is_community"] else '<span class="tag tag-default">Default</span>'
-        disabled_html += f"""
-        <tr>
-            <td>{disabled_serial}</td>
-            <td><strong>{html_m.escape(str(s['name']))}</strong></td>
-            <td style="color:#666;font-size:11px;word-break:break-all;max-width:250px;">{html_m.escape(str(s['url'] or ''))}</td>
-            <td>{s['source_type']}</td>
-            <td>{origin_tag}</td>
-            <td>
-                <form method="POST" action="/admin/sources/toggle" style="display:inline;">
-                    <input type="hidden" name="source_id" value="{s['id']}">
-                    <input type="hidden" name="action" value="enable">
-                    <button type="submit" class="btn-restore">Restore</button>
-                </form>
-            </td>
+            <td>{status_badge}</td>
+            <td>{action}</td>
         </tr>"""
 
     active_count = sum(1 for s in all_src if s["status"] == "active")
     disabled_count = sum(1 for s in all_src if s["status"] == "disabled")
-    community_count = sum(1 for s in all_src if s["is_community"] == 1 and s["status"] == "active")
 
     return render_template("admin_sources.html",
-        active_rows=active_html,
-        disabled_rows=disabled_html,
+        rows_html=rows_html,
         active_count=active_count,
         disabled_count=disabled_count,
-        community_count=community_count,
     )
 
 
@@ -564,7 +561,7 @@ def admin_community_sources_add():
     if not name or not url:
         return redirect("/admin/community-sources")
 
-    # Add directly to newsletter_sources as active (admin-added, not community)
+    # Add directly to newsletter_sources as active (admin-added, platform source)
     try:
         admin_add_source(name, url, "rss", 6)
         return redirect("/admin/community-sources?message=Source added successfully!")
@@ -672,19 +669,6 @@ def admin_feedback_review(feedback_id):
     return redirect("/admin/feedback")
 
 
-@app.route("/api/community-sources")
-def api_community_sources():
-    """Get community sources for the authenticated subscriber.
-    Returns list of {name, url, type, enabled}."""
-    token = request.args.get("token", "")
-    row = _subscriber_from_token(token)
-    if not row:
-        return jsonify({"error": "Not found"}), 404
-
-    sources = get_subscriber_community_sources(row["id"])
-    return jsonify({"community_sources": sources})
-
-
 @app.route("/archive")
 def archive_listing():
     """Archive page — list all past newsletter editions grouped by month/year."""
@@ -771,17 +755,54 @@ def preview():
     return "<p style='color:#888;text-align:center;padding:40px;'>No preview available yet. Run the pipeline first.</p>", 404
 
 
+BANNER_COLORS = [
+    ("plum", "Plum"),
+    ("green", "Green"),
+    ("gold", "Gold"),
+    ("rust", "Rust"),
+    ("blue", "Blue"),
+]
+
+
+def _source_toggle_list(prefs=None):
+    """One unified list of source toggles for the preferences page.
+
+    Returns [{name, key, enabled, source_type}], one row per active source.
+    Platform sources (admin-added) are on by default; sources added by other
+    subscribers are off until the subscriber enables them. There is no
+    community/default split any more."""
+    toggles = []
+    for s in get_all_active_sources():
+        key = source_name_to_key(s["name"])
+        default_enabled = s.get("added_by_subscriber_id") is None
+        enabled = default_enabled
+        if prefs:
+            enabled = prefs.get("source", {}).get(key, default_enabled)
+        toggles.append({
+            "name": s["name"],
+            "key": key,
+            "enabled": bool(enabled),
+            "source_type": s.get("source_type") or "rss",
+        })
+    toggles.sort(key=lambda t: t["name"].lower())
+    return toggles
+
+
 @app.route("/preferences")
 def preferences_page():
     token = request.args.get("token", "")
     row = _subscriber_from_token(token)
     if not row:
         # Only a valid personalized link can open the settings form.
+        toggles = _source_toggle_list(None)
         if not token:
-            return render_template("preferences.html", error=None, email="", prefs=None, show_resend=True)
-        return render_template("preferences.html", error="Please use the link from your email.", email="", prefs=None)
+            return render_template("preferences.html", error=None, email="", prefs=None,
+                                   show_resend=True, source_toggles=toggles)
+        return render_template("preferences.html", error="Please use the link from your email.",
+                               email="", prefs=None, source_toggles=toggles)
     prefs = get_preferences(row["id"])
-    return render_template("preferences.html", email=row["email"], token=token, prefs=prefs)
+    return render_template("preferences.html", email=row["email"], token=token, prefs=prefs,
+                           source_toggles=_source_toggle_list(prefs))
 
 
 @app.route("/api/preferences", methods=["GET"])
@@ -892,13 +913,13 @@ def api_check_custom_source():
                     "source_name": source_name,
                     "source_key": source_key,
                     "pending": True,
-                    "message": f"'{source_name}' submitted for review! It'll appear in Community Sources once approved."
+                    "message": f"'{source_name}' submitted for review! It'll appear in Sources once approved."
                 })
             else:
                 if reason == "pending_other":
                     message = f"'{source_name}' is already pending review by another subscriber. You'll get access once it's approved!"
                 elif reason == "already_community":
-                    message = f"'{source_name}' is already an approved community source!"
+                    message = f"'{source_name}' is already an approved source!"
                 else:
                     message = f"'{source_name}' is already in your sources!"
                 return jsonify({
@@ -924,13 +945,13 @@ def api_check_custom_source():
                     "source_name": source_name,
                     "source_key": source_key,
                     "pending": True,
-                    "message": f"'{source_name}' submitted for review! It'll appear in Community Sources once approved."
+                    "message": f"'{source_name}' submitted for review! It'll appear in Sources once approved."
                 })
             else:
                 if reason == "pending_other":
                     message = f"'{source_name}' is already pending review by another subscriber. You'll get access once it's approved!"
                 elif reason == "already_community":
-                    message = f"'{source_name}' is already an approved community source!"
+                    message = f"'{source_name}' is already an approved source!"
                 else:
                     message = f"'{source_name}' is already in your sources!"
                 return jsonify({
@@ -1131,6 +1152,136 @@ def admin_users_add():
         return redirect(f"/admin/users?message=Admin user '{username}' created successfully!")
     except Exception as e:
         return redirect(f"/admin/users?error=Error creating user: {e}")
+
+
+@app.route("/admin/users/update", methods=["POST"])
+@require_role("admin")
+@require_same_origin
+def admin_users_update():
+    admin_id = int(request.form.get("admin_id", 0))
+    role = request.form.get("role", "viewer")
+    is_active = request.form.get("is_active") == "1"
+
+    if role not in ("admin", "moderator", "viewer"):
+        return redirect("/admin/users?error=Invalid role.")
+
+    try:
+        update_admin_user(admin_id, role, is_active)
+        return redirect(f"/admin/users?message=User {admin_id} updated successfully!")
+    except Exception as e:
+        return redirect(f"/admin/users?error=Error updating user: {e}")
+
+
+@app.route("/admin/users/<int:admin_id>/delete", methods=["POST"])
+@require_role("admin")
+@require_same_origin
+def admin_users_delete(admin_id):
+    """Delete an admin user."""
+    try:
+        delete_admin_user(admin_id)
+        return redirect("/admin/users?message=Admin user deleted successfully!")
+    except Exception as e:
+        return redirect(f"/admin/users?error=Error deleting user: {e}")
+
+
+@app.route("/admin/config")
+@require_role("moderator")
+def admin_config():
+    """Admin configuration page."""
+    settings = {
+        "banner_active": get_setting("banner_active") or "0",
+        "banner_title": get_setting("banner_title") or "What's New",
+        "banner_message": get_setting("banner_message") or "",
+        "banner_link": get_setting("banner_link") or "https://halaltechdaily.xyz/feedback",
+        "banner_link_text": get_setting("banner_link_text") or "Send feedback →",
+        "banner_expiry": get_setting("banner_expiry") or "",
+        "banner_color": get_setting("banner_color") or "plum",
+        "support_enabled": get_setting("support_enabled") or "1",
+        "support_heading": get_setting("support_heading") or "Keep it free",
+        "support_text": get_setting("support_text") or "If this brings you benefit, consider supporting us.",
+        "support_button_text": get_setting("support_button_text") or "Support us",
+        "support_url": get_setting("support_url") or SUPPORT_URL,
+    }
+    hadiths = get_hadiths()
+    sources = get_all_sources()
+    active_sources = [s for s in sources if s["status"] == "active"]
+    
+    return render_template("admin_config.html", 
+                           settings=settings, 
+                           hadiths=hadiths, 
+                           sources=active_sources,
+                           banner_colors=BANNER_COLORS,
+                           confirmed_count=get_subscriber_count(),
+                           unconfirmed_count=get_unconfirmed_count())
+
+
+@app.route("/api/admin/settings", methods=["POST"])
+@require_role("admin")
+@require_same_origin
+def api_admin_settings():
+    data = request.json or {}
+    # Each config card posts only its own fields, so update just the keys present
+    # (avoids one form resetting the other's settings to defaults).
+    known_keys = (
+        "banner_active", "banner_title", "banner_message", "banner_link",
+        "banner_link_text", "banner_expiry", "banner_color",
+        "support_enabled", "support_heading", "support_text",
+        "support_button_text", "support_url",
+    )
+    for key in known_keys:
+        if key in data:
+            set_setting(key, data.get(key, ""))
+    return jsonify({"message": "Settings updated!"})
+
+
+@app.route("/api/admin/hadith", methods=["POST"])
+@require_role("moderator")
+@require_same_origin
+def api_admin_hadith():
+    data = request.json
+    action = data.get("action")
+    if action == "add":
+        add_hadith(data["content"], data.get("author", ""), data.get("reference", ""))
+    elif action == "edit":
+        edit_hadith(data["id"], data["content"], data.get("author", ""), data.get("reference", ""))
+    elif action == "delete":
+        delete_hadith(data["id"])
+    return jsonify({"message": "Hadith updated!"})
+
+
+@app.route("/api/admin/source-limit", methods=["POST"])
+@require_role("moderator")
+@require_same_origin
+def api_admin_source_limit():
+    data = request.json
+    update_source_fetch_limit(data["source_id"], data["limit"])
+    return jsonify({"message": "Source limit updated!"})
+
+
+@app.route("/api/admin/send-sample", methods=["POST"])
+@require_role("admin")
+@require_same_origin
+def api_admin_send_sample():
+    data = request.json
+    recipient = data.get("recipient")
+    # In a real app, validate recipient is admin or moderator
+    
+    # Run sample script in background
+    import subprocess
+    script_path = os.path.join(os.path.dirname(__file__), "send_sample.py")
+    subprocess.Popen([sys.executable, script_path, recipient])
+    
+    return jsonify({"message": f"Sample email triggerred for {recipient}!"})
+
+
+@app.route("/api/admin/subscribers/clear", methods=["POST"])
+@require_role("admin")
+@require_same_origin
+def api_admin_subscribers_clear():
+    data = request.json
+    subscriber_id = data.get("subscriber_id")
+    clear_unconfirmed_subscribers(subscriber_id)
+    return jsonify({"message": "Subscribers cleared!"})
 
 
 @app.route("/admin/logout")

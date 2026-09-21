@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>All Sources — Admin — Halal Tech Daily</title>
 <script>(function(){try{var t=localStorage.getItem('htd-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();</script>
-<link rel="stylesheet" href="/static/style.css?v=35">
+<link rel="stylesheet" href="/static/style.css?v=39">
 <script src="/static/theme.js" defer></script>
 </head>
 <body>
@@ -24,18 +24,13 @@
             <div class="label">Active</div>
         </div>
         <div class="stat-box">
-            <div class="number blue">{{ community_count }}</div>
-            <div class="label">Community</div>
-        </div>
-        <div class="stat-box">
             <div class="number red">{{ disabled_count }}</div>
             <div class="label">Removed</div>
         </div>
     </div>
 
-    <!-- Table 1: All Active Sources -->
-    <h2>Active Sources <span class="count">({{ active_count }})</span></h2>
-    {% if active_rows %}
+    <h2>Sources <span class="count">({{ active_count }} active)</span></h2>
+    {% if rows_html %}
     <div class="table-wrapper">
     <table>
         <tr>
@@ -44,34 +39,14 @@
             <th>URL</th>
             <th>Type</th>
             <th>Limit</th>
-            <th>Origin</th>
+            <th>Status</th>
             <th>Actions</th>
         </tr>
-        {{ active_rows | safe }}
+        {{ rows_html | safe }}
     </table>
     </div>
     {% else %}
-    <p class="empty">No active sources.</p>
-    {% endif %}
-
-    <!-- Table 2: Removed/Disabled Sources -->
-    <h2>Removed Sources <span class="count">({{ disabled_count }})</span></h2>
-    {% if disabled_rows %}
-    <div class="table-wrapper">
-    <table>
-        <tr>
-            <th>#</th>
-            <th>Name</th>
-            <th>URL</th>
-            <th>Type</th>
-            <th>Origin</th>
-            <th>Actions</th>
-        </tr>
-        {{ disabled_rows | safe }}
-    </table>
-    </div>
-    {% else %}
-    <p class="empty">No removed sources.</p>
+    <p class="empty">No sources yet.</p>
     {% endif %}
 </div>
 </body>

@@ -102,7 +102,7 @@ def build_edition():
     return date_str, html, preview_html
 
 
-def main():
+def main(recipient=None):
     subject_prefix = "Sample: "
     date_str, html, preview_html = build_edition()
 
@@ -118,19 +118,21 @@ def main():
 
     import requests
 
+    to_list = [recipient] if recipient else ["basilrasheed24@gmail.com"]
     subject = f"{subject_prefix}Halal Tech Daily - {date_str} ({datetime.now().strftime('%H:%M')})"
     resp = requests.post(
         "https://api.resend.com/emails",
         headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
         json={"from": "Halal Tech Daily <newsletter@halaltechdaily.xyz>",
-              "to": ["basilrasheed24@gmail.com"], "subject": subject, "html": html},
+              "to": to_list, "subject": subject, "html": html},
     )
     print(f"Status: {resp.status_code}")
     if resp.status_code == 200:
-        print("Sample email sent!")
+        print(f"Sample email sent to {to_list}!")
     else:
         print(f"Failed: {resp.text}")
 
 
 if __name__ == "__main__":
-    main()
+    recipient = sys.argv[1] if len(sys.argv) > 1 else None
+    main(recipient)

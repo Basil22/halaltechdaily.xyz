@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Configuration — Halal Tech Daily</title>
+<script>(function(){try{var t=localStorage.getItem('htd-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();</script>
+<link rel="stylesheet" href="/static/style.css?v=39">
+<script src="/static/theme.js" defer></script>
+</head>
+<body>
+<button type="button" class="theme-toggle" id="theme-toggle" aria-label="Switch to dark mode" aria-pressed="false">
+<svg class="icon-sun" xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+<svg class="icon-moon" xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+</button>
+<div class="container wide">
+    <a href="/admin" class="back">Back to dashboard</a>
+    <h1>Configuration</h1>
+    <p class="subtitle">Manage banner announcements, hadiths, source frequencies, and sample sends.</p>
+
+    <div class="stats">
+        <div class="stat-box">
+            <div class="number">{{ 'On' if settings.banner_active == '1' else 'Off' }}</div>
+            <div class="label">Banner</div>
+        </div>
+        <div class="stat-box">
+            <div class="number">{{ hadiths|length }}</div>
+            <div class="label">Hadiths</div>
+        </div>
+        <div class="stat-box">
+            <div class="number blue">{{ sources|length }}</div>
+            <div class="label">Active Sources</div>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>Banner Settings</h2>
+        <p class="form-hint">Controls the "What's New" announcement that appears in the newsletter next to the feedback link.</p>
+        <form id="banner-form">
+            <div class="toggle-row">
+                <span class="toggle-label">Show banner</span>
+                <label class="toggle"><input type="checkbox" id="banner_active" {% if settings.banner_active == '1' %}checked{% endif %}><span class="slider"></span></label>
+            </div>
+            <div class="form-group">
+                <label>Card title</label>
+                <input type="text" id="banner_title" value="{{ settings.banner_title }}" placeholder="What's New">
+            </div>
+            <div class="form-group">
+                <label>Message</label>
+                <input type="text" id="banner_message" value="{{ settings.banner_message }}" placeholder="What's New — your announcement text">
+            </div>
+            <div class="form-group">
+                <label>Link URL</label>
+                <input type="text" id="banner_link" value="{{ settings.banner_link }}" placeholder="/feedback or https://example.com">
+            </div>
+            <div class="form-group">
+                <label>Link text</label>
+                <input type="text" id="banner_link_text" value="{{ settings.banner_link_text }}" placeholder="Send feedback →">
+            </div>
+            <div class="form-group">
+                <label>Expiry date (optional)</label>
+                <input type="date" id="banner_expiry" value="{{ settings.banner_expiry }}">
+            </div>
+            <div class="form-group">
+                <label>Accent color for the What's New box in the email</label>
+                <select id="banner_color">
+                    {% for c, label in banner_colors %}
+                    <option value="{{ c }}" {% if settings.banner_color == c %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <button type="submit" class="btn btn-add">Save Banner Settings</button>
+        </form>
+    </div>
+
+    <div class="card">
+        <h2>Support Section</h2>
+        <p class="form-hint">The "Support us" card shown in the newsletter and the support link used across the site. Relative URLs (e.g. <code>/support</code>) are made absolute automatically in emails.</p>
+        <form id="support-form">
+            <div class="toggle-row">
+                <span class="toggle-label">Show support card</span>
+                <label class="toggle"><input type="checkbox" id="support_enabled" {% if settings.support_enabled == '1' %}checked{% endif %}><span class="slider"></span></label>
+            </div>
+            <div class="form-group" style="margin-top:20px;">
+                <label>Heading</label>
+                <input type="text" id="support_heading" value="{{ settings.support_heading }}" placeholder="Keep it free">
+            </div>
+            <div class="form-group">
+                <label>Body text</label>
+                <input type="text" id="support_text" value="{{ settings.support_text }}" placeholder="If this brings you benefit, consider supporting us.">
+            </div>
+            <div class="form-group">
+                <label>Button text</label>
+                <input type="text" id="support_button_text" value="{{ settings.support_button_text }}" placeholder="Support us">
+            </div>
+            <div class="form-group">
+                <label>Support URL</label>
+                <input type="text" id="support_url" value="{{ settings.support_url }}" placeholder="/support or https://example.com/donate">
+            </div>
+            <button type="submit" class="btn btn-add">Save Support Settings</button>
+        </form>
+    </div>
+
+    <div class="card">
+        <h2>Hadith Management</h2>
+        <p class="form-hint">Daily hadiths / inspirational quotes used in the newsletter. Every day one is picked at random.</p>
+
+        <form id="hadith-form" class="add-form" style="padding:0;margin:0 0 18px;border:none;background:none;">
+            <div class="form-row">
+                <div class="form-group" style="flex:2;margin-bottom:0;">
+                    <label>Content</label>
+                    <input type="text" id="hadith-content" placeholder="Hadith text" required>
+                </div>
+                <div class="form-group" style="flex:1;margin-bottom:0;">
+                    <label>Author / source</label>
+                    <input type="text" id="hadith-author" placeholder="e.g. Sahih al-Bukhari">
+                </div>
+                <div class="form-group" style="flex:1;margin-bottom:0;">
+                    <label>Reference / number</label>
+                    <input type="text" id="hadith-reference" placeholder="e.g. Bukhari 6016">
+                </div>
+                <button type="submit" class="btn btn-add" style="margin:0;">+ Add Hadith</button>
+            </div>
+        </form>
+
+        {% if hadiths %}
+        <div class="table-wrapper">
+            <table>
+                <tr>
+                    <th>#</th>
+                    <th>Content</th>
+                    <th>Author</th>
+                    <th>Reference</th>
+                    <th>Actions</th>
+                </tr>
+                {% for h in hadiths %}
+                <tr>
+                    <td>{{ loop.index }}</td>
+                    <td style="font-size:13px;max-width:360px;">{{ h.content }}</td>
+                    <td style="font-size:12px;">{{ h.author or '—' }}</td>
+                    <td style="font-size:12px;">{{ h.reference or '—' }}</td>
+                    <td>
+                        <span class="btn-group">
+                        <button type="button" class="btn btn-sm btn-edit btn-action" onclick='openEditHadith({{ h.id }}, {{ h.content|tojson }}, {{ h.author|tojson }}, {{ h.reference|tojson }})'>Edit</button>
+                        <button type="button" class="btn btn-remove btn-sm btn-action" onclick="deleteHadith({{ h.id }})">Delete</button>
+                        </span>
+                    </td>
+                </tr>
+                {% endfor %}
+            </table>
+        </div>
+        {% else %}
+        <p class="empty">No hadiths yet. Add one above.</p>
+        {% endif %}
+    </div>
+
+    <div id="hadith-modal" style="display:none;position:fixed;inset:0;background:var(--overlay);z-index:10000;align-items:center;justify-content:center;">
+        <div class="card" style="max-width:520px;width:90%;margin:0;padding:26px;">
+            <h2 style="margin-top:0;">Edit Hadith</h2>
+            <input type="hidden" id="edit-hadith-id">
+            <div class="form-group">
+                <label>Content</label>
+                <input type="text" id="edit-hadith-content">
+            </div>
+            <div class="form-group">
+                <label>Author / source</label>
+                <input type="text" id="edit-hadith-author">
+            </div>
+            <div class="form-group">
+                <label>Reference / number</label>
+                <input type="text" id="edit-hadith-reference">
+            </div>
+            <div class="form-row">
+                <button type="button" class="btn btn-add" style="margin:0;flex:1;" onclick="saveEditHadith()">Save Changes</button>
+                <button type="button" class="btn btn-secondary" style="margin:0;flex:1;" onclick="closeEditHadith()">Cancel</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>Source Frequencies</h2>
+        <p class="form-hint">How many articles each source contributes per issue. Capped at 20 to keep the pipeline fast.</p>
+        {% if sources %}
+        <div class="table-wrapper">
+            <table>
+                <tr>
+                    <th>#</th>
+                    <th>Source</th>
+                    <th>Type</th>
+                    <th style="width:150px;">Articles / Issue</th>
+                    <th>Actions</th>
+                </tr>
+                {% for s in sources %}
+                <tr>
+                    <td>{{ loop.index }}</td>
+                    <td><strong>{{ s.name }}</strong></td>
+                    <td>{{ s.source_type }}</td>
+                    <td>
+                        <input type="number" id="limit-{{ s.id }}" value="{{ s.fetch_limit }}" min="1" max="20" style="width:80px;">
+                    </td>
+                    <td>
+                        <button type="button" class="btn btn-approve btn-sm" onclick="updateLimit({{ s.id }})">Update</button>
+                    </td>
+                </tr>
+                {% endfor %}
+            </table>
+        </div>
+        {% else %}
+        <p class="empty">No active sources.</p>
+        {% endif %}
+    </div>
+
+    <div class="card">
+        <h2>Sample Newsletter</h2>
+        <p class="form-hint">Build today's newsletter with live data and email it to any address you choose.</p>
+        <form id="sample-form">
+            <div class="form-row">
+                <div class="form-group" style="flex:1;margin-bottom:0;">
+                    <label>Recipient email</label>
+                    <input type="email" id="sample-recipient" placeholder="name@example.com" required>
+                </div>
+                <button type="submit" class="btn btn-add" style="margin:0;">Send Sample</button>
+            </div>
+        </form>
+    </div>
+
+    <div class="card">
+        <h2>Subscriber Maintenance</h2>
+        <p class="form-hint">Remove subscribers who signed up but never confirmed (they can re-subscribe afterwards).</p>
+        <p style="margin:0 0 4px; font-size:13px; color:var(--muted);">
+            <strong style="color:var(--ink);">{{ unconfirmed_count }}</strong> unconfirmed
+            &middot; <strong style="color:var(--ink);">{{ confirmed_count }}</strong> confirmed
+        </p>
+        <button type="button" class="btn btn-reject btn-sm" style="margin-top:12px;" onclick="clearPending()" {% if unconfirmed_count == 0 %}disabled{% endif %}>Clear All Unconfirmed Subscribers</button>
+    </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+    function showToast(msg, error) {
+        const t = document.getElementById('toast');
+        if (!t) return;
+        t.textContent = msg;
+        t.style.background = error ? '#b3261e' : '';
+        t.classList.add('show');
+        setTimeout(() => { t.classList.remove('show'); }, 3000);
+    }
+
+    document.getElementById('banner-form').onsubmit = async (e) => {
+        e.preventDefault();
+        try {
+            const res = await fetch('/api/admin/settings', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({
+                    banner_active: document.getElementById('banner_active').checked ? '1' : '0',
+                    banner_title: document.getElementById('banner_title').value,
+                    banner_message: document.getElementById('banner_message').value,
+                    banner_link: document.getElementById('banner_link').value,
+                    banner_link_text: document.getElementById('banner_link_text').value,
+                    banner_expiry: document.getElementById('banner_expiry').value,
+                    banner_color: document.getElementById('banner_color').value
+                })
+            });
+            const data = await res.json();
+            showToast(data.message || 'Banner settings saved.');
+        } catch (err) { showToast('Failed to save banner settings.', true); }
+    };
+
+    document.getElementById('support-form').onsubmit = async (e) => {
+        e.preventDefault();
+        try {
+            const res = await fetch('/api/admin/settings', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({
+                    support_enabled: document.getElementById('support_enabled').checked ? '1' : '0',
+                    support_heading: document.getElementById('support_heading').value,
+                    support_text: document.getElementById('support_text').value,
+                    support_button_text: document.getElementById('support_button_text').value,
+                    support_url: document.getElementById('support_url').value
+                })
+            });
+            const data = await res.json();
+            showToast(data.message || 'Support settings saved.');
+        } catch (err) { showToast('Failed to save support settings.', true); }
+    };
+
+    document.getElementById('hadith-form').onsubmit = async (e) => {
+        e.preventDefault();
+        try {
+            await fetch('/api/admin/hadith', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({
+                    action: 'add',
+                    content: document.getElementById('hadith-content').value,
+                    author: document.getElementById('hadith-author').value,
+                    reference: document.getElementById('hadith-reference').value
+                })
+            });
+            showToast('Hadith added.');
+            setTimeout(() => location.reload(), 600);
+        } catch (err) { showToast('Failed to add hadith.', true); }
+    };
+
+    function openEditHadith(id, content, author, reference) {
+        document.getElementById('edit-hadith-id').value = id;
+        document.getElementById('edit-hadith-content').value = content || '';
+        document.getElementById('edit-hadith-author').value = author || '';
+        document.getElementById('edit-hadith-reference').value = reference || '';
+        document.body.style.overflow = 'hidden';
+        document.getElementById('hadith-modal').style.display = 'flex';
+    }
+
+    function closeEditHadith() {
+        document.getElementById('hadith-modal').style.display = 'none';
+        document.body.style.overflow = '';
+    }
+
+    document.getElementById('hadith-modal').addEventListener('click', (e) => {
+        if (e.target === document.getElementById('hadith-modal')) closeEditHadith();
+    });
+
+    async function saveEditHadith() {
+        const id = document.getElementById('edit-hadith-id').value;
+        try {
+            const res = await fetch('/api/admin/hadith', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({
+                    action: 'edit',
+                    id: Number(id),
+                    content: document.getElementById('edit-hadith-content').value,
+                    author: document.getElementById('edit-hadith-author').value,
+                    reference: document.getElementById('edit-hadith-reference').value
+                })
+            });
+            const data = await res.json();
+            showToast(data.message || 'Hadith updated.');
+            setTimeout(() => location.reload(), 600);
+        } catch (err) { showToast('Failed to update hadith.', true); }
+    }
+
+    async function deleteHadith(id) {
+        if (!confirm('Delete this hadith?')) return;
+        await fetch('/api/admin/hadith', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({action: 'delete', id: id})
+        });
+        location.reload();
+    }
+
+    async function updateLimit(id) {
+        const input = document.getElementById('limit-' + id);
+        const limit = input.value;
+        if (limit < 1 || limit > 20) { showToast('Limit must be between 1 and 20.', true); return; }
+        try {
+            const res = await fetch('/api/admin/source-limit', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({source_id: id, limit: limit})
+            });
+            const data = await res.json();
+            showToast(data.message || 'Limit updated.');
+        } catch (err) { showToast('Failed to update limit.', true); }
+    }
+
+    document.getElementById('sample-form').onsubmit = async (e) => {
+        e.preventDefault();
+        const recipient = document.getElementById('sample-recipient').value;
+        try {
+            const res = await fetch('/api/admin/send-sample', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({recipient: recipient})
+            });
+            const data = await res.json();
+            showToast(data.message || 'Sample email triggered.');
+        } catch (err) { showToast('Failed to trigger sample email.', true); }
+    };
+
+    async function clearPending() {
+        if (!confirm('Remove ALL unconfirmed subscribers? They can re-subscribe later.')) return;
+        await fetch('/api/admin/subscribers/clear', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({})
+        });
+        showToast('Unconfirmed subscribers cleared.');
+        setTimeout(() => location.reload(), 600);
+    }
+</script>
+</body>
+</html>

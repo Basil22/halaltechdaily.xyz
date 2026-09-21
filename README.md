@@ -152,7 +152,6 @@ newsletter/
 | `/api/preferences?token=...` | GET | Token | Get subscriber preferences |
 | `/api/preferences` | POST | Token | Update subscriber preferences (topics, sources, region) |
 | `/api/custom-source/check` | POST | Token + rate-limited | Validate + submit a custom source URL (goes to pending) |
-| `/api/community-sources?token=...` | GET | Token | Get approved community sources for the subscriber |
 | `/api/flag` | POST | Token + rate-limited | Flag a source or topic as haram |
 | `/api/feedback` | POST | Public + rate-limited | Submit user feedback (10/IP/hour) |
 | `/api/telegram/callback` | POST | Webhook secret | Telegram bot updates (commands + inline callbacks) |
@@ -343,7 +342,7 @@ Tables created by `init_db()` in `db.py`:
 | `subscribers` | Subscribers — email, SHA256 token, region, confirmed status, timestamps |
 | `subscriber_preferences` | Topic/source toggle rows per subscriber (`preference_type`, `preference_key`, `enabled`) |
 | `custom_sources` | Subscriber-submitted sources with admin approval status |
-| `newsletter_sources` | Unified source pool — name, URL, type (`rss`/`hn`/`api`), fetch limit, community flag, status (`active`/`disabled`/`pending`) |
+| `newsletter_sources` | Unified source pool — name, URL, type (`rss`/`hn`/`api`), fetch limit, status (`active`/`disabled`/`pending`) |
 | `newsletter_archive` | Past editions — date, full HTML, article count |
 | `newsletter_sends` | Send log per subscriber per region per date (+ status/errors) |
 | `flagged_items` | Community haram flags with review status |

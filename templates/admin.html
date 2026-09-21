@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Admin — Halal Tech Daily</title>
 <script>(function(){try{var t=localStorage.getItem('htd-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();</script>
-<link rel="stylesheet" href="/static/style.css?v=35">
+<link rel="stylesheet" href="/static/style.css?v=39">
 <script src="/static/theme.js" defer></script>
 </head>
 <body>
@@ -36,10 +36,6 @@
             <div class="label">Active Sources</div>
         </div>
         <div class="stat-box">
-            <div class="number orange">{{ community_sources }}</div>
-            <div class="label">Community Sources</div>
-        </div>
-        <div class="stat-box">
             <div class="number red">{{ pending_sources }}</div>
             <div class="label">Pending Approval</div>
         </div>
@@ -53,6 +49,12 @@
     {% endif %}
 
     <h2>Confirmed Subscribers <span class="count">({{ confirmed }})</span></h2>
+    {% if role == 'admin' %}
+    <div class="table-tools">
+        <span class="form-hint" style="margin:0;">Emails are masked by default.</span>
+        <button type="button" class="btn btn-secondary btn-sm" id="email-toggle" onclick="toggleEmails()">Show Emails</button>
+    </div>
+    {% endif %}
     <div class="table-wrapper">
     <table>
         <tr>
@@ -65,6 +67,20 @@
         {{ confirmed_rows|safe }}
     </table>
     </div>
+
+    <script>
+    function toggleEmails() {
+        const cells = document.querySelectorAll('.email-cell');
+        const btn = document.getElementById('email-toggle');
+        let showing = btn.textContent === 'Hide Emails';
+        cells.forEach(cell => {
+            const temp = cell.textContent;
+            cell.textContent = cell.getAttribute('data-email');
+            cell.setAttribute('data-email', temp);
+        });
+        btn.textContent = showing ? 'Show Emails' : 'Hide Emails';
+    }
+    </script>
 
     <h2>Pending Subscribers <span class="count">({{ pending }})</span></h2>
     <div class="table-wrapper">
@@ -85,6 +101,10 @@
         <a href="/admin/sources">All Sources</a>
         <a href="/admin/community-sources">Add Source</a>
         <a href="/admin/feedback">User Feedbacks</a>
+        <a href="/admin/config">Configuration</a>
+        {% if role == 'admin' %}
+            <a href="/admin/users">User Management</a>
+        {% endif %}
     </p>
 </div>
 </body>

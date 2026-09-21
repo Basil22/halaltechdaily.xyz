@@ -23,7 +23,6 @@ def migrate():
             url TEXT NOT NULL UNIQUE,
             source_type TEXT DEFAULT 'rss' CHECK(source_type IN ('rss', 'hn')),
             limit_count INTEGER DEFAULT 8,
-            is_community INTEGER DEFAULT 0,
             status TEXT DEFAULT 'active' CHECK(status IN ('active', 'disabled')),
             created_at INTEGER NOT NULL,
             updated_at INTEGER NOT NULL
@@ -48,7 +47,7 @@ def migrate():
 
     for name, url, stype, limit in sources:
         conn.execute(
-            "INSERT OR IGNORE INTO sources (name, url, source_type, limit_count, is_community, status, created_at, updated_at) VALUES (?, ?, ?, ?, 0, 'active', ?, ?)",
+            "INSERT OR IGNORE INTO sources (name, url, source_type, limit_count, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'active', ?, ?)",
             (name, url, stype, limit, now, now)
         )
 
@@ -74,28 +73,24 @@ def migrate():
             print(f"  ⚠️  Skipping test/malformed entry: {name} — {url}")
             continue
         conn.execute(
-            "INSERT INTO sources (name, url, source_type, limit_count, is_community, status, created_at, updated_at) VALUES (?, ?, ?, ?, 1, 'active', ?, ?)",
+            "INSERT INTO sources (name, url, source_type, limit_count, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'active', ?, ?)",
             (name, url, stype, 6, now, now)
         )
         existing_urls.add(url)
-        print(f"  ✓ Added community source: {name} — {url}")
 
     conn.commit()
 
     # 4. Verify
     count = conn.execute("SELECT COUNT(*) FROM sources").fetchone()[0]
-    community_count = conn.execute("SELECT COUNT(*) FROM sources WHERE is_community = 1").fetchone()[0]
     active_count = conn.execute("SELECT COUNT(*) FROM sources WHERE status = 'active'").fetchone()[0]
     print("\n✅ Migration complete!")
     print(f"   Total sources: {count}")
     print(f"   Active: {active_count}")
-    print(f"   Community: {community_count}")
 
     # Show all sources
     print("\n📋 All sources:")
-    for row in conn.execute("SELECT id, name, source_type, is_community, status FROM sources ORDER BY id").fetchall():
-        tag = "[C]" if row["is_community"] else "[D]"
-        print(f"   {row['id']:>2}. {tag} {row['name']} ({row['source_type']}) — {row['status']}")
+    for row in conn.execute("SELECT id, name, source_type, status FROM sources ORDER BY id").fetchall():
+        print(f"   {row['id']:>2}. {row['name']} ({row['source_type']}) — {row['status']}")
 
     conn.close()
 

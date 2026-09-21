@@ -16,7 +16,7 @@ Design direction (agreed):
 
 import html as _html
 import re as _re
-from config import SUPPORT_URL
+from config import DOMAIN
 
 # ── Design tokens ────────────────────────────────────────────────────
 PAGE_BG = "#eceeea"
@@ -31,9 +31,37 @@ GOLD = "#a4740c"
 GOLD_DEEP = "#7d5a08"
 PLUM = "#6d4a7a"
 PLUM_DEEP = "#55365f"
+RUST = "#b3261e"
+RUST_DEEP = "#8f1d18"
+BLUE = "#1d4ed8"
+BLUE_DEEP = "#1a3fa8"
+
+# What's New accent colours selected from the admin config page.
+# (accent for the left border + kicker, deep for the CTA link text.)
+WHATS_NEW_PALETTE = {
+    "plum": (PLUM, PLUM_DEEP),
+    "green": (ACCENT, "#0a5f41"),
+    "gold": (GOLD, GOLD_DEEP),
+    "rust": (RUST, RUST_DEEP),
+    "blue": (BLUE, BLUE_DEEP),
+}
 
 SERIF = "Georgia, 'Times New Roman', serif"
 SANS = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
+
+
+def _abs_url(url):
+    """Resolve a URL to an absolute address for use inside email clients.
+
+    Relative paths (e.g. '/support') are meaningless in most mail clients and
+    resolve to the mail provider's host. Prepend the site domain so links always
+    point at the newsletter website."""
+    if not url:
+        return url
+    if url.startswith(("http://", "https://", "//")):
+        return url
+    path = url if url.startswith("/") else f"/{url}"
+    return f"https://{DOMAIN}{path}"
 
 # ── Type scale (mirror of static/style.css) ── exactly 2 families, no web fonts; ──
 #    DISPLAY : SERIF, weight 700  → wordmark, hero, section numeral/label, titles.
@@ -102,8 +130,8 @@ MEDIA_QUERY = """<style>
         .wordmark { font-size: 24px !important; }
         .hero-title { font-size: 19px !important; }
         .footer { padding: 18px !important; }
-        .support-text { padding: 10px 14px 2px !important; }
-        .support-cta { display: block !important; padding: 0 14px 10px 14px !important; text-align: left !important; }
+        .support-text { display: block !important; width: auto !important; padding: 10px 14px 2px !important; }
+        .support-cta { display: block !important; width: auto !important; padding: 6px 14px 12px !important; text-align: left !important; }
     }
 </style>"""
 
@@ -341,78 +369,94 @@ def render_hadith(hadith):
     )
 
 
-def render_whats_new(description, link, link_text, preview_mode=False):
-    """Plum announcement card (What's New), matching the Top Story shape.
+def render_whats_new(description, link, link_text, preview_mode=False, color="plum",
+                     title="What's New", support=None):
+    """Announcement card (What's New), matching the Top Story shape.
 
-    In preview_mode the call-to-action is rendered as plain, non-clickable text
-    (the preview's link is generic, so clicking it would navigate reviewers away
-    to the preferences page); the real email keeps the personalized link.
+    The accent colour is chosen from the admin config page (plum/green/gold/
+    rust/blue) and applies only to this What's New box. In preview_mode the
+    call-to-action is rendered as plain, non-clickable text (the preview's link
+    is generic, so clicking it would navigate reviewers away to the preferences
+    page); the real email keeps the personalized link. Title and the trailing
+    support line come from the config page (support=None hides the line).
     """
     if not description:
         return ""
+    accent, accent_deep = WHATS_NEW_PALETTE.get(color, WHATS_NEW_PALETTE["plum"])
     cta_style = (f'margin:8px 0 0; font-family:{SANS}; font-size:12px; '
-                 f'font-weight:700; color:{PLUM_DEEP};')
+                 f'font-weight:700; color:{accent_deep};')
     if link and not preview_mode:
         cta = (
             f'<p style="{cta_style}">'
-            f'<a href="{_esc(link)}" style="color:{PLUM_DEEP}; text-decoration:underline;">'
+            f'<a href="{_esc(_abs_url(link))}" style="color:{accent_deep}; text-decoration:underline;">'
             f'{_esc(link_text)}</a></p>'
         )
     else:
         cta = f'<p style="{cta_style}">{_esc(link_text)}</p>'
+    support_line = ""
+    if support and support.get("url"):
+        support_line = (
+            f'<p style="margin:8px 0 0; font-family:{SANS}; font-size:12px; line-height:1.4; '
+            f'color:{MUTED};">Halal Tech Daily is reader-supported. '
+            f'<a href="{_esc(_abs_url(support["url"]))}" style="color:{ACCENT}; text-decoration:underline;">'
+            f'{_esc(support.get("button_text") or "Support us")} here</a>.</p>'
+        )
     inner = (
         f'<p style="margin:6px 0 0; font-family:{SANS}; font-size:13px; line-height:1.6; '
         f'color:{MUTED};">{_esc(description)}</p>'
         + cta
-        + f'<p style="margin:8px 0 0; font-family:{SANS}; font-size:12px; line-height:1.4; '
-        f'color:{MUTED};">Halal Tech Daily is reader-supported. '
-        f'<a href="https://halaltechdaily.xyz{_esc(SUPPORT_URL)}" style="color:{ACCENT}; text-decoration:underline;">Support us here</a>.</p>'
+        + support_line
     )
     return _feature_card(
-        PLUM, "What's New", inner,
+        accent, title, inner,
         outer_pad="16px 28px 0 28px",
         inner_pad="14px 18px 13px 18px",
     )
 
 
-def render_support(url, preview_mode=False):
+def render_support(support, preview_mode=False):
     """Compact, muted support card with a subtle outline CTA button.
 
-    A single quiet row (surface-alt background, thin emerald edge) so it fits
-    the design without shouting. In preview_mode the CTA renders as plain
-    non-clickable text, matching the footer's read-only convention.
+    `support` is the config-page dict {url, heading, text, button_text} (see
+    pipeline.get_support_config). A single quiet row (surface-alt background,
+    thin emerald edge) so it fits the design without shouting. The CTA is a
+    proper pill button vertically centered against the copy. In preview_mode
+    the CTA renders as plain non-clickable text, matching the footer's
+    read-only convention. The URL is resolved to absolute form so mail clients
+    never resolve '/support' against their own host.
     """
+    if not support or not support.get("url"):
+        return ""
+    url = _abs_url(support["url"])
     if not url:
         return ""
+    heading = support.get("heading") or "Keep it free"
+    text = support.get("text") or ""
+    button_text = support.get("button_text") or "Support us"
+    btn_style = (f'display:inline-block; border:1px solid {ACCENT}; '
+                 f'border-radius:99px; padding:7px 16px; font-family:{SANS}; '
+                 f'font-size:11px; font-weight:700; letter-spacing:0.5px; '
+                 f'color:{ACCENT}; text-decoration:none; white-space:nowrap; '
+                 f'line-height:1.2; vertical-align:middle;')
     if preview_mode:
-        cta = (
-            f'<span style="display:inline-block; border:1px solid {ACCENT}; '
-            f'border-radius:99px; padding:6px 12px; font-family:{SANS}; '
-            f'font-size:11px; font-weight:700; letter-spacing:0.5px; '
-            f'color:{ACCENT};">Support us</span>'
-        )
+        cta = f'<span style="{btn_style}">{_esc(button_text)}</span>'
     else:
-        cta = (
-            f'<a href="{_esc(url)}" style="display:inline-block; '
-            f'border:1px solid {ACCENT}; border-radius:99px; padding:6px 12px; '
-            f'font-family:{SANS}; font-size:11px; font-weight:700; '
-            f'letter-spacing:0.5px; color:{ACCENT}; text-decoration:none;">'
-            'Support us</a>'
-        )
+        cta = f'<a href="{_esc(url)}" style="{btn_style}">{_esc(button_text)}</a>'
     return (
         f'<tr><td class="gutter" style="padding:0 28px 12px 28px;">'
         '<table width="100%" cellpadding="0" cellspacing="0" role="presentation" '
         f'style="background:{SURFACE_ALT}; border-left:3px solid {ACCENT};">'
         '<tr>'
-        f'<td class="support-text" valign="middle" style="padding:8px 14px;">'
+        f'<td class="support-text" valign="middle" width="72%" '
+        f'style="padding:12px 14px 12px 16px;">'
         f'{kicker("Support", ACCENT)}'
-        f'<p style="margin:2px 0 0; font-family:{SERIF}; font-size:13px; font-weight:700; '
-        f'color:{INK}; line-height:1.2;">Keep it free</p>'
-        f'<p style="margin:2px 0 0; font-family:{SANS}; font-size:11px; line-height:1.4; '
-        f'color:{MUTED};">If this brings you benefit, consider supporting us.</p>'
+        f'<p style="margin:3px 0 0; font-family:{SERIF}; font-size:14px; font-weight:700; '
+        f'color:{INK}; line-height:1.25;">{_esc(heading)}</p>'
+        f'<p style="margin:3px 0 0; font-family:{SANS}; font-size:11px; line-height:1.45; '
+        f'color:{MUTED};">{_esc(text)}</p>'
         '</td>'
-        f'<td class="support-cta" valign="middle" align="center" '
-        f'style="padding:8px 14px; white-space:nowrap;">{cta}</td>'
+        f'<td class="support-cta" valign="middle" width="28%" align="right" '
+        f'style="padding:10px 16px 10px 8px;">{cta}</td>'
         '</tr>'
         '</table>'
         '</td></tr>'
@@ -582,16 +626,17 @@ def render_newsletter(structure, preview_mode=False):
         hero        article dict or None (shown as the full-width Top Story)
         spotlight   [article dicts] or None
         hadith      {"text", "source", "ref"} or None
-        whats_new   {"description", "link", "link_text"} or None
+        whats_new   {"title","description","link","link_text","color"} or None
         friday      {"hadith_text","hadith_source","quran_text","quran_attrib",
                      "sunnah":[{action,reference}], "blessing_text","blessing_source"} or None
-        support_url str or None      (external support/donation page, shown as a CTA card)
+        support     {"url","heading","text","button_text"} or None (CTA card; omit/None hides it)
         prefs_url   str or None      (personalized preferences link)
         unsub_url   str or None
     """
     if not structure:
         structure = {}
     body_rows = []
+    support = structure.get("support")
     whats_new = structure.get("whats_new")
     if whats_new:
         body_rows.append(render_whats_new(
@@ -599,6 +644,9 @@ def render_newsletter(structure, preview_mode=False):
             whats_new.get("link", ""),
             whats_new.get("link_text", ""),
             preview_mode=preview_mode,
+            color=whats_new.get("color", "plum"),
+            title=whats_new.get("title", "What's New"),
+            support=support,
         ))
     friday = structure.get("friday")
     if friday:
@@ -618,9 +666,9 @@ def render_newsletter(structure, preview_mode=False):
     hadith = structure.get("hadith")
     if hadith:
         body_rows.append(render_hadith(hadith))
-    support_url = structure.get("support_url")
-    if support_url:
-        body_rows.append(render_support(support_url, preview_mode=preview_mode))
+    support = structure.get("support")
+    if support:
+        body_rows.append(render_support(support, preview_mode=preview_mode))
 
     content = "\n".join(row for row in body_rows if row)
     inner = _masthead(structure.get("date_str", "")) + content

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>User Feedback — Admin</title>
 <script>(function(){try{var t=localStorage.getItem('htd-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();</script>
-<link rel="stylesheet" href="/static/style.css?v=35">
+<link rel="stylesheet" href="/static/style.css?v=39">
 <script src="/static/theme.js" defer></script>
 </head>
 <body>
@@ -15,6 +15,7 @@
 </button>
 <div class="container wide">
     <a href="/admin/logout" class="logout">Logout</a>
+    <a href="/admin" class="back">Back to dashboard</a>
     <h1 style="font-family:var(--serif);">User Feedback</h1>
     <p class="subtitle">Halal Tech Daily — feedback from readers and visitors</p>
 
@@ -69,13 +70,6 @@
         <p>No feedback here yet.</p>
     </div>
     {% endif %}
-
-    <h2>Quick Links</h2>
-    <p class="quick-links">
-        <a href="/admin">Dashboard</a>
-        <a href="/admin/flags">Review Flagged Items</a>
-        <a href="/admin/sources">All Sources</a>
-    </p>
 </div>
 </body>
 </html>

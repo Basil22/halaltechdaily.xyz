@@ -19,23 +19,13 @@ from db import (get_db, get_subscriber_token,
                 get_approved_flags, save_newsletter_to_archive,
                 get_subscribers_by_region, get_regions_for_current_hour,
                 log_newsletter_send, init_newsletter_sends_table,
-                get_all_active_sources, get_source_key_map)
+                get_all_active_sources, get_source_key_map, source_name_to_key,
+                get_setting, get_hadiths)
 from data.hadiths import HADITHS
 from data.haram_keywords import is_halal_friendly
 from data.friday import FRIDAY_HADITH, FRIDAY_QURAN, SUNNAH_ACTIONS, FRIDAY_BLESSINGS
 
 IST = timezone(timedelta(hours=5, minutes=30))
-
-# ── What's New announcements ──────────────────────────────────────────
-# Set active announcement here. Leave empty to show nothing.
-# expires_at is a UTC timestamp — after this, the banner auto-disables.
-WHATS_NEW = {
-    "title": "What's New",
-    "description": "We've added dark mode to the website. There's also a new feedback section — if you run into any issue, use the new 'Report issue' button in the email footer.",
-    "link_url": "https://halaltechdaily.xyz/feedback",
-    "link_text": "Send feedback →",
-    "expires_at": 1790435399,
-}
 
 
 # Display order for category sections in the newsletter (clean, emoji-free labels)
@@ -46,16 +36,39 @@ CATEGORY_ORDER = ["AI & Agents", "Startups & Funding", "MENA & Asia Tech",
 
 def get_whats_new(prefs_url=None):
     """Return the What's New announcement as a dict for the email structure,
-    or None if expired/inactive."""
+    or None if inactive/expired. All fields are editable from the config page."""
     import time as _time
-    if not WHATS_NEW or not WHATS_NEW.get("title"):
+    if get_setting("banner_active") != "1":
         return None
-    if WHATS_NEW.get("expires_at") and _time.time() > WHATS_NEW["expires_at"]:
+    expiry_str = get_setting("banner_expiry")
+    if expiry_str:
+        try:
+            # Assumes YYYY-MM-DD
+            expiry_ts = int(datetime.strptime(expiry_str, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp())
+            if _time.time() > expiry_ts:
+                return None
+        except:
+            pass
+
+    return {
+        "title": get_setting("banner_title") or "What's New",
+        "description": get_setting("banner_message") or "",
+        "link": get_setting("banner_link") or "https://halaltechdaily.xyz/feedback",
+        "link_text": get_setting("banner_link_text") or "Send feedback →",
+        "color": get_setting("banner_color") or "plum",
+    }
+
+
+def get_support_config():
+    """Return the support card content (editable from the config page), or None
+    when disabled. `url` is resolved to absolute form by the renderer."""
+    if (get_setting("support_enabled") or "1") != "1":
         return None
     return {
-        "description": WHATS_NEW.get("description", ""),
-        "link": WHATS_NEW.get("link_url", "https://halaltechdaily.xyz/preferences"),
-        "link_text": WHATS_NEW.get("link_text", "Manage preferences"),
+        "url": get_setting("support_url") or SUPPORT_URL,
+        "heading": get_setting("support_heading") or "Keep it free",
+        "text": get_setting("support_text") or "If this brings you benefit, consider supporting us.",
+        "button_text": get_setting("support_button_text") or "Support us",
     }
 
 
@@ -85,8 +98,18 @@ def get_friday(friday_enabled=True):
 
 
 def get_daily_hadith():
-    day_of_year = datetime.now(IST).timetuple().tm_yday
-    return HADITHS[day_of_year % len(HADITHS)]
+    hadiths = get_hadiths()
+    if not hadiths:
+        # Fallback to hardcoded if DB empty
+        from data.hadiths import HADITHS
+        day_of_year = datetime.now(IST).timetuple().tm_yday
+        h = HADITHS[day_of_year % len(HADITHS)]
+        return {"text": h, "source": "Daily Hadith"}
+    
+    import random
+    random.seed(datetime.now(IST).strftime("%Y-%m-%d"))
+    h = random.choice(hadiths)
+    return {"text": h["content"], "source": h.get("author") or "Hadith"}
 
 
 def fetch_hn(limit=20):
@@ -249,11 +272,14 @@ def categorize(title):
 
 
 def build_sections_structure(categories, cat_order, prefs=None, source_prefs=None,
-                             source_key_map=None, max_each=5):
+                             source_key_map=None, max_each=5, user_added_keys=None):
     """Convert the categorized article buckets into the sections structure the email
     renderer consumes. Returns (sections, hero) where hero is the first article of
     the first present section (promoted to the Top Story and excluded from its grid).
-    prefs/source_prefs filter by subscriber topic/source preferences (None = include all)."""
+    prefs/source_prefs filter by subscriber topic/source preferences (None = include all).
+    user_added_keys is the set of preference keys for subscriber-submitted sources;
+    those sources are off for a subscriber until they explicitly enable them (missing
+    preference means excluded), whereas platform sources are on unless disabled."""
     topic_prefs = prefs or {}
     sections = []
     for cat in cat_order:
@@ -265,8 +291,14 @@ def build_sections_structure(categories, cat_order, prefs=None, source_prefs=Non
         articles = []
         for a in categories[cat][:max_each]:
             src_key = (source_key_map or {}).get(a.get("source", ""), "")
-            if src_key and source_prefs and source_prefs.get(src_key) is False:
-                continue
+            if src_key:
+                pref = source_prefs.get(src_key) if source_prefs else None
+                if user_added_keys and src_key in user_added_keys:
+                    # Subscriber-submitted source: only included when explicitly enabled.
+                    if pref is not True:
+                        continue
+                elif pref is False:
+                    continue
             articles.append({
                 "title": a["title"],
                 "url": a["url"],
@@ -298,7 +330,7 @@ def build_spotlight_structure(muslim_tech_articles, limit=4):
 
 def build_email(sections, date_str, hadith, prefs_url=None, unsub_url=None,
                 preview_mode=False, hero=None, spotlight=None,
-                whats_new=None, friday=None, support_url=None):
+                whats_new=None, friday=None, support=None):
     """Render the complete newsletter HTML from structured content.
 
     sections = [{"label", "articles": [{title, url, summary, why, source}]}]
@@ -307,10 +339,13 @@ def build_email(sections, date_str, hadith, prefs_url=None, unsub_url=None,
     hadith = {"text", "source", "ref"} or None.
     whats_new = get_whats_new() result or None.
     friday = get_friday() result or None.
-    support_url = external support page or None (falls back to the configured
-        SUPPORT_URL so every caller gets the support card automatically).
+    support = get_support_config() result or None (defaults to the configured
+        support card so every caller gets it automatically; pass support=False
+        to omit it).
     """
     from email_design import render_newsletter
+    if support is None:
+        support = get_support_config()
     return render_newsletter({
         "date_str": date_str,
         "sections": sections or [],
@@ -321,7 +356,7 @@ def build_email(sections, date_str, hadith, prefs_url=None, unsub_url=None,
         "friday": friday,
         "prefs_url": prefs_url,
         "unsub_url": unsub_url,
-        "support_url": support_url or SUPPORT_URL,
+        "support": support,
     }, preview_mode=preview_mode)
 
 
@@ -375,6 +410,13 @@ def run_pipeline(region_filter=None):
     all_articles = []
     db_sources = get_all_active_sources()
     source_key_map = get_source_key_map()
+    # Preference keys for subscriber-submitted sources — off for a subscriber
+    # until they explicitly enable them (see build_sections_structure).
+    user_added_keys = {
+        source_name_to_key(s["name"])
+        for s in db_sources
+        if s.get("added_by_subscriber_id")
+    }
 
     if not db_sources:
         print("No active sources found in DB. Skipping.")
@@ -384,7 +426,7 @@ def run_pipeline(region_filter=None):
         name = src["name"]
         stype = src["source_type"]
         limit = src["fetch_limit"]
-        print(f"  → {name}...{' [community]' if src['is_community'] else ''}")
+        print(f"  → {name}...")
         try:
             if stype == "hn":
                 articles = fetch_hn(limit=limit)
@@ -565,6 +607,7 @@ def run_pipeline(region_filter=None):
             sections, hero = build_sections_structure(
                 categories, cat_order, prefs=topic_prefs,
                 source_prefs=source_prefs, source_key_map=source_key_map,
+                user_added_keys=user_added_keys,
             )
             spotlight = build_spotlight_structure(muslim_tech_articles) \
                 if (muslim_tech_articles and topic_prefs.get("spotlight") is not False) else None

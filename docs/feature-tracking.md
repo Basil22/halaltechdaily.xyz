@@ -1,5 +1,5 @@
 # Halal Tech Daily — Feature Tracking
-# Last updated: September 18, 2026
+# Last updated: September 21, 2026
 
 ## Deployment Workflow (MANDATORY — NO EXCEPTIONS)
 1. Create feature branch
@@ -24,6 +24,11 @@
 ## Content & Curation
 - [ ] Region-based curation — tag sources by region, 2x weight
 - [ ] RSS feed — static feed.xml, full content per item, feed discovery tag
+
+## Configuration Page (dynamic content)
+- [x] What's New banner — on/off, title, message, link URL, link text, expiry, accent color (all from the config page; defaults seeded into `site_settings`)
+- [x] Support card — on/off, heading, body text, button text, URL (config page + site-wide `support_url`)
+- [ ] Full email templating — make **every** email string editable from the config page: masthead tagline + subtitle, footer link labels + imprint, and section titles/kickers ("Top Story", "Spotlight", "Hadith of the Day", "Friday", and the category section labels). Currently these remain hardcoded in `email_design.py`.
 
 ## Delivery Channels
 - [ ] RSS feed — static feed.xml, full content per item, feed discovery tag
@@ -60,7 +65,7 @@
 
 ## Newly Added Features (Sept 15)
 - [ ] Archive page — show only from 1st of month to latest (not full archive)
-- [ ] Configuration page — enable/disable elements dynamically: toggle What's New banner on/off, set banner message/expiry; plus section for adding/deleting hadiths (daily/inspirational quotes for newsletter content)
+- [x] Configuration page — enable/disable elements dynamically: toggle What's New banner on/off, set banner message/expiry; plus section for adding/deleting hadiths (daily/inspirational quotes for newsletter content) — extended Sept 21 with editable banner title/link/link text/color and a Support card section; all values seeded into `site_settings`
 - [ ] What's New section on website (needs discussion — required?)
 - [ ] Personalization — subscriber selects sources + per-source article count; needs discussion on combo-load and upper limits
 - [ ] RSS feed delivery option — subscribers choose email or RSS; 1 combined RSS article or multiple articles (subject to discussion)
