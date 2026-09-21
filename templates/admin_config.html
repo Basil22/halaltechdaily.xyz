@@ -34,6 +34,18 @@
     </div>
 
     <div class="card">
+        <h2>App Configuration</h2>
+        <p class="form-hint">Version number shown in the landing page footer.</p>
+        <form id="version-form">
+            <div class="form-group">
+                <label>Version</label>
+                <input type="text" id="app_version" value="{{ settings.app_version }}" placeholder="v2.4.0">
+            </div>
+            <button type="submit" class="btn btn-add">Save Version</button>
+        </form>
+    </div>
+
+    <div class="card">
         <h2>Banner Settings</h2>
         <p class="form-hint">Controls the "What's New" announcement that appears in the newsletter next to the feedback link.</p>
         <form id="banner-form">
@@ -246,6 +258,21 @@
         t.classList.add('show');
         setTimeout(() => { t.classList.remove('show'); }, 3000);
     }
+
+    document.getElementById('version-form').onsubmit = async (e) => {
+        e.preventDefault();
+        try {
+            const res = await fetch('/api/admin/settings', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({
+                    app_version: document.getElementById('app_version').value
+                })
+            });
+            const data = await res.json();
+            showToast(data.message || 'Version saved.');
+        } catch (err) { showToast('Failed to save version.', true); }
+    };
 
     document.getElementById('banner-form').onsubmit = async (e) => {
         e.preventDefault();

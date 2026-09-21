@@ -74,5 +74,72 @@
         </table>
     </div>
 </div>
+
+<div id="edit-user-modal" style="display:none;position:fixed;inset:0;background:var(--overlay);z-index:10000;align-items:center;justify-content:center;">
+    <div class="card" style="max-width:520px;width:90%;margin:0;padding:26px;">
+        <h2 style="margin-top:0;">Edit Admin User</h2>
+        <input type="hidden" id="edit-user-id">
+        <div class="form-group">
+            <label>Role</label>
+            <select id="edit-user-role">
+                <option value="viewer">Viewer — Dashboard only</option>
+                <option value="moderator">Moderator — Sources, flags, approvals</option>
+                <option value="admin">Admin — Full access</option>
+            </select>
+        </div>
+        <div class="toggle-row">
+            <span class="toggle-label">Active</span>
+            <label class="toggle"><input type="checkbox" id="edit-user-active"><span class="slider"></span></label>
+        </div>
+        <div class="form-row" style="margin-top:22px;">
+            <button type="button" class="btn btn-add" style="margin:0;flex:1;" onclick="saveEditUser()">Save Changes</button>
+            <button type="button" class="btn btn-secondary" style="margin:0;flex:1;" onclick="closeEditUser()">Cancel</button>
+        </div>
+    </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+    function showToast(msg, error) {
+        const t = document.getElementById('toast');
+        if (!t) return;
+        t.textContent = msg;
+        t.style.background = error ? '#b3261e' : '';
+        t.classList.add('show');
+        setTimeout(() => { t.classList.remove('show'); }, 3000);
+    }
+
+    function openEditUser(id, role, active) {
+        document.getElementById('edit-user-id').value = id;
+        document.getElementById('edit-user-role').value = role || 'viewer';
+        document.getElementById('edit-user-active').checked = !!active;
+        document.body.style.overflow = 'hidden';
+        document.getElementById('edit-user-modal').style.display = 'flex';
+    }
+
+    function closeEditUser() {
+        document.getElementById('edit-user-modal').style.display = 'none';
+        document.body.style.overflow = '';
+    }
+
+    document.getElementById('edit-user-modal').addEventListener('click', (e) => {
+        if (e.target === document.getElementById('edit-user-modal')) closeEditUser();
+    });
+
+    async function saveEditUser() {
+        const id = document.getElementById('edit-user-id').value;
+        const role = document.getElementById('edit-user-role').value;
+        const active = document.getElementById('edit-user-active').checked ? '1' : '0';
+        try {
+            const fd = new FormData();
+            fd.append('admin_id', id);
+            fd.append('role', role);
+            fd.append('is_active', active);
+            await fetch('/admin/users/update', { method: 'POST', body: fd });
+            location.reload();
+        } catch (err) { showToast('Failed to update user.', true); }
+    }
+</script>
 </body>
 </html>

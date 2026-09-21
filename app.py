@@ -12,7 +12,8 @@ import os
 
 from config import (RESEND_API_KEY, FROM_EMAIL, DOMAIN, ADMIN_TELEGRAM_BOT_TOKEN, 
                     ADMIN_TELEGRAM_CHAT_ID, TELEGRAM_WEBHOOK_SECRET, SUPPORT_URL, 
-                    PAYPAL_URL, UPI_ID, UPI_PAYEE_NAME, SUPPORT_QR_SECRET, SUPPORT_QR_PATH)
+                    PAYPAL_URL, UPI_ID, UPI_PAYEE_NAME, SUPPORT_QR_SECRET, SUPPORT_QR_PATH,
+                    APP_VERSION)
 from db import (
     init_db, get_db, insert_subscriber, get_subscriber_by_email,
     confirm_subscriber, delete_subscriber, delete_subscriber_by_token, get_subscriber_count,
@@ -208,7 +209,7 @@ def add_security_headers(response):
 
 @app.route("/")
 def home():
-    return render_template("landing.html")
+    return render_template("landing.html", app_version=get_setting("app_version") or APP_VERSION)
 
 
 @app.route("/support")
@@ -1105,6 +1106,8 @@ def admin_users():
             str(a["username"]).replace("\\", "\\\\").replace("'", "\\'"),
             quote=True,
         )
+        role_js = html_m.escape(str(a["role"]), quote=True)
+        active_js = "true" if a["is_active"] else "false"
         rows_html += f"""
         <tr>
             <td>{a['id']}</td>
@@ -1113,9 +1116,12 @@ def admin_users():
             <td>{active_icon}</td>
             <td>{created}</td>
             <td>
+                <span class="btn-group">
+                <button type="button" class="btn btn-sm btn-edit btn-action" onclick='openEditUser({a["id"]}, "{role_js}", {active_js})'>Edit</button>
                 <form method="POST" action="/admin/users/{a['id']}/delete" style="display:inline;" onsubmit="return confirm('Delete admin user {username_js}?');">
-                    <button type="submit" class="btn-remove">Delete</button>
+                    <button type="submit" class="btn btn-remove btn-sm btn-action">Delete</button>
                 </form>
+                </span>
             </td>
         </tr>"""
 
@@ -1189,6 +1195,7 @@ def admin_users_delete(admin_id):
 def admin_config():
     """Admin configuration page."""
     settings = {
+        "app_version": get_setting("app_version") or APP_VERSION,
         "banner_active": get_setting("banner_active") or "0",
         "banner_title": get_setting("banner_title") or "What's New",
         "banner_message": get_setting("banner_message") or "",
@@ -1223,6 +1230,7 @@ def api_admin_settings():
     # Each config card posts only its own fields, so update just the keys present
     # (avoids one form resetting the other's settings to defaults).
     known_keys = (
+        "app_version",
         "banner_active", "banner_title", "banner_message", "banner_link",
         "banner_link_text", "banner_expiry", "banner_color",
         "support_enabled", "support_heading", "support_text",
