@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Preferences — Halal Tech Daily</title>
 <script>(function(){try{var t=localStorage.getItem('htd-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();</script>
-<link rel="stylesheet" href="/static/style.css?v=35">
+<link rel="stylesheet" href="/static/style.css?v=39">
 <script src="/static/theme.js" defer></script>
 </head>
 <body>
@@ -118,54 +118,14 @@
         <div class="advanced-content" id="advanced-content">
 
             <div class="divider"></div>
-            <div class="section-title" style="margin-top:8px;">Toggle Sources</div>
+            <div class="section-title" style="margin-top:8px;">Sources</div>
+            <p style="color:var(--muted); font-size:12px; margin-bottom:8px;">Choose which sources feed your newsletter. Sources added by subscribers appear here once approved — they're off by default until you enable them.</p>
+            {% for t in source_toggles %}
             <div class="toggle-row source-row">
-                <div class="toggle-label">Hacker News</div>
-                <label class="toggle"><input type="checkbox" data-type="source" data-key="hacker_news" checked><span class="slider"></span></label>
+                <div class="toggle-label">{{ t.name }}{% if t.source_type == 'page' %} <small>(page source)</small>{% endif %}</div>
+                <label class="toggle"><input type="checkbox" data-type="source" data-key="{{ t.key }}" {% if t.enabled %}checked{% endif %}><span class="slider"></span></label>
             </div>
-            <div class="toggle-row source-row">
-                <div class="toggle-label">TechCrunch</div>
-                <label class="toggle"><input type="checkbox" data-type="source" data-key="techcrunch" checked><span class="slider"></span></label>
-            </div>
-            <div class="toggle-row source-row">
-                <div class="toggle-label">Ars Technica</div>
-                <label class="toggle"><input type="checkbox" data-type="source" data-key="ars_technica" checked><span class="slider"></span></label>
-            </div>
-            <div class="toggle-row source-row">
-                <div class="toggle-label">Lobste.rs</div>
-                <label class="toggle"><input type="checkbox" data-type="source" data-key="lobsters" checked><span class="slider"></span></label>
-            </div>
-            <div class="toggle-row source-row">
-                <div class="toggle-label">Inc42</div>
-                <label class="toggle"><input type="checkbox" data-type="source" data-key="inc42" checked><span class="slider"></span></label>
-            </div>
-            <div class="toggle-row source-row">
-                <div class="toggle-label">The Verge</div>
-                <label class="toggle"><input type="checkbox" data-type="source" data-key="the_verge" checked><span class="slider"></span></label>
-            </div>
-            <div class="toggle-row source-row">
-                <div class="toggle-label">Wired</div>
-                <label class="toggle"><input type="checkbox" data-type="source" data-key="wired" checked><span class="slider"></span></label>
-            </div>
-            <div class="toggle-row source-row">
-                <div class="toggle-label">Rest of World</div>
-                <label class="toggle"><input type="checkbox" data-type="source" data-key="rest_of_world" checked><span class="slider"></span></label>
-            </div>
-            <div class="toggle-row source-row">
-                <div class="toggle-label">Muslim Tech Wire</div>
-                <label class="toggle"><input type="checkbox" data-type="source" data-key="muslim_tech_wire" checked><span class="slider"></span></label>
-            </div>
-            <div class="toggle-row source-row">
-                <div class="toggle-label">Fintechnews ME</div>
-                <label class="toggle"><input type="checkbox" data-type="source" data-key="fintechnews_me" checked><span class="slider"></span></label>
-            </div>
-
-            <div class="divider"></div>
-            <div class="section-title" style="margin-top:8px;">Community Sources</div>
-            <p style="color:var(--muted); font-size:12px; margin-bottom:8px;">Sources added by other subscribers and approved by admin. Enable any you'd like to receive articles from.</p>
-            <div id="community-sources-list">
-                <p style="color:var(--muted); font-size:12px;">Loading...</p>
-            </div>
+            {% endfor %}
 
             <div class="divider"></div>
             <div class="section-title" style="margin-top:8px;">Add Custom Source</div>
@@ -245,78 +205,6 @@ function checkForChanges() {
     document.getElementById('save-btn').disabled = !changed;
 }
 
-// Canonical preference key for a source name.
-// Must stay in sync with source_name_to_key() in db.py.
-function sourceKey(name) {
-    let key = name.toLowerCase().replace(/ /g, '_').replace(/-/g, '_').replace(/&/g, 'and');
-    while (key.indexOf('__') !== -1) key = key.replace(/__/g, '_');
-    return key;
-}
-
-// Load community sources
-async function loadCommunitySources() {
-    const container = document.getElementById('community-sources-list');
-    try {
-        const resp = await fetch('/api/community-sources?token=' + encodeURIComponent(TOKEN) + '&email=' + encodeURIComponent(EMAIL));
-        const data = await resp.json();
-        if (!data.community_sources || data.community_sources.length === 0) {
-            container.innerHTML = '<p style="color:var(--muted); font-size:12px;">No community sources available yet. Be the first to add one!</p>';
-            return;
-        }
-        let html = '';
-        data.community_sources.forEach(s => {
-            const key = sourceKey(s.source_name);
-            // Skip if a toggle for this source already exists (e.g. a default source)
-            if (document.querySelector(`input[data-key="${key}"]`)) return;
-            const checked = s.enabled ? 'checked' : '';
-            html += `
-            <div class="toggle-row source-row">
-                <div class="toggle-label">${s.source_name} <small>(community${s.source_type === 'page' ? ' — page scrape' : ''})</small></div>
-                <label class="toggle"><input type="checkbox" data-type="community_source" data-key="${key}" data-source-name="${s.source_name.replace(/'/g, "\\'")}" ${checked}><span class="slider"></span></label>
-            </div>`;
-        });
-        container.innerHTML = html;
-
-        // Attach change listeners to community source toggles
-        container.querySelectorAll('input[type="checkbox"]').forEach(cb => {
-            cb.addEventListener('change', checkForChanges);
-            // Track initial state
-            initialStates[cb.dataset.key] = cb.checked;
-        });
-    } catch(e) {
-        container.innerHTML = '<p style="color:var(--rust); font-size:12px;">Error loading community sources.</p>';
-    }
-}
-
-// Override savePrefs to also save community source toggles
-const _originalSavePrefs = savePrefs;
-savePrefs = async function() {
-    // Save community source preferences first
-    const communityChanges = [];
-    document.querySelectorAll('input[data-type="community_source"]').forEach(cb => {
-        communityChanges.push({
-            type: 'source',
-            key: cb.dataset.key,
-            enabled: cb.checked
-        });
-    });
-    if (communityChanges.length > 0) {
-        try {
-            await fetch('/api/preferences', {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({token: TOKEN, email: EMAIL, changes: communityChanges})
-            });
-        } catch(e) {
-            console.error('Error saving community source prefs:', e);
-        }
-    }
-    // Then save regular preferences (including region)
-    const regionSelect = document.getElementById('region-select');
-    const currentRegion = regionSelect ? regionSelect.value : initialRegion;
-    await _originalSavePrefs(currentRegion);
-};
-
 // Load saved preferences (including region) on page load
 async function loadSavedPrefs() {
     try {
@@ -354,9 +242,8 @@ document.addEventListener('DOMContentLoaded', () => {
         }, 100);
     }
 
-    // Load saved preferences (region) and community sources
+    // Load saved preferences (region)
     loadSavedPrefs();
-    loadCommunitySources();
 });
 
 function toggleAdvanced() {
@@ -416,14 +303,19 @@ function addSourceToggle(key, name, type) {
     // Check if toggle already exists
     if (document.querySelector(`input[data-key="${key}"]`)) return;
 
-    const container = document.querySelector('.advanced-content .divider');
+    // The Sources section ends where the "Add Custom Source" title begins.
+    // Insert the new toggle right before that divider so it joins the list.
+    const addTitle = [...document.querySelectorAll('.advanced-content .section-title')]
+        .find(el => el.textContent.indexOf('Add Custom Source') !== -1);
+    const divider = addTitle ? addTitle.previousElementSibling : null;
+    const container = divider || document.querySelector('.advanced-content .divider');
+
     const row = document.createElement('div');
     row.className = 'toggle-row source-row';
     row.innerHTML = `
-        <div class="toggle-label">${name} <small>(custom${type === 'page' ? ' — page scrape' : ''})</small></div>
+        <div class="toggle-label">${name}${type === 'page' ? ' <small>(page source)</small>' : ''}</div>
         <label class="toggle"><input type="checkbox" data-type="source" data-key="${key}" checked><span class="slider"></span></label>
     `;
-    // Insert before the custom source input section
     container.parentNode.insertBefore(row, container);
 
     // Attach change listener to the new toggle
@@ -479,8 +371,6 @@ async function savePrefs(region) {
 
     const changes = [];
     document.querySelectorAll('input[type="checkbox"]').forEach(cb => {
-        // Community source toggles are saved separately by the savePrefs override
-        if (cb.dataset.type === 'community_source') return;
         changes.push({
             type: cb.dataset.type,
             key: cb.dataset.key,
@@ -489,7 +379,9 @@ async function savePrefs(region) {
     });
 
     const body = {token: TOKEN, email: EMAIL, changes};
-    if (region) body.region = region;
+    const regionSelect = document.getElementById('region-select');
+    const currentRegion = regionSelect ? regionSelect.value : initialRegion;
+    if (currentRegion !== initialRegion) body.region = currentRegion;
 
     try {
         const resp = await fetch('/api/preferences', {

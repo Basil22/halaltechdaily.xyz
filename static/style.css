@@ -373,14 +373,46 @@ select {
 .btn-flag:hover { background: var(--rust); color: var(--btn-text); border-color: var(--rust); }
 .btn-add { background: var(--accent); color: var(--btn-text); border: 1px solid var(--accent); }
 .btn-approve { background: var(--accent-bg); color: var(--accent-deep); border: 1px solid var(--accent-line); }
+.btn-edit { background: var(--gold-bg); color: var(--gold-deep); border: 1px solid var(--gold); }
 .btn-reject, .btn-remove { background: var(--rust-bg); color: var(--rust); border: 1px solid var(--rust-line); }
 .btn-restore { background: var(--accent-bg); color: var(--accent-deep); border: 1px solid var(--accent-line); }
 .btn-approve:hover, .btn-restore:hover { background: var(--accent); color: var(--btn-text); border-color: var(--accent); }
+.btn-edit:hover { background: var(--gold); color: var(--btn-text); border-color: var(--gold); }
 .btn-reject:hover, .btn-remove:hover { background: var(--rust); color: var(--btn-text); border-color: var(--rust); }
 button.btn-approve, button.btn-reject, button.btn-remove,
 button.btn-restore, button.btn-add, button.btn-secondary, button.btn-flag {
     padding: 7px 14px; font-size: 12px; font-weight: 600; font-family: inherit;
     border-radius: 6px; cursor: pointer; margin: 2px; width: auto;
+}
+.btn-sm, button.btn-sm {
+    display: inline-block; width: auto;
+    padding: 7px 14px; font-size: 12px; font-weight: 600; font-family: inherit;
+    border-radius: 6px; cursor: pointer; margin-top: 0;
+}
+/* Equal-width action buttons (Edit/Delete pairs) with a small fixed gap */
+.btn-action, button.btn-action {
+    min-width: 74px;
+    text-align: center;
+    margin-left: 2px;
+    margin-right: 2px;
+}
+.btn-action + .btn-action { margin-left: 6px; }
+/* Button pairs (Edit/Delete) always share one row — never wrap, so the pair
+   stays side-by-side and left-aligned even in a narrow Actions column. */
+.btn-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    vertical-align: middle;
+}
+.btn-group .btn, .btn-group button.btn { margin: 0; width: auto; }
+/* Admin action columns: keep the row controls on one horizontal line and let
+   the table-wrapper scroll horizontally on narrow screens instead of wrapping. */
+.table-wrapper th:last-child,
+.table-wrapper td:last-child { white-space: nowrap; }
+.table-tools {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; margin: 0 0 12px; flex-wrap: wrap;
 }
 
 /* ── Toggle switches (preferences) ────────────────────────────────────── */
@@ -454,7 +486,7 @@ h3 { font-size: 15px; margin: 0 0 12px; }
     padding: 18px 20px;
     flex: 1; min-width: 130px; text-align: center;
 }
-.stat-box .number { font-size: 32px; font-weight: 700; color: var(--accent); font-family: var(--serif); }
+.stat-box .number { font-size: 32px; font-weight: 700; color: var(--accent); font-family: var(--sans); }
 .stat-box .number.blue { color: var(--blue); }
 .stat-box .number.orange { color: var(--gold-deep); }
 .stat-box .number.warn { color: var(--gold-deep); }

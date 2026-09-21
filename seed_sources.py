@@ -24,7 +24,6 @@ def seed():
             url TEXT,
             source_type TEXT DEFAULT 'rss' CHECK(source_type IN ('rss', 'hn', 'api')),
             fetch_limit INTEGER DEFAULT 6,
-            is_community INTEGER DEFAULT 0,
             status TEXT DEFAULT 'active' CHECK(status IN ('active', 'disabled', 'pending')),
             added_by_subscriber_id INTEGER,
             created_at INTEGER NOT NULL,
@@ -56,15 +55,15 @@ def seed():
             continue
         conn.execute(
             """INSERT INTO newsletter_sources
-               (name, url, source_type, fetch_limit, is_community, status, created_at)
-               VALUES (?, ?, ?, ?, 0, 'active', ?)""",
+               (name, url, source_type, fetch_limit, status, created_at)
+               VALUES (?, ?, ?, ?, 'active', ?)""",
             (name, url, stype, limit, now)
         )
         print(f"  ✓ Added default source: {name}")
 
     conn.commit()
 
-    # 2. Migrate approved community sources (deduped by URL)
+    # 2. Migrate approved community sources (deduped by URL) — subscriber-added sources
     existing_urls = {row[0] for row in conn.execute("SELECT url FROM newsletter_sources WHERE url IS NOT NULL").fetchall()}
 
     community = conn.execute("""
@@ -97,31 +96,33 @@ def seed():
 
         conn.execute(
             """INSERT INTO newsletter_sources
-               (name, url, source_type, fetch_limit, is_community, status,
+               (name, url, source_type, fetch_limit, status,
                 added_by_subscriber_id, created_at)
-               VALUES (?, ?, ?, ?, 1, 'active', ?, ?)""",
+               VALUES (?, ?, ?, ?, 'active', ?, ?)""",
             (name, url, stype, 6, sub_id, now)
         )
         existing_urls.add(url)
-        print(f"  ✓ Added community source: {name} (by subscriber {sub_id})")
+        print(f"  ✓ Added subscriber source: {name} (by subscriber {sub_id})")
 
     conn.commit()
 
     # 3. Verify
     total = conn.execute("SELECT COUNT(*) FROM newsletter_sources").fetchone()[0]
     active = conn.execute("SELECT COUNT(*) FROM newsletter_sources WHERE status = 'active'").fetchone()[0]
-    community_count = conn.execute("SELECT COUNT(*) FROM newsletter_sources WHERE is_community = 1").fetchone()[0]
+    user_added_count = conn.execute(
+        "SELECT COUNT(*) FROM newsletter_sources WHERE added_by_subscriber_id IS NOT NULL"
+    ).fetchone()[0]
 
     print("\n✅ Seeding complete!")
     print(f"   Total rows: {total}")
     print(f"   Active: {active}")
-    print(f"   Community: {community_count}")
+    print(f"   Added by subscribers: {user_added_count}")
 
     print("\n📋 All sources:")
     for row in conn.execute(
-        "SELECT id, name, source_type, is_community, status FROM newsletter_sources ORDER BY is_community ASC, id ASC"
+        "SELECT id, name, source_type, status, added_by_subscriber_id FROM newsletter_sources ORDER BY id ASC"
     ).fetchall():
-        tag = "[C]" if row["is_community"] else "[D]"
+        tag = "[U]" if row["added_by_subscriber_id"] is not None else "[D]"
         print(f"   {row['id']:>2}. {tag} {row['name']} ({row['source_type']}) — {row['status']}")
 
     conn.close()

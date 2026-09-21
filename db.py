@@ -15,8 +15,8 @@ def get_db():
 
 def source_name_to_key(name):
     """Canonical preference key for a source name.
-    Single source of truth for key generation — keep the JS sourceKey()
-    in templates/preferences.html in sync with this.
+    Single source of truth for key generation. The preferences page derives
+    its checkboxes from get_all_active_sources() using this function.
     e.g. 'Hacker News' -> 'hacker_news', 'Foo & Bar' -> 'foo_and_bar'."""
     key = name.lower().replace(" ", "_").replace("-", "_").replace("&", "and")
     while "__" in key:
@@ -104,7 +104,6 @@ def init_db():
             url TEXT,
             source_type TEXT DEFAULT 'rss' CHECK(source_type IN ('rss', 'hn', 'api')),
             fetch_limit INTEGER DEFAULT 6,
-            is_community INTEGER DEFAULT 0,
             status TEXT DEFAULT 'active' CHECK(status IN ('active', 'disabled', 'pending')),
             added_by_subscriber_id INTEGER,
             created_at INTEGER NOT NULL,
@@ -139,9 +138,127 @@ def init_db():
             used INTEGER NOT NULL DEFAULT 0
         )
     """)
+    # Create site_settings table
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS site_settings (
+            key TEXT PRIMARY KEY,
+            value TEXT
+        )
+    """)
+    # Create hadiths table
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS hadiths (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            content TEXT NOT NULL,
+            author TEXT,
+            reference TEXT,
+            created_at INTEGER NOT NULL
+        )
+    """)
+    # Migration: make sure older DBs also have the reference column
+    try:
+        conn.execute("ALTER TABLE hadiths ADD COLUMN reference TEXT")
+    except Exception:
+        pass
+
     conn.commit()
     conn.close()
+    migrate_newsletter_sources_schema()
     migrate_community_preference_keys()
+    seed_default_settings()
+    seed_default_hadiths()
+
+
+# Defaults for configurable email/site content. Seeded with INSERT OR IGNORE so
+# an existing value (e.g. set from the config page) is never overwritten. These
+# mirror the content that used to be hardcoded in pipeline.py/email_design.py.
+DEFAULT_SETTINGS = {
+    "banner_active": "1",
+    "banner_title": "What's New",
+    "banner_message": "We've added dark mode to the website. There's also a new feedback "
+                      "section — if you run into any issue, use the new 'Report issue' "
+                      "button in the email footer.",
+    "banner_link": "https://halaltechdaily.xyz/feedback",
+    "banner_link_text": "Send feedback →",
+    "banner_expiry": "2026-09-26",
+    "banner_color": "plum",
+    "support_enabled": "1",
+    "support_heading": "Keep it free",
+    "support_text": "If this brings you benefit, consider supporting us.",
+    "support_button_text": "Support us",
+}
+
+
+def seed_default_settings():
+    """Seed the configurable content defaults (idempotent, non-destructive)."""
+    conn = get_db()
+    for key, value in DEFAULT_SETTINGS.items():
+        conn.execute(
+            "INSERT OR IGNORE INTO site_settings (key, value) VALUES (?, ?)",
+            (key, value)
+        )
+    conn.commit()
+    conn.close()
+
+
+def seed_default_hadiths():
+    """Seed the hadiths table from the bundled list the first time (idempotent).
+    After this, hadiths are managed entirely from the config page (DB-backed)."""
+    from data.hadiths import HADITHS
+    conn = get_db()
+    count = conn.execute("SELECT COUNT(*) FROM hadiths").fetchone()[0]
+    if count == 0:
+        now = int(time.time())
+        for h in HADITHS:
+            conn.execute(
+                "INSERT INTO hadiths (content, author, reference, created_at) VALUES (?, ?, ?, ?)",
+                (h.get("text", ""), h.get("source", ""), h.get("ref", ""), now)
+            )
+        print(f"  ✓ Seeded {len(HADITHS)} default hadiths")
+    # Backfill references for bundled hadiths seeded before the reference column
+    # existed. Idempotent and never overwrites a manually-entered value.
+    for h in HADITHS:
+        if h.get("ref"):
+            conn.execute(
+                "UPDATE hadiths SET reference = ? WHERE content = ? AND (reference IS NULL OR reference = '')",
+                (h["ref"], h.get("text", ""))
+            )
+    conn.commit()
+    conn.close()
+
+
+def migrate_newsletter_sources_schema():
+    """One-time (idempotent) migration: drop the legacy `is_community` column
+    from newsletter_sources. SQLite can't drop a column, so this rebuilds the
+    table. Sources added by subscribers are tracked via `added_by_subscriber_id`
+    instead of a community flag."""
+    conn = get_db()
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(newsletter_sources)").fetchall()]
+    if "is_community" in cols:
+        conn.execute("""
+            CREATE TABLE newsletter_sources_migrated (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                url TEXT,
+                source_type TEXT DEFAULT 'rss' CHECK(source_type IN ('rss', 'hn', 'api')),
+                fetch_limit INTEGER DEFAULT 6,
+                status TEXT DEFAULT 'active' CHECK(status IN ('active', 'disabled', 'pending')),
+                added_by_subscriber_id INTEGER,
+                created_at INTEGER NOT NULL,
+                FOREIGN KEY (added_by_subscriber_id) REFERENCES subscribers(id) ON DELETE SET NULL
+            )
+        """)
+        conn.execute("""
+            INSERT INTO newsletter_sources_migrated
+                (id, name, url, source_type, fetch_limit, status, added_by_subscriber_id, created_at)
+            SELECT id, name, url, source_type, fetch_limit, status, added_by_subscriber_id, created_at
+            FROM newsletter_sources
+        """)
+        conn.execute("DROP TABLE newsletter_sources")
+        conn.execute("ALTER TABLE newsletter_sources_migrated RENAME TO newsletter_sources")
+        conn.commit()
+        print("  ✓ Migrated newsletter_sources: dropped is_community column")
+    conn.close()
 
 
 def migrate_community_preference_keys():
@@ -192,6 +309,13 @@ def get_confirmed_subscribers():
 def get_subscriber_count():
     conn = get_db()
     count = conn.execute("SELECT COUNT(*) as c FROM subscribers WHERE confirmed = 1").fetchone()["c"]
+    conn.close()
+    return count
+
+
+def get_unconfirmed_count():
+    conn = get_db()
+    count = conn.execute("SELECT COUNT(*) as c FROM subscribers WHERE confirmed = 0").fetchone()["c"]
     conn.close()
     return count
 
@@ -332,7 +456,9 @@ def get_preferences(subscriber_id):
 def set_default_preferences(subscriber_id):
     """Set default topics + sources for a NEW subscriber (opt-in only).
     Muslim topics (spotlight/hadith/friday) default OFF — subscribers opt in
-    via the preferences page. All other topics and all sources default ON."""
+    via the preferences page. All other topics default ON.
+    Sources: platform sources (admin-added) default ON; sources added by other
+    subscribers default OFF until the subscriber enables them."""
     conn = get_db()
     for key in DEFAULT_TOPICS:
         enabled = 0 if key in MUSLIM_TOPICS else 1
@@ -340,13 +466,14 @@ def set_default_preferences(subscriber_id):
             "INSERT OR IGNORE INTO subscriber_preferences (subscriber_id, preference_type, preference_key, enabled) VALUES (?, 'topic', ?, ?)",
             (subscriber_id, key, enabled)
         )
-    # Sources come from the DB — all active sources (default + approved community)
-    # Use get_source_key_map() which returns {name: key} for all active sources
-    source_key_map = get_source_key_map()
-    for key in source_key_map.values():
+    # Sources come from the DB — one unified list. User-added sources (those
+    # carrying added_by_subscriber_id) default OFF for everyone else.
+    for s in get_all_active_sources():
+        key = source_name_to_key(s["name"])
+        enabled = 0 if s.get("added_by_subscriber_id") else 1
         conn.execute(
-            "INSERT OR IGNORE INTO subscriber_preferences (subscriber_id, preference_type, preference_key, enabled) VALUES (?, 'source', ?, 1)",
-            (subscriber_id, key)
+            "INSERT OR IGNORE INTO subscriber_preferences (subscriber_id, preference_type, preference_key, enabled) VALUES (?, 'source', ?, ?)",
+            (subscriber_id, key, enabled)
         )
     conn.commit()
     conn.close()
@@ -422,10 +549,10 @@ def add_custom_source(subscriber_id, source_name, source_url, source_type="rss")
         (source_url,)
     ).fetchone()
     if existing_community:
-        # Already an approved community source — just add preference for this subscriber
+        # Already an approved source — enable it for this subscriber
         key = source_name_to_key(source_name)
         conn.execute(
-            "INSERT OR IGNORE INTO subscriber_preferences (subscriber_id, preference_type, preference_key, enabled) VALUES (?, 'source', ?, 0)",
+            "INSERT OR IGNORE INTO subscriber_preferences (subscriber_id, preference_type, preference_key, enabled) VALUES (?, 'source', ?, 1)",
             (subscriber_id, key)
         )
         conn.commit()
@@ -477,7 +604,6 @@ def add_custom_source(subscriber_id, source_name, source_url, source_type="rss")
 
 def get_pending_community_sources():
     """Get all pending community sources for admin review. Returns list of dicts."""
-    """Get all pending community sources for admin review. Returns list of dicts."""
     conn = get_db()
     conn.execute("""
         CREATE TABLE IF NOT EXISTS custom_sources (
@@ -513,8 +639,10 @@ def get_pending_community_sources():
 
 
 def review_community_source(source_id, action):
-    """Approve or reject a community source. action: 'approved' or 'rejected'.
-    When approved, also adds to newsletter_sources table for pipeline fetching."""
+    """Approve or reject a subscriber-submitted source. action: 'approved' or 'rejected'.
+    When approved, the source is added to newsletter_sources as active (an
+    opt-in preference for every subscriber) so the pipeline can fetch it and
+    each subscriber can enable it themselves."""
     conn = get_db()
     conn.execute(
         "UPDATE custom_sources SET status = ?, reviewed_at = ? WHERE id = ?",
@@ -529,49 +657,20 @@ def review_community_source(source_id, action):
         ).fetchone()
         if row:
             now = int(__import__("time").time())
+            # 'page' scrapes are fetched through the same RSS path; only 'hn'
+            # gets its own fetcher. Normalize so the CHECK constraint holds.
+            stype = row["source_type"] if row["source_type"] == "hn" else "rss"
             conn.execute(
                 """INSERT OR IGNORE INTO newsletter_sources
-                   (name, url, source_type, fetch_limit, is_community, status,
+                   (name, url, source_type, fetch_limit, status,
                     added_by_subscriber_id, created_at)
-                   VALUES (?, ?, ?, ?, 1, 'active', ?, ?)""",
-                (row["source_name"], row["source_url"], row["source_type"], 8,
+                   VALUES (?, ?, ?, ?, 'active', ?, ?)""",
+                (row["source_name"], row["source_url"], stype, 8,
                  row["subscriber_id"], now)
             )
 
     conn.commit()
     conn.close()
-
-
-def get_subscriber_community_sources(subscriber_id):
-    """Get all approved community sources with this subscriber's enabled status.
-    Returns list of dicts: {name, url, type, enabled}
-    Enabled is computed in Python via source_name_to_key() so it always matches
-    the preference keys the pipeline filters on."""
-    conn = get_db()
-    rows = conn.execute("""
-        SELECT DISTINCT cs.source_name, cs.source_url, cs.source_type
-        FROM custom_sources cs
-        WHERE cs.status = 'approved'
-        GROUP BY cs.source_url
-        ORDER BY cs.source_name
-    """).fetchall()
-    source_prefs = {}
-    for r in conn.execute(
-        "SELECT preference_key, enabled FROM subscriber_preferences "
-        "WHERE subscriber_id = ? AND preference_type = 'source'",
-        (subscriber_id,)
-    ).fetchall():
-        source_prefs[r["preference_key"]] = bool(r["enabled"])
-    conn.close()
-    result = []
-    for r in rows:
-        d = dict(r)
-        # If source_name is empty, use the URL as display name
-        if not d.get('source_name') or not d['source_name'].strip():
-            d['source_name'] = d['source_url']
-        d['enabled'] = source_prefs.get(source_name_to_key(d['source_name']), False)
-        result.append(d)
-    return result
 
 
 # ── Flagged items (community flagging) ──────────────────────────────
@@ -866,14 +965,14 @@ def get_newsletter_send_report(date_str=None):
 # ── Unified Source Management (newsletter_sources table) ─────────────
 
 def get_all_active_sources():
-    """Get all active sources (default + approved community).
-    Returns list of dicts: {id, name, url, source_type, fetch_limit, is_community}"""
+    """Get all active sources.
+    Returns list of dicts: {id, name, url, source_type, fetch_limit, added_by_subscriber_id}"""
     conn = get_db()
     rows = conn.execute("""
-        SELECT id, name, url, source_type, fetch_limit, is_community
+        SELECT id, name, url, source_type, fetch_limit, added_by_subscriber_id
         FROM newsletter_sources
         WHERE status = 'active'
-        ORDER BY is_community ASC, id ASC
+        ORDER BY id ASC
     """).fetchall()
     conn.close()
     return [dict(r) for r in rows]
@@ -913,25 +1012,27 @@ def get_source_key_map():
 
 def get_all_sources():
     """Get all sources (active + disabled) for admin page.
-    Returns list of dicts: {id, name, url, source_type, fetch_limit, is_community, status}"""
+    Returns list of dicts: {id, name, url, source_type, fetch_limit, added_by_subscriber_id, status}"""
     conn = get_db()
     rows = conn.execute("""
-        SELECT id, name, url, source_type, fetch_limit, is_community, status
+        SELECT id, name, url, source_type, fetch_limit, added_by_subscriber_id, status
         FROM newsletter_sources
-        ORDER BY is_community ASC, status ASC, id ASC
+        ORDER BY status ASC, id ASC
     """).fetchall()
     conn.close()
     return [dict(r) for r in rows]
 
 
 def admin_add_source(name, url, source_type="rss", fetch_limit=10):
-    """Add a new source from the admin page. Returns the new row id."""
+    """Add a new source from the admin page. Returns the new row id.
+    Admin-added sources are platform sources (added_by_subscriber_id is NULL),
+    so they default ON for subscribers."""
     conn = get_db()
     now = int(__import__("time").time())
     conn.execute(
         """INSERT INTO newsletter_sources
-           (name, url, source_type, fetch_limit, is_community, status, created_at)
-           VALUES (?, ?, ?, ?, 0, 'active', ?)""",
+           (name, url, source_type, fetch_limit, status, created_at)
+           VALUES (?, ?, ?, ?, 'active', ?)""",
         (name, url, source_type, fetch_limit, now)
     )
     conn.commit()
@@ -1056,7 +1157,91 @@ def update_feedback_status(feedback_id: int, status: str) -> bool:
         (status, int(time.time()), feedback_id),
     )
     conn.commit()
-    updated = cur.rowcount > 0
+
+# ── Site Configuration ──────────────────────────────────────────────
+
+def get_setting(key):
+    conn = get_db()
+    row = conn.execute("SELECT value FROM site_settings WHERE key = ?", (key,)).fetchone()
     conn.close()
-    return updated
+    return row["value"] if row else None
+
+
+def set_setting(key, value):
+    conn = get_db()
+    conn.execute(
+        "INSERT OR REPLACE INTO site_settings (key, value) VALUES (?, ?)",
+        (key, str(value))
+    )
+    conn.commit()
+    conn.close()
+
+
+def get_hadiths():
+    conn = get_db()
+    rows = conn.execute("SELECT id, content, author, reference FROM hadiths ORDER BY id DESC").fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def add_hadith(content, author, reference=""):
+    conn = get_db()
+    conn.execute(
+        "INSERT INTO hadiths (content, author, reference, created_at) VALUES (?, ?, ?, ?)",
+        (content, author, reference or "", int(time.time()))
+    )
+    conn.commit()
+    conn.close()
+
+
+def edit_hadith(hadith_id, content, author, reference):
+    conn = get_db()
+    conn.execute(
+        "UPDATE hadiths SET content = ?, author = ?, reference = ? WHERE id = ?",
+        (content, author, reference or "", hadith_id)
+    )
+    conn.commit()
+    conn.close()
+
+
+def delete_hadith(hadith_id):
+    conn = get_db()
+    conn.execute("DELETE FROM hadiths WHERE id = ?", (hadith_id,))
+    conn.commit()
+    conn.close()
+
+
+# ── Subscriber Maintenance ───────────────────────────────────────────
+
+def clear_unconfirmed_subscribers(subscriber_id=None):
+    conn = get_db()
+    if subscriber_id:
+        conn.execute("DELETE FROM subscribers WHERE id = ? AND confirmed = 0", (subscriber_id,))
+    else:
+        conn.execute("DELETE FROM subscribers WHERE confirmed = 0")
+    conn.commit()
+    conn.close()
+
+
+# ── Source Management ────────────────────────────────────────────────
+
+def update_source_fetch_limit(source_id, limit):
+    # Cap at 20
+    limit = min(max(int(limit), 1), 20)
+    conn = get_db()
+    conn.execute("UPDATE newsletter_sources SET fetch_limit = ? WHERE id = ?", (limit, source_id))
+    conn.commit()
+    conn.close()
+
+
+# ── Admin Management ─────────────────────────────────────────────────
+
+def update_admin_user(admin_id, role, is_active):
+    conn = get_db()
+    conn.execute(
+        "UPDATE admin_users SET role = ?, is_active = ? WHERE id = ?",
+        (role, 1 if is_active else 0, admin_id)
+    )
+    conn.commit()
+    conn.close()
 

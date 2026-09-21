@@ -18,6 +18,10 @@ DB_PATH = os.environ.get("DB_PATH", "/home/ec2-user/newsletter/subscribers.db")
 # When set, a support card is added to the newsletter.
 SUPPORT_URL = os.environ.get("SUPPORT_URL", "/support")
 
+# Fallback version shown on the landing page footer until overridden from
+# the admin Configuration page (stored in site_settings as "app_version").
+APP_VERSION = "v2.4.0"
+
 PAYPAL_URL = os.environ.get("PAYPAL_URL", "")
 UPI_ID = os.environ.get("UPI_ID", "")
 UPI_PAYEE_NAME = os.environ.get("UPI_PAYEE_NAME", "Halal Tech Daily")
