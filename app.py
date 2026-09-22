@@ -26,6 +26,7 @@ from db import (
     get_archive_newsletters, get_archived_newsletter,
     get_subscriber_region_counts, REGIONS, get_newsletter_send_report,
     get_all_sources, get_all_active_sources, admin_add_source, disable_source, enable_source,
+    delete_source, clear_disabled_sources,
     source_name_to_key,
     create_admin_user, get_admin_by_username, get_all_admins, delete_admin_user,
     rate_limit_check,
@@ -390,7 +391,6 @@ def admin():
     from admin_auth import get_current_admin
     user = get_current_admin()
     role = user["role"] if user else "viewer"
-    is_admin = role == "admin"
     
     rows = get_all_subscribers()
     confirmed_count = sum(1 for r in rows if r["confirmed"] == 1)
@@ -406,8 +406,9 @@ def admin():
             region_stats_html += f'<div class="stat-box"><div class="number">{count}</div><div class="label">{region}</div></div>'
 
     def redact_email(email):
-        if is_admin:
-            return email
+        """Mask an email in the subscriber list. Every role sees masked emails
+        by default; the dashboard's Show Emails toggle reveals the full address
+        for admins by swapping data-email ↔ text (see admin.html)."""
         parts = email.split('@')
         if len(parts) != 2:
             return email
@@ -451,41 +452,64 @@ def admin():
 @app.route("/admin/sources")
 @require_role("moderator")
 def admin_sources():
-    """Admin page to manage all sources — one unified list with enable/disable."""
+    """Admin page to manage all sources — active and removed, in two tables."""
     all_src = get_all_sources()
 
-    rows_html = ""
-    for serial, s in enumerate(all_src, 1):
-        if s["status"] == "active":
-            status_badge = '<span class="badge confirmed">Active</span>'
-            action = (f'<form method="POST" action="/admin/sources/toggle" style="display:inline;">'
-                      f'<input type="hidden" name="source_id" value="{s["id"]}">'
-                      f'<input type="hidden" name="action" value="disable">'
-                      f'<button type="submit" class="btn-remove">Remove</button></form>')
+    active_rows_html = ""
+    removed_rows_html = ""
+    active_serial = 0
+    removed_serial = 0
+    for s in all_src:
+        if s["status"] == "disabled":
+            removed_serial += 1
+            removed_rows_html += f"""
+            <tr>
+                <td>{removed_serial}</td>
+                <td><strong>{html_m.escape(str(s['name']))}</strong></td>
+                <td style="color:#666;font-size:11px;word-break:break-all;max-width:250px;">{html_m.escape(str(s['url'] or ''))}</td>
+                <td>{s['source_type']}</td>
+                <td>{s['fetch_limit']}</td>
+                <td>
+                    <span class="btn-group">
+                    <form method="POST" action="/admin/sources/toggle" style="display:inline;">
+                        <input type="hidden" name="source_id" value="{s["id"]}">
+                        <input type="hidden" name="action" value="enable">
+                        <button type="submit" class="btn btn-restore btn-sm btn-action">Restore</button>
+                    </form>
+                    <form method="POST" action="/admin/sources/delete" style="display:inline;" onsubmit="return confirm('Permanently delete source \'{html_m.escape(str(s['name']))}\'?');">
+                        <input type="hidden" name="source_id" value="{s["id"]}">
+                        <button type="submit" class="btn btn-remove btn-sm btn-action">Clear</button>
+                    </form>
+                    </span>
+                </td>
+            </tr>"""
         else:
-            status_badge = '<span class="badge rejected">Removed</span>'
-            action = (f'<form method="POST" action="/admin/sources/toggle" style="display:inline;">'
-                      f'<input type="hidden" name="source_id" value="{s["id"]}">'
-                      f'<input type="hidden" name="action" value="enable">'
-                      f'<button type="submit" class="btn-restore">Restore</button></form>')
-        rows_html += f"""
-        <tr>
-            <td>{serial}</td>
-            <td><strong>{html_m.escape(str(s['name']))}</strong></td>
-            <td style="color:#666;font-size:11px;word-break:break-all;max-width:250px;">{html_m.escape(str(s['url'] or ''))}</td>
-            <td>{s['source_type']}</td>
-            <td>{s['fetch_limit']}</td>
-            <td>{status_badge}</td>
-            <td>{action}</td>
-        </tr>"""
+            active_serial += 1
+            active_rows_html += f"""
+            <tr>
+                <td>{active_serial}</td>
+                <td><strong>{html_m.escape(str(s['name']))}</strong></td>
+                <td style="color:#666;font-size:11px;word-break:break-all;max-width:250px;">{html_m.escape(str(s['url'] or ''))}</td>
+                <td>{s['source_type']}</td>
+                <td>{s['fetch_limit']}</td>
+                <td>
+                    <form method="POST" action="/admin/sources/toggle" style="display:inline;">
+                        <input type="hidden" name="source_id" value="{s["id"]}">
+                        <input type="hidden" name="action" value="disable">
+                        <button type="submit" class="btn btn-remove btn-sm btn-action">Remove</button>
+                    </form>
+                </td>
+            </tr>"""
 
     active_count = sum(1 for s in all_src if s["status"] == "active")
     disabled_count = sum(1 for s in all_src if s["status"] == "disabled")
 
     return render_template("admin_sources.html",
-        rows_html=rows_html,
+        active_rows=active_rows_html,
+        removed_rows=removed_rows_html,
         active_count=active_count,
         disabled_count=disabled_count,
+        message=request.args.get("message", None),
     )
 
 
@@ -503,6 +527,26 @@ def admin_sources_toggle():
         enable_source(source_id)
 
     return redirect("/admin/sources")
+
+
+@app.route("/admin/sources/delete", methods=["POST"])
+@require_role("moderator")
+@require_same_origin
+def admin_sources_delete():
+    """Permanently delete a single removed source."""
+    source_id = int(request.form.get("source_id", 0))
+    if source_id:
+        delete_source(source_id)
+    return redirect("/admin/sources")
+
+
+@app.route("/admin/sources/clear-removed", methods=["POST"])
+@require_role("moderator")
+@require_same_origin
+def admin_sources_clear_removed():
+    """Permanently delete all removed sources."""
+    deleted = clear_disabled_sources()
+    return redirect(f"/admin/sources?message=Cleared {deleted} removed source(s).")
 
 
 @app.route("/admin/community-sources")

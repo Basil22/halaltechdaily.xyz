@@ -16,7 +16,11 @@
 <div class="container wide">
     <a href="/admin" class="back">Back to dashboard</a>
     <h1>All Sources</h1>
-    <p class="subtitle">Manage newsletter sources — view, remove, or restore</p>
+    <p class="subtitle">Manage newsletter sources — active ones feed the newsletter, removed ones can be restored or permanently cleared.</p>
+
+    {% if message %}
+    <div class="msg-success">{{ message }}</div>
+    {% endif %}
 
     <div class="stats">
         <div class="stat-box">
@@ -29,8 +33,8 @@
         </div>
     </div>
 
-    <h2>Sources <span class="count">({{ active_count }} active)</span></h2>
-    {% if rows_html %}
+    <h2>Active Sources <span class="count">({{ active_count }})</span></h2>
+    {% if active_rows %}
     <div class="table-wrapper">
     <table>
         <tr>
@@ -39,14 +43,39 @@
             <th>URL</th>
             <th>Type</th>
             <th>Limit</th>
-            <th>Status</th>
             <th>Actions</th>
         </tr>
-        {{ rows_html | safe }}
+        {{ active_rows | safe }}
     </table>
     </div>
     {% else %}
-    <p class="empty">No sources yet.</p>
+    <p class="empty">No active sources.</p>
+    {% endif %}
+
+    <h2>Removed Sources <span class="count">({{ disabled_count }})</span></h2>
+    {% if removed_rows %}
+    <div class="table-tools">
+        <span class="form-hint" style="margin:0;">Restore a source to bring it back, or clear it permanently.</span>
+        <form method="POST" action="/admin/sources/clear-removed" style="display:inline;"
+              onsubmit="return confirm('Permanently delete ALL {{ disabled_count }} removed sources? This cannot be undone.');">
+            <button type="submit" class="btn btn-reject btn-sm">Clear All Removed</button>
+        </form>
+    </div>
+    <div class="table-wrapper">
+    <table>
+        <tr>
+            <th>#</th>
+            <th>Name</th>
+            <th>URL</th>
+            <th>Type</th>
+            <th>Limit</th>
+            <th>Actions</th>
+        </tr>
+        {{ removed_rows | safe }}
+    </table>
+    </div>
+    {% else %}
+    <p class="empty">No removed sources. All clear!</p>
     {% endif %}
 </div>
 </body>

@@ -36,6 +36,9 @@
 ## Security
 - [ ] Switch to direct provider (Anthropic/OpenAI) when monetizing
 
+## Monitoring
+- [ ] Telegram bot /logs command — dedicated sidecar Telegram bot service (separate systemd unit, independent of the newsletter app) that reads the app's logs and sends the latest N lines to the admin chat on `/logs`. Must survive a full newsletter-app crash, so it runs as its own process — NOT as a route inside the newsletter app. Approach confirmed: Telegram-only (no web dashboard /logs page, since the dashboard is unavailable when the system is down).
+
 ## Regions for Send Times
 - South Asia (Asia/Kolkata)
 - Middle East (Asia/Dubai)
