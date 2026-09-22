@@ -1000,6 +1000,24 @@ def enable_source(source_id):
     conn.close()
 
 
+def delete_source(source_id):
+    """Permanently delete a single source."""
+    conn = get_db()
+    conn.execute("DELETE FROM newsletter_sources WHERE id = ?", (source_id,))
+    conn.commit()
+    conn.close()
+
+
+def clear_disabled_sources():
+    """Permanently delete every removed (disabled) source. Returns count deleted."""
+    conn = get_db()
+    cur = conn.execute("DELETE FROM newsletter_sources WHERE status = 'disabled'")
+    conn.commit()
+    deleted = cur.rowcount
+    conn.close()
+    return deleted
+
+
 def get_source_key_map():
     """Return dict mapping source name → preference key for subscriber_preferences.
     e.g. {'Hacker News': 'hacker_news', 'TechCrunch': 'techcrunch', ...}"""

@@ -95,6 +95,7 @@
     </table>
     </div>
 
+    {% if role != 'viewer' %}
     <h2>Quick Links</h2>
     <p class="quick-links">
         <a href="/admin/flags">Review Flagged Items</a>
@@ -106,6 +107,7 @@
             <a href="/admin/users">User Management</a>
         {% endif %}
     </p>
+    {% endif %}
 </div>
 </body>
 </html>
