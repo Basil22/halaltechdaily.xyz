@@ -525,7 +525,7 @@ def run_pipeline(region_filter=None):
     # preview_mode=True opens every link in a new tab and keeps the edition neutral.
     try:
         _preview_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "preview.html")
-        preview_html = build_email(_sections, date_str, None, preview_mode=True,
+        preview_html = build_email(_sections, date_str, get_daily_hadith(), preview_mode=True,
                                    hero=_hero, spotlight=None,
                                    whats_new=get_whats_new(), friday=None)
         with open(_preview_path, "w") as f:

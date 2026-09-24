@@ -72,6 +72,7 @@
             <div class="form-group">
                 <label>Expiry date (optional)</label>
                 <input type="date" id="banner_expiry" value="{{ settings.banner_expiry }}">
+                <p id="banner-expiry-warning" class="form-hint" style="display:none;color:#b3261e;margin-top:4px;">This date is in the past — the banner will stay hidden until you clear or update it.</p>
             </div>
             <div class="form-group">
                 <label>Accent color for the What's New box in the email</label>
@@ -237,6 +238,15 @@
     </div>
 
     <div class="card">
+        <h2>Preview Edition</h2>
+        <p class="form-hint">Regenerate the public <code>/preview</code> page with today's live data and current configuration (active sources, fetch limits, banner, support card). Runs in the background so you can keep using this page.</p>
+        <div class="form-row" style="align-items:center;">
+            <button type="button" id="regen-preview-btn" class="btn btn-add" style="margin-top:12px;" onclick="regeneratePreview()">Regenerate Preview</button>
+            <span id="preview-status" style="font-size:13px;color:var(--muted);margin-left:14px;"></span>
+        </div>
+    </div>
+
+    <div class="card">
         <h2>Subscriber Maintenance</h2>
         <p class="form-hint">Remove subscribers who signed up but never confirmed (they can re-subscribe afterwards).</p>
         <p style="margin:0 0 4px; font-size:13px; color:var(--muted);">
@@ -292,8 +302,27 @@
             });
             const data = await res.json();
             showToast(data.message || 'Banner settings saved.');
+            updateBannerExpiryWarning();
         } catch (err) { showToast('Failed to save banner settings.', true); }
     };
+
+    function updateBannerExpiryWarning() {
+        const exp = document.getElementById('banner_expiry').value;
+        const on = document.getElementById('banner_active').checked;
+        const warn = document.getElementById('banner-expiry-warning');
+        if (!warn) return;
+        let expired = false;
+        if (exp && on) {
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+            const expDate = new Date(exp + 'T00:00:00');
+            expired = expDate < today;
+        }
+        warn.style.display = expired ? 'block' : 'none';
+    }
+    document.getElementById('banner_active').addEventListener('change', updateBannerExpiryWarning);
+    document.getElementById('banner_expiry').addEventListener('change', updateBannerExpiryWarning);
+    updateBannerExpiryWarning();
 
     document.getElementById('support-form').onsubmit = async (e) => {
         e.preventDefault();
@@ -419,6 +448,77 @@
         showToast('Unconfirmed subscribers cleared.');
         setTimeout(() => location.reload(), 600);
     }
+
+    let previewPollTimer = null;
+
+    async function fetchPreviewStatus() {
+        try {
+            const res = await fetch('/api/admin/preview-status');
+            return await res.json();
+        } catch (err) { return null; }
+    }
+
+    function setPreviewStatusLine(data) {
+        const el = document.getElementById('preview-status');
+        const btn = document.getElementById('regen-preview-btn');
+        if (!data || !data.status || data.status === 'idle') {
+            if (el) el.textContent = 'Last generated: —';
+            if (btn) { btn.disabled = false; btn.textContent = 'Regenerate Preview'; }
+            return;
+        }
+        const ts = data.finished_at || data.started_at;
+        const timeLabel = ts ? ' · ' + new Date(ts * 1000).toLocaleTimeString() : '';
+        if (data.status === 'running') {
+            if (el) el.textContent = 'Generating preview in the background…';
+            if (btn) { btn.disabled = true; btn.textContent = 'Generating…'; }
+        } else if (data.status === 'done') {
+            if (el) el.textContent = 'Updated' + timeLabel;
+            if (btn) { btn.disabled = false; btn.textContent = 'Regenerate Preview'; }
+        } else if (data.status === 'error') {
+            if (el) el.textContent = 'Failed: ' + (data.message || 'unknown error');
+            if (btn) { btn.disabled = false; btn.textContent = 'Regenerate Preview'; }
+        }
+    }
+
+    function startPreviewPolling() {
+        if (previewPollTimer) clearInterval(previewPollTimer);
+        previewPollTimer = setInterval(async () => {
+            const data = await fetchPreviewStatus();
+            setPreviewStatusLine(data);
+            if (data && data.status !== 'running') {
+                clearInterval(previewPollTimer);
+                previewPollTimer = null;
+                if (data.status === 'done') showToast(data.message || 'Preview updated.');
+                else if (data.status === 'error') showToast(data.message || 'Preview generation failed.', true);
+            }
+        }, 2500);
+    }
+
+    async function regeneratePreview() {
+        const btn = document.getElementById('regen-preview-btn');
+        if (btn) btn.disabled = true;
+        try {
+            const res = await fetch('/api/admin/regenerate-preview', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({})
+            });
+            const data = await res.json();
+            showToast(data.message || 'Preview generation started.');
+            setPreviewStatusLine({status: 'running'});
+            startPreviewPolling();
+        } catch (err) {
+            showToast('Failed to start preview generation.', true);
+            setPreviewStatusLine({status: 'idle'});
+        }
+    }
+
+    // Resume polling on page load if a generation is already running.
+    (async () => {
+        const data = await fetchPreviewStatus();
+        setPreviewStatusLine(data);
+        if (data && data.status === 'running') startPreviewPolling();
+    })();
 </script>
 </body>
 </html>

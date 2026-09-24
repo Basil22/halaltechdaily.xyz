@@ -1326,6 +1326,50 @@ def api_admin_send_sample():
     return jsonify({"message": f"Sample email triggerred for {recipient}!"})
 
 
+@app.route("/api/admin/regenerate-preview", methods=["POST"])
+@require_role("moderator")
+@require_same_origin
+def api_admin_regenerate_preview():
+    """Regenerate the on-disk /preview edition in a background process.
+
+    Returns immediately (202) so the admin page stays usable while the eager
+    build runs. Progress/result is polled via /api/admin/preview-status; the
+    status lives in site_settings so it works across gunicorn workers.
+    """
+    import json as _json
+    import subprocess as _subprocess
+
+    raw = get_setting("preview_generation") or "{}"
+    try:
+        current = _json.loads(raw)
+    except Exception:
+        current = {}
+    if current.get("status") == "running":
+        return jsonify({"message": "A preview generation is already running.", "status": "running"}), 202
+
+    set_setting("preview_generation", _json.dumps({
+        "status": "running",
+        "message": "Started",
+        "started_at": int(time.time()),
+        "finished_at": None,
+    }))
+    script_path = os.path.join(os.path.dirname(__file__), "gen_preview.py")
+    _subprocess.Popen([sys.executable, script_path])
+    return jsonify({"message": "Preview generation started. The page stays usable while it runs.", "status": "running"}), 202
+
+
+@app.route("/api/admin/preview-status")
+@require_role("moderator")
+def api_admin_preview_status():
+    """Current on-disk preview generation status (polled by the config page)."""
+    import json as _json
+    raw = get_setting("preview_generation") or "{}"
+    try:
+        return jsonify(_json.loads(raw))
+    except Exception:
+        return jsonify({"status": "idle", "message": ""})
+
+
 @app.route("/api/admin/subscribers/clear", methods=["POST"])
 @require_role("admin")
 @require_same_origin
