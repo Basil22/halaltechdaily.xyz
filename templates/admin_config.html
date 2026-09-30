@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Configuration — Halal Tech Daily</title>
 <script>(function(){try{var t=localStorage.getItem('htd-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();</script>
-<link rel="stylesheet" href="/static/style.css?v=39">
+<link rel="stylesheet" href="/static/style.css?v=40">
 <script src="/static/theme.js" defer></script>
 </head>
 <body>
@@ -51,7 +51,39 @@
                     <input type="number" id="max_articles" value="{{ settings.max_articles }}" min="0" max="40">
                 </div>
             </div>
-            <button type="submit" class="btn btn-add">Save Configuration</button>
+            <button type="submit" class="btn btn-add" disabled>Save Configuration</button>
+        </form>
+    </div>
+
+    <div class="card">
+        <h2>Preferences Page</h2>
+        <p class="form-hint">Controls the order, titles, descriptions, and visibility of the cards on the subscriber preferences page. Hidden cards are preserved, not deleted. If you hide "Sources" but keep "Add Custom Source" visible, newly added sources go into the hidden card and reappear when you re-enable it.</p>
+        <form id="layout-form">
+            <div id="layout-cards">
+                {% for c in layout_cards %}
+                <div class="layout-row" data-card-id="{{ c.id }}">
+                    <div style="display:flex;flex-direction:column;gap:4px;">
+                        <button type="button" class="btn btn-sm" onclick="moveCard(this,-1)" title="Move up">↑</button>
+                        <button type="button" class="btn btn-sm" onclick="moveCard(this,1)" title="Move down">↓</button>
+                    </div>
+                    <div style="flex:1;">
+                        <div class="form-group" style="margin-bottom:8px;">
+                            <label>Card title</label>
+                            <input type="text" class="layout-title" value="{{ c.title }}">
+                        </div>
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label>Description</label>
+                            <input type="text" class="layout-desc" value="{{ c.description }}">
+                        </div>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:8px;min-width:84px;">
+                        <label class="toggle"><input type="checkbox" class="layout-hidden" {% if not c.hidden %}checked{% endif %}><span class="slider"></span></label>
+                        <span class="toggle-label" style="font-size:13px;">Visible</span>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            <button type="submit" class="btn btn-add" disabled>Save Layout</button>
         </form>
     </div>
 
@@ -92,7 +124,7 @@
                     {% endfor %}
                 </select>
             </div>
-            <button type="submit" class="btn btn-add">Save Banner Settings</button>
+            <button type="submit" class="btn btn-add" disabled>Save Banner Settings</button>
         </form>
     </div>
 
@@ -120,7 +152,7 @@
                 <label>Support URL</label>
                 <input type="text" id="support_url" value="{{ settings.support_url }}" placeholder="/support or https://example.com/donate">
             </div>
-            <button type="submit" class="btn btn-add">Save Support Settings</button>
+            <button type="submit" class="btn btn-add" disabled>Save Support Settings</button>
         </form>
     </div>
 
@@ -219,10 +251,10 @@
                     <td><strong>{{ s.name }}</strong></td>
                     <td>{{ s.source_type }}</td>
                     <td>
-                        <input type="number" id="limit-{{ s.id }}" value="{{ s.fetch_limit }}" min="1" max="20" style="width:80px;">
+                        <input type="number" id="limit-{{ s.id }}" value="{{ s.fetch_limit }}" data-base="{{ s.fetch_limit }}" min="1" max="20" style="width:80px;">
                     </td>
                     <td>
-                        <button type="button" class="btn btn-approve btn-sm" onclick="updateLimit({{ s.id }})">Update</button>
+                        <button type="button" class="btn btn-approve btn-sm" disabled onclick="updateLimit({{ s.id }})">Update</button>
                     </td>
                 </tr>
                 {% endfor %}
@@ -279,6 +311,59 @@
         setTimeout(() => { t.classList.remove('show'); }, 3000);
     }
 
+    function collectState(scope) {
+        const out = [];
+        scope.querySelectorAll('input, select, textarea').forEach(el => {
+            if (el.type === 'checkbox') out.push('c:' + (el.name || el.id) + '=' + (el.checked ? '1' : '0'));
+            else if (el.type === 'radio') { if (el.checked) out.push('r:' + (el.name || el.id) + '=' + el.value); }
+            else out.push('t:' + (el.name || el.id) + '=' + el.value);
+        });
+        return JSON.stringify(out);
+    }
+
+    function layoutState() {
+        const rows = [...document.querySelectorAll('#layout-cards .layout-row')];
+        return JSON.stringify(rows.map(r => [
+            r.dataset.cardId,
+            r.querySelector('.layout-hidden').checked ? 1 : 0,
+            r.querySelector('.layout-title').value,
+            r.querySelector('.layout-desc').value
+        ]));
+    }
+
+    function wireChangeDetection(formId, stateFn) {
+        const form = document.getElementById(formId);
+        if (!form) return null;
+        const btn = form.querySelector('button[type="submit"]');
+        if (!btn) return null;
+        const getState = stateFn || (() => collectState(form));
+        let initial = getState();
+        const refresh = () => { btn.disabled = getState() === initial; };
+        form.querySelectorAll('input, select').forEach(el => {
+            el.addEventListener('input', refresh);
+            el.addEventListener('change', refresh);
+        });
+        refresh();
+        return {
+            refresh,
+            markSaved: () => { initial = getState(); refresh(); }
+        };
+    }
+
+    const versionWatch = wireChangeDetection('version-form');
+    const bannerWatch = wireChangeDetection('banner-form');
+    const supportWatch = wireChangeDetection('support-form');
+    const layoutWatch = wireChangeDetection('layout-form', layoutState);
+
+    document.querySelectorAll('input[id^="limit-"]').forEach(input => {
+        const btn = input.closest('tr').querySelector('button');
+        if (!btn) return;
+        if (!input.dataset.base) input.dataset.base = input.value;
+        const refresh = () => { btn.disabled = input.value === input.dataset.base; };
+        input.addEventListener('input', refresh);
+        refresh();
+    });
+
     document.getElementById('version-form').onsubmit = async (e) => {
         e.preventDefault();
         const minVal = document.getElementById('min_articles').value;
@@ -310,7 +395,44 @@
             const data = await res.json();
             if (!res.ok) { showToast(data.message || 'Failed to save configuration.', true); return; }
             showToast(data.message || 'Configuration saved.');
+            if (versionWatch) versionWatch.markSaved();
         } catch (err) { showToast('Failed to save configuration.', true); }
+    };
+
+    function moveCard(btn, delta) {
+        const row = btn.closest('.layout-row');
+        const list = document.getElementById('layout-cards');
+        const rows = [...list.querySelectorAll('.layout-row')];
+        const idx = rows.indexOf(row);
+        const target = idx + delta;
+        if (target < 0 || target >= rows.length) return;
+        if (delta < 0) list.insertBefore(row, rows[target]);
+        else list.insertBefore(rows[target], row);
+        if (layoutWatch) layoutWatch.refresh();
+    }
+
+    document.getElementById('layout-form').onsubmit = async (e) => {
+        e.preventDefault();
+        const rows = [...document.querySelectorAll('#layout-cards .layout-row')];
+        const order = rows.map(r => r.dataset.cardId);
+        const hidden = rows.filter(r => !r.querySelector('.layout-hidden').checked).map(r => r.dataset.cardId);
+        const titles = {};
+        const descriptions = {};
+        rows.forEach(r => {
+            titles[r.dataset.cardId] = r.querySelector('.layout-title').value.trim();
+            descriptions[r.dataset.cardId] = r.querySelector('.layout-desc').value.trim();
+        });
+        try {
+            const res = await fetch('/api/admin/prefs-layout', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({order, hidden, titles, descriptions})
+            });
+            const data = await res.json();
+            if (!res.ok) { showToast(data.message || 'Failed to save layout.', true); return; }
+            showToast(data.message || 'Preferences page layout saved.');
+            if (layoutWatch) layoutWatch.markSaved();
+        } catch (err) { showToast('Failed to save layout.', true); }
     };
 
     document.getElementById('banner-form').onsubmit = async (e) => {
@@ -331,6 +453,7 @@
             });
             const data = await res.json();
             showToast(data.message || 'Banner settings saved.');
+            if (bannerWatch) bannerWatch.markSaved();
             updateBannerExpiryWarning();
         } catch (err) { showToast('Failed to save banner settings.', true); }
     };
@@ -369,6 +492,7 @@
             });
             const data = await res.json();
             showToast(data.message || 'Support settings saved.');
+            if (supportWatch) supportWatch.markSaved();
         } catch (err) { showToast('Failed to save support settings.', true); }
     };
 
@@ -450,6 +574,8 @@
             });
             const data = await res.json();
             showToast(data.message || 'Limit updated.');
+            input.dataset.base = input.value;
+            input.dispatchEvent(new Event('input'));
         } catch (err) { showToast('Failed to update limit.', true); }
     }
 

@@ -36,6 +36,7 @@ from db import (
     get_subscriber_count, get_unconfirmed_count,
 )
 from admin_auth import require_role, hash_password
+from prefs_layout import get_layout, get_visible_layout, save_layout
 
 app = Flask(__name__, template_folder="templates")
 app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0  # No caching for development
@@ -322,6 +323,7 @@ def confirm():
             prefs = get_preferences(row["id"])
             return render_template("preferences.html", email=row["email"], token=token,
                                    just_confirmed=True, prefs=prefs,
+                                   cards=get_visible_layout(),
                                    source_toggles=_source_toggle_list(prefs))
         return render_template("success.html")
     return "Invalid or expired link.", 400
@@ -848,11 +850,12 @@ def preferences_page():
         toggles = _source_toggle_list(None)
         if not token:
             return render_template("preferences.html", error=None, email="", prefs=None,
-                                   show_resend=True, source_toggles=toggles)
+                                   show_resend=True, cards=[], source_toggles=toggles)
         return render_template("preferences.html", error="Please use the link from your email.",
-                               email="", prefs=None, source_toggles=toggles)
+                               email="", prefs=None, cards=[], source_toggles=toggles)
     prefs = get_preferences(row["id"])
     return render_template("preferences.html", email=row["email"], token=token, prefs=prefs,
+                           cards=get_visible_layout(),
                            source_toggles=_source_toggle_list(prefs))
 
 
@@ -1278,6 +1281,7 @@ def admin_config():
                            hadiths=hadiths, 
                            sources=active_sources,
                            banner_colors=BANNER_COLORS,
+                           layout_cards=get_layout(),
                            confirmed_count=get_subscriber_count(),
                            unconfirmed_count=get_unconfirmed_count())
 
@@ -1316,6 +1320,21 @@ def api_admin_settings():
         if key in data:
             set_setting(key, data.get(key, ""))
     return jsonify({"message": "Settings updated!"})
+
+
+@app.route("/api/admin/prefs-layout", methods=["POST"])
+@require_role("admin")
+@require_same_origin
+def api_admin_prefs_layout():
+    """Save the preferences-page card layout (order / hidden / titles / descriptions).
+
+    Validates strictly: `order` must be an exact permutation of the known card
+    ids, and every other field scoped to a known card.
+    """
+    ok, result = save_layout(request.json or {})
+    if not ok:
+        return jsonify({"message": result}), 400
+    return jsonify({"message": "Preferences page layout saved!"})
 
 
 @app.route("/api/admin/hadith", methods=["POST"])
