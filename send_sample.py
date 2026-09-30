@@ -18,8 +18,8 @@ from pipeline import (
     IST, CATEGORY_ORDER, fetch_hn, fetch_rss, categorize,
     get_daily_hadith, get_whats_new, get_friday,
     build_sections_structure, build_spotlight_structure, build_email,
+    _ensure_subscriber_token,
 )
-from db import get_subscriber_token
 
 FEEDS = [
     ("https://techcrunch.com/feed/", "TechCrunch"),
@@ -72,13 +72,9 @@ def build_edition():
     sections, hero = build_sections_structure(categories, CATEGORY_ORDER)
     spotlight = build_spotlight_structure(muslim_tech_articles) if muslim_tech_articles else None
 
-    _token = get_subscriber_token(1)  # admin@example.com has id=1
-    if _token:
-        prefs_url = f"https://halaltechdaily.xyz/preferences?token={_token}"
-        unsub_url = f"https://halaltechdaily.xyz/unsubscribe?token={_token}"
-    else:
-        prefs_url = "https://halaltechdaily.xyz/preferences"
-        unsub_url = "https://halaltechdaily.xyz/unsubscribe"
+    _token = _ensure_subscriber_token(1)  # admin@example.com has id=1
+    prefs_url = f"https://halaltechdaily.xyz/preferences?token={_token}"
+    unsub_url = f"https://halaltechdaily.xyz/unsubscribe?token={_token}"
 
     html = build_email(
         sections, date_str, hadith,
