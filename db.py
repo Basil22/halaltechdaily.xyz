@@ -517,6 +517,14 @@ def get_subscriber_token(subscriber_id):
     return row["token"] if row else None
 
 
+def update_subscriber_token(subscriber_id, token):
+    """Persist a fresh token for a subscriber (used to self-heal missing tokens)."""
+    conn = get_db()
+    conn.execute("UPDATE subscribers SET token = ? WHERE id = ?", (token, subscriber_id))
+    conn.commit()
+    conn.close()
+
+
 def update_preference(subscriber_id, pref_type, key, enabled):
     """Update a single preference."""
     conn = get_db()

@@ -11,6 +11,7 @@ import time
 import re
 import html
 import os
+import secrets
 from collections import defaultdict, deque
 from datetime import datetime, timezone, timedelta
 from urllib.parse import urlsplit, parse_qs
@@ -21,7 +22,8 @@ from db import (get_db, get_subscriber_token,
                 get_subscribers_by_region, get_regions_for_current_hour,
                 log_newsletter_send, init_newsletter_sends_table,
                 get_all_active_sources, get_source_key_map, source_name_to_key,
-                get_setting, get_hadiths, get_last_send)
+                get_setting, get_hadiths, get_last_send,
+                update_subscriber_token)
 from data.hadiths import HADITHS
 from data.haram_keywords import is_halal_friendly
 from data.friday import FRIDAY_HADITH, FRIDAY_QURAN, SUNNAH_ACTIONS, FRIDAY_BLESSINGS
@@ -501,6 +503,22 @@ def build_subscriber_edition(categories, cat_order, topic_prefs=None, source_pre
     return sections, hero, count
 
 
+def _ensure_subscriber_token(subscriber_id):
+    """Return the subscriber's preferences/unsubscribe token.
+
+    Every subscriber is created with a token; if one is somehow missing or
+    empty (legacy data), generate + persist a fresh token so personalized
+    preferences/footer links always carry one.
+    """
+    token = get_subscriber_token(subscriber_id)
+    if token:
+        return token
+    token = secrets.token_urlsafe(32)
+    update_subscriber_token(subscriber_id, token)
+    print(f"⚠ Regenerated missing token for subscriber id={subscriber_id}")
+    return token
+
+
 def build_email(sections, date_str, hadith, prefs_url=None, unsub_url=None,
                 preview_mode=False, hero=None, spotlight=None,
                 whats_new=None, friday=None, support=None):
@@ -817,17 +835,13 @@ def run_pipeline(region_filter=None):
             sub_friday = get_friday(friday_enabled=topic_prefs.get("friday") is not False)
 
             # Build personalized email
-            sub_token = get_subscriber_token(sub["id"])
-            if sub_token:
-                prefs_url = f"https://halaltechdaily.xyz/preferences?token={sub_token}"
-                unsub_url = f"https://halaltechdaily.xyz/unsubscribe?token={sub_token}"
-            else:
-                # Every subscriber has a token; fall back to the generic pages.
-                prefs_url = "https://halaltechdaily.xyz/preferences"
-                unsub_url = "https://halaltechdaily.xyz/unsubscribe"
-            # Per-subscriber What's New with their personal preferences link;
-            # only personalize when a real token exists (fallback = stored CTA).
-            sub_whats_new = get_whats_new(prefs_url=prefs_url if sub_token else None)
+            # Personal link token; self-heals if ever missing so the email's
+            # preferences/footer links are always personalized.
+            sub_token = _ensure_subscriber_token(sub["id"])
+            prefs_url = f"https://halaltechdaily.xyz/preferences?token={sub_token}"
+            unsub_url = f"https://halaltechdaily.xyz/unsubscribe?token={sub_token}"
+            # Per-subscriber What's New with their personal preferences link
+            sub_whats_new = get_whats_new(prefs_url=prefs_url)
             html = build_email(sections, date_str, email_hadith, prefs_url=prefs_url,
                                unsub_url=unsub_url, hero=hero, spotlight=spotlight,
                                whats_new=sub_whats_new, friday=sub_friday)

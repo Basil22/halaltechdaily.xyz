@@ -16,6 +16,7 @@ Design direction (agreed):
 
 import html as _html
 import re as _re
+from urllib.parse import urlsplit, parse_qs
 from config import DOMAIN
 
 # ── Design tokens ────────────────────────────────────────────────────
@@ -538,11 +539,28 @@ def _masthead(date_str):
     )
 
 
+def _prefs_tokenized(prefs_url):
+    """True when the preferences URL actually carries a non-empty token.
+
+    A clickable Preferences/Flag link must never be emitted for a tokenless
+    URL — that would route a subscriber to a generic page that cannot load
+    their settings.
+    """
+    try:
+        params = parse_qs(urlsplit(prefs_url).query)
+    except (ValueError, TypeError):
+        return False
+    token = (params.get("token") or [""])[0]
+    return bool(token and token.strip())
+
+
 def _footer(prefs_url, unsub_url, preview_mode=False):
     """Preferences / Flag Content / Report Issue / Unsubscribe / Visit links + imprint line.
 
     In preview_mode every item is rendered as plain non-clickable text so the
     footer matches a real send without letting reviewers navigate away.
+    Preferences/Flag only render as links when the URL is genuinely
+    personalized (carries a token); otherwise they are omitted entirely.
     """
     parts = []
 
@@ -555,10 +573,10 @@ def _footer(prefs_url, unsub_url, preview_mode=False):
 
     # Preferences / Flag Content only exist for real sends (personalized links);
     # in preview mode they always render so the footer looks complete.
-    parts.append(_item("Preferences", prefs_url or "https://halaltechdaily.xyz/preferences",
-                       bool(prefs_url) or preview_mode))
-    parts.append(_item("Flag Content", (prefs_url or "https://halaltechdaily.xyz/preferences") + "#flag",
-                       bool(prefs_url) or preview_mode))
+    if _prefs_tokenized(prefs_url) or preview_mode:
+        href = prefs_url if _prefs_tokenized(prefs_url) else "https://halaltechdaily.xyz/preferences"
+        parts.append(_item("Preferences", href, True))
+        parts.append(_item("Flag Content", href + "#flag", True))
     parts.append(_item("Report Issue", "https://halaltechdaily.xyz/feedback", True))
     parts.append(_item("Unsubscribe", unsub_url or "https://halaltechdaily.xyz/unsubscribe", True))
     parts.append(_item("Visit Site", "https://halaltechdaily.xyz", True))
