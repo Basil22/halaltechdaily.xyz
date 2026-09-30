@@ -66,3 +66,4 @@
 - [ ] Cleanup md files — separate repo for docs, keep newsletter repo only for code
 - [ ] "What is Halal?" explanation page (transparency/ethical curation)
 - [ ] Full preferences page form builder in config page which allows admins to create custom cards, add info and customize completely. 
+- [ ] Fix contents. Check how to get coding language contents and all those stuff also.
