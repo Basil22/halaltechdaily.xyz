@@ -13,7 +13,7 @@ import html
 import os
 from collections import defaultdict, deque
 from datetime import datetime, timezone, timedelta
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, parse_qs
 
 from config import RESEND_API_KEY, FROM_EMAIL, SUPPORT_URL
 from db import (get_db, get_subscriber_token,
@@ -51,6 +51,16 @@ def _is_preferences_link(link):
     return path == "/preferences"
 
 
+def _has_prefs_token(prefs_url):
+    """True when the preferences URL carries a non-empty token parameter."""
+    try:
+        params = parse_qs(urlsplit(prefs_url).query)
+    except (ValueError, TypeError):
+        return False
+    token = (params.get("token") or [""])[0]
+    return bool(token and token.strip())
+
+
 def get_whats_new(prefs_url=None):
     """Return the What's New announcement as a dict for the email structure,
     or None if inactive/expired. All fields are editable from the config page.
@@ -59,7 +69,8 @@ def get_whats_new(prefs_url=None):
     _is_preferences_link) and a personal `prefs_url` is available, the CTA is
     personalized to the recipient so clicking it opens their own settings.
     Any other banner link is used verbatim — a subscriber token is never
-    appended to a non-preferences destination.
+    appended to a non-preferences destination. If the link or link text is
+    blank, the CTA is omitted (the box still shows title and message).
     """
     import time as _time
     if get_setting("banner_active") != "1":
@@ -74,9 +85,9 @@ def get_whats_new(prefs_url=None):
         except:
             pass
 
-    link = get_setting("banner_link") or "https://halaltechdaily.xyz/feedback"
-    link_text = get_setting("banner_link_text") or "Send feedback →"
-    if prefs_url and _is_preferences_link(link):
+    link = (get_setting("banner_link") or "").strip()
+    link_text = (get_setting("banner_link_text") or "").strip()
+    if prefs_url and _has_prefs_token(prefs_url) and _is_preferences_link(link):
         fragment = urlsplit(link).fragment
         link = prefs_url + (f"#{fragment}" if fragment else "")
         link_text = "Update my preferences"
@@ -814,8 +825,9 @@ def run_pipeline(region_filter=None):
                 # Every subscriber has a token; fall back to the generic pages.
                 prefs_url = "https://halaltechdaily.xyz/preferences"
                 unsub_url = "https://halaltechdaily.xyz/unsubscribe"
-            # Per-subscriber What's New with their personal preferences link
-            sub_whats_new = get_whats_new(prefs_url=prefs_url)
+            # Per-subscriber What's New with their personal preferences link;
+            # only personalize when a real token exists (fallback = stored CTA).
+            sub_whats_new = get_whats_new(prefs_url=prefs_url if sub_token else None)
             html = build_email(sections, date_str, email_hadith, prefs_url=prefs_url,
                                unsub_url=unsub_url, hero=hero, spotlight=spotlight,
                                whats_new=sub_whats_new, friday=sub_friday)

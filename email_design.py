@@ -385,14 +385,17 @@ def render_whats_new(description, link, link_text, preview_mode=False, color="pl
     accent, accent_deep = WHATS_NEW_PALETTE.get(color, WHATS_NEW_PALETTE["plum"])
     cta_style = (f'margin:8px 0 0; font-family:{SANS}; font-size:12px; '
                  f'font-weight:700; color:{accent_deep};')
-    if link and not preview_mode:
-        cta = (
-            f'<p style="{cta_style}">'
-            f'<a href="{_esc(_abs_url(link))}" style="color:{accent_deep}; text-decoration:underline;">'
-            f'{_esc(link_text)}</a></p>'
-        )
+    if link and link_text:
+        if not preview_mode:
+            cta = (
+                f'<p style="{cta_style}">'
+                f'<a href="{_esc(_abs_url(link))}" style="color:{accent_deep}; text-decoration:underline;">'
+                f'{_esc(link_text)}</a></p>'
+            )
+        else:
+            cta = f'<p style="{cta_style}">{_esc(link_text)}</p>'
     else:
-        cta = f'<p style="{cta_style}">{_esc(link_text)}</p>'
+        cta = ""
     support_line = ""
     if support and support.get("url"):
         support_line = (
