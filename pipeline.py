@@ -13,6 +13,7 @@ import html
 import os
 from collections import defaultdict, deque
 from datetime import datetime, timezone, timedelta
+from urllib.parse import urlsplit
 
 from config import RESEND_API_KEY, FROM_EMAIL, SUPPORT_URL
 from db import (get_db, get_subscriber_token,
@@ -34,9 +35,32 @@ CATEGORY_ORDER = ["AI & Agents", "Startups & Funding", "MENA & Asia Tech",
                   "Cloud & Infrastructure", "General Tech"]
 
 
+def _is_preferences_link(link):
+    """True when the given banner link points at the preferences page.
+
+    Matches on the URL path (`/preferences`), ignoring scheme/host, a trailing
+    slash, query string, and fragment — so `https://…/preferences`,
+    `/preferences`, `/preferences/`, and `/preferences#flag` all count.
+    """
+    try:
+        path = urlsplit(link).path.rstrip("/")
+    except (ValueError, TypeError):
+        return False
+    if path and not path.startswith("/"):
+        path = "/" + path
+    return path == "/preferences"
+
+
 def get_whats_new(prefs_url=None):
     """Return the What's New announcement as a dict for the email structure,
-    or None if inactive/expired. All fields are editable from the config page."""
+    or None if inactive/expired. All fields are editable from the config page.
+
+    When the configured banner link points at the preferences page (see
+    _is_preferences_link) and a personal `prefs_url` is available, the CTA is
+    personalized to the recipient so clicking it opens their own settings.
+    Any other banner link is used verbatim — a subscriber token is never
+    appended to a non-preferences destination.
+    """
     import time as _time
     if get_setting("banner_active") != "1":
         return None
@@ -50,11 +74,18 @@ def get_whats_new(prefs_url=None):
         except:
             pass
 
+    link = get_setting("banner_link") or "https://halaltechdaily.xyz/feedback"
+    link_text = get_setting("banner_link_text") or "Send feedback →"
+    if prefs_url and _is_preferences_link(link):
+        fragment = urlsplit(link).fragment
+        link = prefs_url + (f"#{fragment}" if fragment else "")
+        link_text = "Update my preferences"
+
     return {
         "title": get_setting("banner_title") or "What's New",
         "description": get_setting("banner_message") or "",
-        "link": get_setting("banner_link") or "https://halaltechdaily.xyz/feedback",
-        "link_text": get_setting("banner_link_text") or "Send feedback →",
+        "link": link,
+        "link_text": link_text,
         "color": get_setting("banner_color") or "plum",
     }
 
