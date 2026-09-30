@@ -35,13 +35,23 @@
 
     <div class="card">
         <h2>App Configuration</h2>
-        <p class="form-hint">Version number shown in the landing page footer.</p>
+        <p class="form-hint">Version number shown in the landing page footer, plus the article count bounds for each issue. Subscribers whose preferences yield fewer than the minimum get topped up from their enabled topics (sources ignored); those above the maximum are trimmed.</p>
         <form id="version-form">
             <div class="form-group">
                 <label>Version</label>
                 <input type="text" id="app_version" value="{{ settings.app_version }}" placeholder="v2.4.0">
             </div>
-            <button type="submit" class="btn btn-add">Save Version</button>
+            <div class="form-row">
+                <div class="form-group" style="flex:1;margin-bottom:0;">
+                    <label>Minimum articles per issue</label>
+                    <input type="number" id="min_articles" value="{{ settings.min_articles }}" min="1" max="40">
+                </div>
+                <div class="form-group" style="flex:1;margin-bottom:0;">
+                    <label>Maximum articles per issue (0 = no limit)</label>
+                    <input type="number" id="max_articles" value="{{ settings.max_articles }}" min="0" max="40">
+                </div>
+            </div>
+            <button type="submit" class="btn btn-add">Save Configuration</button>
         </form>
     </div>
 
@@ -271,17 +281,36 @@
 
     document.getElementById('version-form').onsubmit = async (e) => {
         e.preventDefault();
+        const minVal = document.getElementById('min_articles').value;
+        const maxVal = document.getElementById('max_articles').value;
+        const minNum = parseInt(minVal, 10);
+        const maxNum = parseInt(maxVal, 10);
+        if (isNaN(minNum) || minNum < 1 || minNum > 40) {
+            showToast('Minimum articles must be a number between 1 and 40.', true);
+            return;
+        }
+        if (isNaN(maxNum) || maxNum < 0 || maxNum > 40) {
+            showToast('Maximum articles must be a number between 0 and 40 (0 = no limit).', true);
+            return;
+        }
+        if (maxNum !== 0 && maxNum < minNum) {
+            showToast('Maximum cannot be less than minimum. Coerced to equal the minimum.', true);
+            document.getElementById('max_articles').value = minVal;
+        }
         try {
             const res = await fetch('/api/admin/settings', {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
                 body: JSON.stringify({
-                    app_version: document.getElementById('app_version').value
+                    app_version: document.getElementById('app_version').value,
+                    min_articles: document.getElementById('min_articles').value,
+                    max_articles: document.getElementById('max_articles').value
                 })
             });
             const data = await res.json();
-            showToast(data.message || 'Version saved.');
-        } catch (err) { showToast('Failed to save version.', true); }
+            if (!res.ok) { showToast(data.message || 'Failed to save configuration.', true); return; }
+            showToast(data.message || 'Configuration saved.');
+        } catch (err) { showToast('Failed to save configuration.', true); }
     };
 
     document.getElementById('banner-form').onsubmit = async (e) => {

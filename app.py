@@ -264,6 +264,12 @@ def subscribe():
     if region not in REGIONS:
         region = "South Asia"
 
+    # Frequency selection (cadence defaults to daily = current behavior)
+    from db import FREQUENCIES
+    frequency = data.get("frequency", "daily")
+    if frequency not in FREQUENCIES:
+        frequency = "daily"
+
     # Rate limit: per-address + per-IP (only when a real client IP is known).
     # Reply stays generic so the 429 path leaks nothing about existing addresses.
     cl_ip = _client_ip()
@@ -294,7 +300,7 @@ def subscribe():
         return jsonify(reply), 200
 
     token = hashlib.sha256(f"{email}{time.time()}{__import__('os').urandom(8).hex()}".encode()).hexdigest()
-    insert_subscriber(email, token, region=region)
+    insert_subscriber(email, token, region=region, frequency=frequency)
     send_email(email, "Confirm your Halal Tech Daily subscription",
         f"<p>Click to confirm: <a href='https://{DOMAIN}/confirm?token={token}'>halaltechdaily.xyz/confirm</a></p>"
         f"<p>If you didn't request this, ignore this email.</p>")
@@ -860,6 +866,7 @@ def api_get_preferences():
     full_row = get_subscriber_by_email(row["email"])
     if full_row:
         prefs["region"] = full_row["region"] or "South Asia"
+        prefs["frequency"] = full_row["frequency"] or "daily"
     return jsonify({"preferences": prefs})
 
 
@@ -882,6 +889,13 @@ def api_update_preferences():
         from db import REGIONS, update_subscriber_region
         if new_region in REGIONS:
             update_subscriber_region(sub_email, new_region)
+
+    # Handle frequency update separately (single value, not a changes[] toggle)
+    new_frequency = data.get("frequency")
+    if new_frequency:
+        from db import FREQUENCIES, update_subscriber_frequency
+        if new_frequency in FREQUENCIES:
+            update_subscriber_frequency(sub_email, new_frequency)
 
     for ch in changes:
         update_preference(sub_id, ch["type"], ch["key"], ch["enabled"])
@@ -1240,6 +1254,8 @@ def admin_config():
     """Admin configuration page."""
     settings = {
         "app_version": get_setting("app_version") or APP_VERSION,
+        "min_articles": get_setting("min_articles") or "20",
+        "max_articles": get_setting("max_articles") or "30",
         "banner_active": get_setting("banner_active") or "0",
         "banner_title": get_setting("banner_title") or "What's New",
         "banner_message": get_setting("banner_message") or "",
@@ -1275,11 +1291,27 @@ def api_admin_settings():
     # (avoids one form resetting the other's settings to defaults).
     known_keys = (
         "app_version",
+        "min_articles", "max_articles",
         "banner_active", "banner_title", "banner_message", "banner_link",
         "banner_link_text", "banner_expiry", "banner_color",
         "support_enabled", "support_heading", "support_text",
         "support_button_text", "support_url",
     )
+    # Per-issue article counts: validate together before writing. When only one
+    # of the pair is posted, fall back to the currently stored value.
+    if "min_articles" in data or "max_articles" in data:
+        raw_min = data.get("min_articles", get_setting("min_articles") or "20")
+        raw_max = data.get("max_articles", get_setting("max_articles") or "30")
+        min_a = int(raw_min) if str(raw_min or "").strip().isdigit() else None
+        max_a = int(raw_max) if str(raw_max or "").strip().isdigit() else None
+        if min_a is None or not (1 <= min_a <= 40):
+            return jsonify({"message": "Minimum articles must be a number between 1 and 40."}), 400
+        if max_a is None or not (0 <= max_a <= 40):
+            return jsonify({"message": "Maximum articles must be a number between 0 and 40 (0 = no limit)."}), 400
+        if max_a and max_a < min_a:
+            max_a = min_a
+        data["min_articles"] = str(min_a)
+        data["max_articles"] = str(max_a)
     for key in known_keys:
         if key in data:
             set_setting(key, data.get(key, ""))

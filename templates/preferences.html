@@ -110,7 +110,17 @@
         </select>
     </div>
 
-    <!-- Advanced: Sources + Custom Source -->
+    <!-- Email Frequency -->
+    <div class="section">
+        <div class="section-title">Email Frequency</div>
+        <p style="color:var(--muted); font-size:12px; margin-bottom:4px;">How often should we email you? Weekly and Monthly editions are fuller so you never miss the week or month's stories.</p>
+        <select id="frequency-select" class="region-select" onchange="onFrequencyChange()">
+            <option value="daily">Daily</option>
+            <option value="every_2_days">Every 2 days</option>
+            <option value="weekly">Weekly</option>
+            <option value="monthly">Monthly</option>
+        </select>
+    </div>
     <div class="section">
         <div class="section-title advanced-toggle" id="advanced-toggle" onclick="toggleAdvanced()">
             <span class="arrow" id="adv-arrow">›</span> Advanced — Sources &amp; Custom Feeds
@@ -173,6 +183,7 @@ const HAS_ERROR = {% if error %}true{% else %}false{% endif %};
 // Track initial state of all toggles
 let initialStates = {};
 let initialRegion = "South Asia";
+let initialFrequency = "daily";
 function snapshotStates() {
     initialStates = {};
     document.querySelectorAll('input[type="checkbox"]').forEach(cb => {
@@ -180,9 +191,15 @@ function snapshotStates() {
     });
     const regionSelect = document.getElementById('region-select');
     if (regionSelect) initialRegion = regionSelect.value;
+    const freqSelect = document.getElementById('frequency-select');
+    if (freqSelect) initialFrequency = freqSelect.value;
 }
 
 function onRegionChange() {
+    checkForChanges();
+}
+
+function onFrequencyChange() {
     checkForChanges();
 }
 
@@ -202,6 +219,11 @@ function checkForChanges() {
     if (regionSelect && regionSelect.value !== initialRegion) {
         changed = true;
     }
+    // Also check frequency change
+    const freqSelect = document.getElementById('frequency-select');
+    if (freqSelect && freqSelect.value !== initialFrequency) {
+        changed = true;
+    }
     document.getElementById('save-btn').disabled = !changed;
 }
 
@@ -215,6 +237,13 @@ async function loadSavedPrefs() {
             if (regionSelect) {
                 regionSelect.value = data.region;
                 initialRegion = data.region;
+            }
+        }
+        if (data.frequency) {
+            const freqSelect = document.getElementById('frequency-select');
+            if (freqSelect) {
+                freqSelect.value = data.frequency;
+                initialFrequency = data.frequency;
             }
         }
     } catch(e) {
@@ -382,6 +411,9 @@ async function savePrefs(region) {
     const regionSelect = document.getElementById('region-select');
     const currentRegion = regionSelect ? regionSelect.value : initialRegion;
     if (currentRegion !== initialRegion) body.region = currentRegion;
+    const freqSelect = document.getElementById('frequency-select');
+    const currentFrequency = freqSelect ? freqSelect.value : initialFrequency;
+    if (currentFrequency !== initialFrequency) body.frequency = currentFrequency;
 
     try {
         const resp = await fetch('/api/preferences', {

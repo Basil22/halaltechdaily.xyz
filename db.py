@@ -43,11 +43,18 @@ def init_db():
             name TEXT,
             token TEXT NOT NULL,
             region TEXT DEFAULT 'South Asia',
+            frequency TEXT DEFAULT 'daily',
             confirmed INTEGER DEFAULT 0,
             created_at INTEGER NOT NULL,
             confirmed_at INTEGER
         )
     """)
+    # Migration: add frequency column to existing subscribers (default = daily)
+    try:
+        conn.execute("ALTER TABLE subscribers ADD COLUMN frequency TEXT DEFAULT 'daily'")
+        conn.execute("UPDATE subscribers SET frequency = 'daily' WHERE frequency IS NULL")
+    except Exception:
+        pass
     conn.execute("""
         CREATE TABLE IF NOT EXISTS subscriber_preferences (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -339,11 +346,11 @@ def get_all_subscribers():
     return rows
 
 
-def insert_subscriber(email, token, region="South Asia"):
+def insert_subscriber(email, token, region="South Asia", frequency="daily"):
     conn = get_db()
     conn.execute(
-        "INSERT INTO subscribers (email, token, region, confirmed, created_at) VALUES (?, ?, ?, 0, ?)",
-        (email, token, region, int(__import__("time").time()))
+        "INSERT INTO subscribers (email, token, region, frequency, confirmed, created_at) VALUES (?, ?, ?, ?, 0, ?)",
+        (email, token, region, frequency, int(__import__("time").time()))
     )
     conn.commit()
     conn.close()
@@ -870,6 +877,17 @@ def update_subscriber_region(email, region):
     conn.close()
 
 
+FREQUENCIES = {"daily", "every_2_days", "weekly", "monthly"}
+
+
+def update_subscriber_frequency(email, frequency):
+    """Update a subscriber's email frequency (cadence)."""
+    conn = get_db()
+    conn.execute("UPDATE subscribers SET frequency = ? WHERE email = ?", (frequency, email))
+    conn.commit()
+    conn.close()
+
+
 def get_regions_for_current_hour():
     """Return list of regions where it's currently 8:30 AM (±30 min window)."""
     from datetime import datetime, timezone
@@ -915,6 +933,21 @@ def log_newsletter_send(subscriber_id, region, date_str, status='sent', error_me
     )
     conn.commit()
     conn.close()
+
+
+def get_last_send(subscriber_id):
+    """Unix timestamp of the subscriber's most recent successful send, or None."""
+    conn = get_db()
+    try:
+        row = conn.execute(
+            "SELECT sent_at FROM newsletter_sends WHERE subscriber_id = ? AND status = 'sent' ORDER BY sent_at DESC LIMIT 1",
+            (subscriber_id,)
+        ).fetchone()
+    except Exception:
+        # newsletter_sends may not exist until the pipeline's first run.
+        row = None
+    conn.close()
+    return row["sent_at"] if row else None
 
 
 def get_newsletter_send_report(date_str=None):
