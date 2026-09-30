@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Configuration — Halal Tech Daily</title>
 <script>(function(){try{var t=localStorage.getItem('htd-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();</script>
-<link rel="stylesheet" href="/static/style.css?v=39">
+<link rel="stylesheet" href="/static/style.css?v=40">
 <script src="/static/theme.js" defer></script>
 </head>
 <body>
@@ -35,13 +35,55 @@
 
     <div class="card">
         <h2>App Configuration</h2>
-        <p class="form-hint">Version number shown in the landing page footer.</p>
+        <p class="form-hint">Version number shown in the landing page footer, plus the article count bounds for each issue. Subscribers whose preferences yield fewer than the minimum get topped up from their enabled topics (sources ignored); those above the maximum are trimmed.</p>
         <form id="version-form">
             <div class="form-group">
                 <label>Version</label>
                 <input type="text" id="app_version" value="{{ settings.app_version }}" placeholder="v2.4.0">
             </div>
-            <button type="submit" class="btn btn-add">Save Version</button>
+            <div class="form-row">
+                <div class="form-group" style="flex:1;margin-bottom:0;">
+                    <label>Minimum articles per issue</label>
+                    <input type="number" id="min_articles" value="{{ settings.min_articles }}" min="1" max="40">
+                </div>
+                <div class="form-group" style="flex:1;margin-bottom:0;">
+                    <label>Maximum articles per issue (0 = no limit)</label>
+                    <input type="number" id="max_articles" value="{{ settings.max_articles }}" min="0" max="40">
+                </div>
+            </div>
+            <button type="submit" class="btn btn-add" disabled>Save Configuration</button>
+        </form>
+    </div>
+
+    <div class="card">
+        <h2>Preferences Page</h2>
+        <p class="form-hint">Controls the order, titles, descriptions, and visibility of the cards on the subscriber preferences page. Hidden cards are preserved, not deleted. If you hide "Sources" but keep "Add Custom Source" visible, newly added sources go into the hidden card and reappear when you re-enable it.</p>
+        <form id="layout-form">
+            <div id="layout-cards">
+                {% for c in layout_cards %}
+                <div class="layout-row" data-card-id="{{ c.id }}">
+                    <div style="display:flex;flex-direction:column;gap:4px;">
+                        <button type="button" class="btn btn-sm" onclick="moveCard(this,-1)" title="Move up">↑</button>
+                        <button type="button" class="btn btn-sm" onclick="moveCard(this,1)" title="Move down">↓</button>
+                    </div>
+                    <div style="flex:1;">
+                        <div class="form-group" style="margin-bottom:8px;">
+                            <label>Card title</label>
+                            <input type="text" class="layout-title" value="{{ c.title }}">
+                        </div>
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label>Description</label>
+                            <input type="text" class="layout-desc" value="{{ c.description }}">
+                        </div>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:8px;min-width:84px;">
+                        <label class="toggle"><input type="checkbox" class="layout-hidden" {% if not c.hidden %}checked{% endif %}><span class="slider"></span></label>
+                        <span class="toggle-label" style="font-size:13px;">Visible</span>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            <button type="submit" class="btn btn-add" disabled>Save Layout</button>
         </form>
     </div>
 
@@ -72,6 +114,7 @@
             <div class="form-group">
                 <label>Expiry date (optional)</label>
                 <input type="date" id="banner_expiry" value="{{ settings.banner_expiry }}">
+                <p id="banner-expiry-warning" class="form-hint" style="display:none;color:#b3261e;margin-top:4px;">This date is in the past — the banner will stay hidden until you clear or update it.</p>
             </div>
             <div class="form-group">
                 <label>Accent color for the What's New box in the email</label>
@@ -81,7 +124,7 @@
                     {% endfor %}
                 </select>
             </div>
-            <button type="submit" class="btn btn-add">Save Banner Settings</button>
+            <button type="submit" class="btn btn-add" disabled>Save Banner Settings</button>
         </form>
     </div>
 
@@ -109,7 +152,7 @@
                 <label>Support URL</label>
                 <input type="text" id="support_url" value="{{ settings.support_url }}" placeholder="/support or https://example.com/donate">
             </div>
-            <button type="submit" class="btn btn-add">Save Support Settings</button>
+            <button type="submit" class="btn btn-add" disabled>Save Support Settings</button>
         </form>
     </div>
 
@@ -208,10 +251,10 @@
                     <td><strong>{{ s.name }}</strong></td>
                     <td>{{ s.source_type }}</td>
                     <td>
-                        <input type="number" id="limit-{{ s.id }}" value="{{ s.fetch_limit }}" min="1" max="20" style="width:80px;">
+                        <input type="number" id="limit-{{ s.id }}" value="{{ s.fetch_limit }}" data-base="{{ s.fetch_limit }}" min="1" max="20" style="width:80px;">
                     </td>
                     <td>
-                        <button type="button" class="btn btn-approve btn-sm" onclick="updateLimit({{ s.id }})">Update</button>
+                        <button type="button" class="btn btn-approve btn-sm" disabled onclick="updateLimit({{ s.id }})">Update</button>
                     </td>
                 </tr>
                 {% endfor %}
@@ -237,6 +280,15 @@
     </div>
 
     <div class="card">
+        <h2>Preview Edition</h2>
+        <p class="form-hint">Regenerate the public <code>/preview</code> page with today's live data and current configuration (active sources, fetch limits, banner, support card). Runs in the background so you can keep using this page.</p>
+        <div class="form-row" style="align-items:center;">
+            <button type="button" id="regen-preview-btn" class="btn btn-add" style="margin-top:12px;" onclick="regeneratePreview()">Regenerate Preview</button>
+            <span id="preview-status" style="font-size:13px;color:var(--muted);margin-left:14px;"></span>
+        </div>
+    </div>
+
+    <div class="card">
         <h2>Subscriber Maintenance</h2>
         <p class="form-hint">Remove subscribers who signed up but never confirmed (they can re-subscribe afterwards).</p>
         <p style="margin:0 0 4px; font-size:13px; color:var(--muted);">
@@ -259,19 +311,128 @@
         setTimeout(() => { t.classList.remove('show'); }, 3000);
     }
 
+    function collectState(scope) {
+        const out = [];
+        scope.querySelectorAll('input, select, textarea').forEach(el => {
+            if (el.type === 'checkbox') out.push('c:' + (el.name || el.id) + '=' + (el.checked ? '1' : '0'));
+            else if (el.type === 'radio') { if (el.checked) out.push('r:' + (el.name || el.id) + '=' + el.value); }
+            else out.push('t:' + (el.name || el.id) + '=' + el.value);
+        });
+        return JSON.stringify(out);
+    }
+
+    function layoutState() {
+        const rows = [...document.querySelectorAll('#layout-cards .layout-row')];
+        return JSON.stringify(rows.map(r => [
+            r.dataset.cardId,
+            r.querySelector('.layout-hidden').checked ? 1 : 0,
+            r.querySelector('.layout-title').value,
+            r.querySelector('.layout-desc').value
+        ]));
+    }
+
+    function wireChangeDetection(formId, stateFn) {
+        const form = document.getElementById(formId);
+        if (!form) return null;
+        const btn = form.querySelector('button[type="submit"]');
+        if (!btn) return null;
+        const getState = stateFn || (() => collectState(form));
+        let initial = getState();
+        const refresh = () => { btn.disabled = getState() === initial; };
+        form.querySelectorAll('input, select').forEach(el => {
+            el.addEventListener('input', refresh);
+            el.addEventListener('change', refresh);
+        });
+        refresh();
+        return {
+            refresh,
+            markSaved: () => { initial = getState(); refresh(); }
+        };
+    }
+
+    const versionWatch = wireChangeDetection('version-form');
+    const bannerWatch = wireChangeDetection('banner-form');
+    const supportWatch = wireChangeDetection('support-form');
+    const layoutWatch = wireChangeDetection('layout-form', layoutState);
+
+    document.querySelectorAll('input[id^="limit-"]').forEach(input => {
+        const btn = input.closest('tr').querySelector('button');
+        if (!btn) return;
+        if (!input.dataset.base) input.dataset.base = input.value;
+        const refresh = () => { btn.disabled = input.value === input.dataset.base; };
+        input.addEventListener('input', refresh);
+        refresh();
+    });
+
     document.getElementById('version-form').onsubmit = async (e) => {
         e.preventDefault();
+        const minVal = document.getElementById('min_articles').value;
+        const maxVal = document.getElementById('max_articles').value;
+        const minNum = parseInt(minVal, 10);
+        const maxNum = parseInt(maxVal, 10);
+        if (isNaN(minNum) || minNum < 1 || minNum > 40) {
+            showToast('Minimum articles must be a number between 1 and 40.', true);
+            return;
+        }
+        if (isNaN(maxNum) || maxNum < 0 || maxNum > 40) {
+            showToast('Maximum articles must be a number between 0 and 40 (0 = no limit).', true);
+            return;
+        }
+        if (maxNum !== 0 && maxNum < minNum) {
+            showToast('Maximum cannot be less than minimum. Coerced to equal the minimum.', true);
+            document.getElementById('max_articles').value = minVal;
+        }
         try {
             const res = await fetch('/api/admin/settings', {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
                 body: JSON.stringify({
-                    app_version: document.getElementById('app_version').value
+                    app_version: document.getElementById('app_version').value,
+                    min_articles: document.getElementById('min_articles').value,
+                    max_articles: document.getElementById('max_articles').value
                 })
             });
             const data = await res.json();
-            showToast(data.message || 'Version saved.');
-        } catch (err) { showToast('Failed to save version.', true); }
+            if (!res.ok) { showToast(data.message || 'Failed to save configuration.', true); return; }
+            showToast(data.message || 'Configuration saved.');
+            if (versionWatch) versionWatch.markSaved();
+        } catch (err) { showToast('Failed to save configuration.', true); }
+    };
+
+    function moveCard(btn, delta) {
+        const row = btn.closest('.layout-row');
+        const list = document.getElementById('layout-cards');
+        const rows = [...list.querySelectorAll('.layout-row')];
+        const idx = rows.indexOf(row);
+        const target = idx + delta;
+        if (target < 0 || target >= rows.length) return;
+        if (delta < 0) list.insertBefore(row, rows[target]);
+        else list.insertBefore(rows[target], row);
+        if (layoutWatch) layoutWatch.refresh();
+    }
+
+    document.getElementById('layout-form').onsubmit = async (e) => {
+        e.preventDefault();
+        const rows = [...document.querySelectorAll('#layout-cards .layout-row')];
+        const order = rows.map(r => r.dataset.cardId);
+        const hidden = rows.filter(r => !r.querySelector('.layout-hidden').checked).map(r => r.dataset.cardId);
+        const titles = {};
+        const descriptions = {};
+        rows.forEach(r => {
+            titles[r.dataset.cardId] = r.querySelector('.layout-title').value.trim();
+            descriptions[r.dataset.cardId] = r.querySelector('.layout-desc').value.trim();
+        });
+        try {
+            const res = await fetch('/api/admin/prefs-layout', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({order, hidden, titles, descriptions})
+            });
+            const data = await res.json();
+            if (!res.ok) { showToast(data.message || 'Failed to save layout.', true); return; }
+            showToast(data.message || 'Preferences page layout saved.');
+            if (layoutWatch) layoutWatch.markSaved();
+        } catch (err) { showToast('Failed to save layout.', true); }
     };
 
     document.getElementById('banner-form').onsubmit = async (e) => {
@@ -292,8 +453,28 @@
             });
             const data = await res.json();
             showToast(data.message || 'Banner settings saved.');
+            if (bannerWatch) bannerWatch.markSaved();
+            updateBannerExpiryWarning();
         } catch (err) { showToast('Failed to save banner settings.', true); }
     };
+
+    function updateBannerExpiryWarning() {
+        const exp = document.getElementById('banner_expiry').value;
+        const on = document.getElementById('banner_active').checked;
+        const warn = document.getElementById('banner-expiry-warning');
+        if (!warn) return;
+        let expired = false;
+        if (exp && on) {
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+            const expDate = new Date(exp + 'T00:00:00');
+            expired = expDate < today;
+        }
+        warn.style.display = expired ? 'block' : 'none';
+    }
+    document.getElementById('banner_active').addEventListener('change', updateBannerExpiryWarning);
+    document.getElementById('banner_expiry').addEventListener('change', updateBannerExpiryWarning);
+    updateBannerExpiryWarning();
 
     document.getElementById('support-form').onsubmit = async (e) => {
         e.preventDefault();
@@ -311,6 +492,7 @@
             });
             const data = await res.json();
             showToast(data.message || 'Support settings saved.');
+            if (supportWatch) supportWatch.markSaved();
         } catch (err) { showToast('Failed to save support settings.', true); }
     };
 
@@ -392,6 +574,8 @@
             });
             const data = await res.json();
             showToast(data.message || 'Limit updated.');
+            input.dataset.base = input.value;
+            input.dispatchEvent(new Event('input'));
         } catch (err) { showToast('Failed to update limit.', true); }
     }
 
@@ -419,6 +603,77 @@
         showToast('Unconfirmed subscribers cleared.');
         setTimeout(() => location.reload(), 600);
     }
+
+    let previewPollTimer = null;
+
+    async function fetchPreviewStatus() {
+        try {
+            const res = await fetch('/api/admin/preview-status');
+            return await res.json();
+        } catch (err) { return null; }
+    }
+
+    function setPreviewStatusLine(data) {
+        const el = document.getElementById('preview-status');
+        const btn = document.getElementById('regen-preview-btn');
+        if (!data || !data.status || data.status === 'idle') {
+            if (el) el.textContent = 'Last generated: —';
+            if (btn) { btn.disabled = false; btn.textContent = 'Regenerate Preview'; }
+            return;
+        }
+        const ts = data.finished_at || data.started_at;
+        const timeLabel = ts ? ' · ' + new Date(ts * 1000).toLocaleTimeString() : '';
+        if (data.status === 'running') {
+            if (el) el.textContent = 'Generating preview in the background…';
+            if (btn) { btn.disabled = true; btn.textContent = 'Generating…'; }
+        } else if (data.status === 'done') {
+            if (el) el.textContent = 'Updated' + timeLabel;
+            if (btn) { btn.disabled = false; btn.textContent = 'Regenerate Preview'; }
+        } else if (data.status === 'error') {
+            if (el) el.textContent = 'Failed: ' + (data.message || 'unknown error');
+            if (btn) { btn.disabled = false; btn.textContent = 'Regenerate Preview'; }
+        }
+    }
+
+    function startPreviewPolling() {
+        if (previewPollTimer) clearInterval(previewPollTimer);
+        previewPollTimer = setInterval(async () => {
+            const data = await fetchPreviewStatus();
+            setPreviewStatusLine(data);
+            if (data && data.status !== 'running') {
+                clearInterval(previewPollTimer);
+                previewPollTimer = null;
+                if (data.status === 'done') showToast(data.message || 'Preview updated.');
+                else if (data.status === 'error') showToast(data.message || 'Preview generation failed.', true);
+            }
+        }, 2500);
+    }
+
+    async function regeneratePreview() {
+        const btn = document.getElementById('regen-preview-btn');
+        if (btn) btn.disabled = true;
+        try {
+            const res = await fetch('/api/admin/regenerate-preview', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({})
+            });
+            const data = await res.json();
+            showToast(data.message || 'Preview generation started.');
+            setPreviewStatusLine({status: 'running'});
+            startPreviewPolling();
+        } catch (err) {
+            showToast('Failed to start preview generation.', true);
+            setPreviewStatusLine({status: 'idle'});
+        }
+    }
+
+    // Resume polling on page load if a generation is already running.
+    (async () => {
+        const data = await fetchPreviewStatus();
+        setPreviewStatusLine(data);
+        if (data && data.status === 'running') startPreviewPolling();
+    })();
 </script>
 </body>
 </html>

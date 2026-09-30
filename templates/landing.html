@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Halal Tech Daily — The Ethical Tech Briefing</title>
 <script>(function(){try{var t=localStorage.getItem('htd-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();</script>
-<link rel="stylesheet" href="/static/style.css?v=39">
+<link rel="stylesheet" href="/static/style.css?v=40">
 <script src="/static/theme.js" defer></script>
 </head>
 <body>
@@ -43,8 +43,17 @@
                         <option value="Oceania">Oceania (AEST)</option>
                     </select>
                 </div>
+                <div class="form-group">
+                    <label for="frequency">How often</label>
+                    <select id="frequency" name="frequency">
+                        <option value="daily" selected>Daily</option>
+                        <option value="every_2_days">Every 2 days</option>
+                        <option value="weekly">Weekly</option>
+                        <option value="monthly">Monthly</option>
+                    </select>
+                </div>
                 <button type="submit" class="btn">Subscribe for free</button>
-                <p class="form-hint">Delivered around 8:30 AM in your region. After signing up you can customize your topics and sources.</p>
+                <p class="form-hint">Delivered around 8:30 AM in your region. Pick a calmer cadence — Weekly and Monthly still ship a fuller edition. After signing up you can customize topics and sources.</p>
             </form>
 
             <div id="msg" class="msg"></div>
@@ -83,12 +92,13 @@ document.getElementById('signupForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const email = document.getElementById('email').value;
     const region = document.getElementById('region').value;
+    const frequency = document.getElementById('frequency').value;
     const msg = document.getElementById('msg');
     try {
         const resp = await fetch('/api/subscribe', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({ email, region })
+            body: JSON.stringify({ email, region, frequency })
         });
         const data = await resp.json();
         msg.style.display = 'block';

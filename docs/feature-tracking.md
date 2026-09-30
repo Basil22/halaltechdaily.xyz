@@ -65,3 +65,4 @@
 - [ ] Token rotation — stateless HMAC (secret + period window), self-rotating, grace period, no DB writes needed
 - [ ] Cleanup md files — separate repo for docs, keep newsletter repo only for code
 - [ ] "What is Halal?" explanation page (transparency/ethical curation)
+- [ ] Full preferences page form builder in config page which allows admins to create custom cards, add info and customize completely. 

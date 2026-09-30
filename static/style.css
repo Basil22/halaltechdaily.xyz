@@ -336,6 +336,9 @@ select {
 }
 .form-group { margin-bottom: 16px; }
 .form-row { display: flex; gap: 12px; margin-bottom: 12px; align-items: flex-end; flex-wrap: wrap; }
+.layout-row { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.layout-row:last-child { border-bottom: none; }
+.layout-row input[type="text"] { width: 100%; }
 .form-hint { color: var(--muted); font-size: 12px; margin-top: 8px; line-height: 1.5; }
 .custom-source-row { display: flex; gap: 8px; margin-top: 12px; }
 .custom-source-row input { flex: 1; }

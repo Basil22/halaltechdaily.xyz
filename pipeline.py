@@ -20,7 +20,7 @@ from db import (get_db, get_subscriber_token,
                 get_subscribers_by_region, get_regions_for_current_hour,
                 log_newsletter_send, init_newsletter_sends_table,
                 get_all_active_sources, get_source_key_map, source_name_to_key,
-                get_setting, get_hadiths)
+                get_setting, get_hadiths, get_last_send)
 from data.hadiths import HADITHS
 from data.haram_keywords import is_halal_friendly
 from data.friday import FRIDAY_HADITH, FRIDAY_QURAN, SUNNAH_ACTIONS, FRIDAY_BLESSINGS
@@ -328,6 +328,137 @@ def build_spotlight_structure(muslim_tech_articles, limit=4):
     return out
 
 
+def _edition_article_count(sections, hero):
+    return sum(len(s["articles"]) for s in sections) + (1 if hero else 0)
+
+
+FREQUENCY_MIN_DAYS = {
+    "daily": 1,
+    "every_2_days": 2,
+    "weekly": 7,
+    "monthly": 30,
+}
+
+
+def _should_send(frequency, last_sent_ts, now_ts=None):
+    """Whether a subscriber is due for their frequency's cadence.
+
+    Measured from their last successful send (rolling). Never sent -> send now.
+    Daily always sends (same-day duplicates are already prevented by the
+    region-level .sent_today.json dedupe).
+    """
+    if frequency == "daily":
+        return True
+    min_days = FREQUENCY_MIN_DAYS.get(frequency, 1)
+    if last_sent_ts is None:
+        return True
+    now_ts = now_ts if now_ts is not None else time.time()
+    return (now_ts - last_sent_ts) / 86400 >= min_days
+
+
+def _frequency_bounds(frequency, min_articles, max_articles):
+    """Effective article bounds per cadence. Rarely-delivered editions ship fuller:
+    weekly/monthly get at least 30 and up to 40 unless the config is stricter.
+    max_articles=0 (no cap) stays uncapped."""
+    if frequency not in ("weekly", "monthly"):
+        return min_articles, max_articles
+    eff_max = max(max_articles, 40) if max_articles else 0
+    return max(min_articles, 30), eff_max
+
+
+def _merge_to_minimum(sections, hero, fill_sections, fill_hero, target):
+    """Merge articles from the relaxed fill into the personalized base until the
+    issue reaches `target` articles. Deduped by URL, base order/hero preserved,
+    new categories appended in fill order. Never pulls in articles whose topic
+    the subscriber disabled (the fill already respects topic prefs)."""
+    seen = set()
+    order = []
+    result = {}
+    if hero:
+        seen.add(hero["url"].rstrip("/"))
+    for sec in sections:
+        order.append(sec["label"])
+        result[sec["label"]] = []
+        for a in sec.get("articles", []):
+            result[sec["label"]].append(a)
+            seen.add(a["url"].rstrip("/"))
+    if not hero and fill_hero:
+        hero = fill_hero
+        seen.add(hero["url"].rstrip("/"))
+    total = _edition_article_count([{"label": l, "articles": result[l]} for l in order], hero)
+
+    for fsec in fill_sections:
+        if total >= target:
+            break
+        label = fsec["label"]
+        if label not in result:
+            order.append(label)
+            result[label] = []
+        for a in fsec.get("articles", []):
+            if total >= target:
+                break
+            key = a["url"].rstrip("/")
+            if key in seen:
+                continue
+            result[label].append(a)
+            seen.add(key)
+            total += 1
+
+    out_sections = [{"label": l, "articles": result[l]} for l in order if result[l]]
+    return out_sections, hero, total
+
+
+def _trim_sections_to_max(sections, hero, max_articles):
+    """Trim the tail (last section's last article first) down to max_articles,
+    keeping the hero and as much category breadth as possible."""
+    while _edition_article_count(sections, hero) > max_articles:
+        if not sections:
+            break
+        sec = sections[-1]
+        if len(sec["articles"]) > 1:
+            sec["articles"].pop()
+        else:
+            sections.pop()
+    return sections, hero
+
+
+def build_subscriber_edition(categories, cat_order, topic_prefs=None, source_prefs=None,
+                             source_key_map=None, user_added_keys=None, max_each=5,
+                             min_articles=20, max_articles=30):
+    """Personalized edition bounded by the configured min/max article counts.
+
+    Mirrors build_sections_structure but guarantees each issue carries between
+    min_articles and max_articles articles:
+    - Below the minimum, articles are topped up from the subscriber's enabled
+      topics while ignoring source toggles only (policy A), so a thin selection
+      never ships as-is. If even the relaxed pool is short, what exists ships.
+    - Above the maximum (max_articles > 0), the tail is trimmed while keeping
+      the hero and category breadth.
+    Returns (sections, hero, count).
+    """
+    if max_articles and max_articles < min_articles:
+        max_articles = min_articles
+
+    sections, hero = build_sections_structure(
+        categories, cat_order, prefs=topic_prefs, source_prefs=source_prefs,
+        source_key_map=source_key_map, max_each=max_each, user_added_keys=user_added_keys,
+    )
+    count = _edition_article_count(sections, hero)
+
+    if count < min_articles:
+        fill_sections, fill_hero = build_sections_structure(
+            categories, cat_order, prefs=topic_prefs, source_prefs=None,
+            source_key_map=source_key_map, max_each=max_each, user_added_keys=None,
+        )
+        sections, hero, count = _merge_to_minimum(sections, hero, fill_sections, fill_hero, min_articles)
+
+    if max_articles and count > max_articles:
+        sections, hero = _trim_sections_to_max(sections, hero, max_articles)
+        count = _edition_article_count(sections, hero)
+
+    return sections, hero, count
+
+
 def build_email(sections, date_str, hadith, prefs_url=None, unsub_url=None,
                 preview_mode=False, hero=None, spotlight=None,
                 whats_new=None, friday=None, support=None):
@@ -405,6 +536,16 @@ def run_pipeline(region_filter=None):
 
     # Initialize send tracking table
     init_newsletter_sends_table()
+
+    # Per-issue article bounds (config page)
+    def _int_setting(key, default):
+        try:
+            return int(get_setting(key) or default)
+        except ValueError:
+            return default
+
+    min_articles = _int_setting("min_articles", 20)
+    max_articles = _int_setting("max_articles", 30)
 
     # ── Fetch articles from all active sources (DB-driven) ─────────────────
     all_articles = []
@@ -525,7 +666,7 @@ def run_pipeline(region_filter=None):
     # preview_mode=True opens every link in a new tab and keeps the edition neutral.
     try:
         _preview_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "preview.html")
-        preview_html = build_email(_sections, date_str, None, preview_mode=True,
+        preview_html = build_email(_sections, date_str, get_daily_hadith(), preview_mode=True,
                                    hero=_hero, spotlight=None,
                                    whats_new=get_whats_new(), friday=None)
         with open(_preview_path, "w") as f:
@@ -586,6 +727,7 @@ def run_pipeline(region_filter=None):
 
     # Get subscribers only in active regions
     sent = 0
+    skipped_freq = 0
     total_targeted = 0
     subject = f"Halal Tech Daily — {date_str}"
 
@@ -599,16 +741,30 @@ def run_pipeline(region_filter=None):
         print(f"   📍 {region}: {len(region_subs)} subscriber(s)")
 
         for sub in region_subs:
+            # Frequency gate: skip before doing any work unless the subscriber
+            # is due for their cadence (default daily = always).
+            frequency = sub.get("frequency") or "daily"
+            if not _should_send(frequency, get_last_send(sub["id"])):
+                skipped_freq += 1
+                print(f"    ⏭ Skipping {sub['email']} ({frequency}) — not due yet.")
+                continue
+            eff_min, eff_max = _frequency_bounds(frequency, min_articles, max_articles)
+
             prefs = get_preferences(sub["id"])
             topic_prefs = prefs.get("topic", {})
             source_prefs = prefs.get("source", {})
 
-            # Build the personalized structure filtered by this subscriber's preferences
-            sections, hero = build_sections_structure(
-                categories, cat_order, prefs=topic_prefs,
+            # Build the personalized structure filtered by this subscriber's
+            # preferences, bounded by the configured min/max article counts.
+            sections, hero, _email_count = build_subscriber_edition(
+                categories, cat_order, topic_prefs=topic_prefs,
                 source_prefs=source_prefs, source_key_map=source_key_map,
                 user_added_keys=user_added_keys,
+                min_articles=eff_min, max_articles=eff_max,
             )
+            if _email_count == 0:
+                print(f"    ⏭ Skipping {sub['email']} — no articles left after preferences.")
+                continue
             spotlight = build_spotlight_structure(muslim_tech_articles) \
                 if (muslim_tech_articles and topic_prefs.get("spotlight") is not False) else None
 
@@ -640,7 +796,10 @@ def run_pipeline(region_filter=None):
                 log_newsletter_send(sub["id"], region, date_key, status="failed", error_message="Resend API failed")
             time.sleep(0.6)
 
-    print(f"\n✅ Done! Sent to {sent}/{total_targeted} subscribers across {len(regions_to_send)} region(s).")
+    _summary = f"✅ Done! Sent to {sent}/{total_targeted} subscribers across {len(regions_to_send)} region(s)."
+    if skipped_freq:
+        _summary += f" Skipped {skipped_freq} (not due for their frequency yet)."
+    print(f"\n{_summary}")
 
     # Record which regions were sent today (prevents duplicate sends)
     if sent > 0:

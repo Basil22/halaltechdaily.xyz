@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Preferences — Halal Tech Daily</title>
 <script>(function(){try{var t=localStorage.getItem('htd-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();</script>
-<link rel="stylesheet" href="/static/style.css?v=39">
+<link rel="stylesheet" href="/static/style.css?v=40">
 <script src="/static/theme.js" defer></script>
 </head>
 <body>
@@ -41,9 +41,12 @@
 
     <div id="status-msg" class="msg success" style="display:none;">Preferences saved!</div>
 
+    {% for card in cards %}
+    {% if card.kind == 'topics' %}
     <!-- Topic Toggles -->
     <div class="section">
-        <div class="section-title">Topics</div>
+        <div class="section-title">{{ card.title }}</div>
+        {% if card.description %}<p style="color:var(--muted); font-size:12px; margin-bottom:8px;">{{ card.description }}</p>{% endif %}
         <div class="toggle-row">
             <div class="toggle-label">AI & Agents<br><small>AI models, LLMs, agents, OpenAI, Anthropic</small></div>
             <label class="toggle"><input type="checkbox" data-type="topic" data-key="tech" {{ topic_checked('tech') }}><span class="slider"></span></label>
@@ -73,11 +76,11 @@
             <label class="toggle"><input type="checkbox" data-type="topic" data-key="cloud" {{ topic_checked('cloud') }}><span class="slider"></span></label>
         </div>
     </div>
-
+    {% elif card.kind == 'islamic' %}
     <!-- Islamic Content (opt-in) -->
     <div class="section">
-        <div class="section-title">Islamic Content</div>
-        <p style="color:var(--muted); font-size:12px; margin-bottom:8px;">Only for subscribers who want faith-based content — off by default.</p>
+        <div class="section-title">{{ card.title }}</div>
+        {% if card.description %}<p style="color:var(--muted); font-size:12px; margin-bottom:8px;">{{ card.description }}</p>{% endif %}
         <div class="toggle-row">
             <div class="toggle-label">Muslim Tech Spotlight<br><small>News from the Muslim tech ecosystem</small></div>
             <label class="toggle"><input type="checkbox" data-type="topic" data-key="spotlight" {{ topic_checked('spotlight', default=false) }}><span class="slider"></span></label>
@@ -91,11 +94,11 @@
             <label class="toggle"><input type="checkbox" data-type="topic" data-key="friday" {{ topic_checked('friday', default=false) }}><span class="slider"></span></label>
         </div>
     </div>
-
+    {% elif card.kind == 'region' %}
     <!-- Region Selection -->
     <div class="section">
-        <div class="section-title">Delivery Region</div>
-        <p style="color:var(--muted); font-size:12px; margin-bottom:4px;">Choose your region so the newsletter arrives at 8:30 AM in your part of the world.</p>
+        <div class="section-title">{{ card.title }}</div>
+        {% if card.description %}<p style="color:var(--muted); font-size:12px; margin-bottom:4px;">{{ card.description }}</p>{% endif %}
         <select id="region-select" class="region-select" onchange="onRegionChange()">
             <option value="South Asia">South Asia (IST)</option>
             <option value="Middle East">Middle East (GST)</option>
@@ -109,50 +112,66 @@
             <option value="Oceania">Oceania (AEST)</option>
         </select>
     </div>
-
-    <!-- Advanced: Sources + Custom Source -->
+    {% elif card.kind == 'frequency' %}
+    <!-- Email Frequency -->
     <div class="section">
-        <div class="section-title advanced-toggle" id="advanced-toggle" onclick="toggleAdvanced()">
-            <span class="arrow" id="adv-arrow">›</span> Advanced — Sources &amp; Custom Feeds
-        </div>
-        <div class="advanced-content" id="advanced-content">
-
-            <div class="divider"></div>
-            <div class="section-title" style="margin-top:8px;">Sources</div>
-            <p style="color:var(--muted); font-size:12px; margin-bottom:8px;">Choose which sources feed your newsletter. Sources added by subscribers appear here once approved — they're off by default until you enable them.</p>
+        <div class="section-title">{{ card.title }}</div>
+        {% if card.description %}<p style="color:var(--muted); font-size:12px; margin-bottom:4px;">{{ card.description }}</p>{% endif %}
+        <select id="frequency-select" class="region-select" onchange="onFrequencyChange()">
+            <option value="daily">Daily</option>
+            <option value="every_2_days">Every 2 days</option>
+            <option value="weekly">Weekly</option>
+            <option value="monthly">Monthly</option>
+        </select>
+    </div>
+    {% elif card.kind == 'sources' %}
+    <!-- Sources -->
+    <div class="section">
+        <div class="section-title">{{ card.title }}</div>
+        {% if card.description %}<p style="color:var(--muted); font-size:12px; margin-bottom:8px;">{{ card.description }}</p>{% endif %}
+        <div id="sources-list">
             {% for t in source_toggles %}
             <div class="toggle-row source-row">
                 <div class="toggle-label">{{ t.name }}{% if t.source_type == 'page' %} <small>(page source)</small>{% endif %}</div>
                 <label class="toggle"><input type="checkbox" data-type="source" data-key="{{ t.key }}" {% if t.enabled %}checked{% endif %}><span class="slider"></span></label>
             </div>
             {% endfor %}
-
-            <div class="divider"></div>
-            <div class="section-title" style="margin-top:8px;">Add Custom Source</div>
-            <p style="color:var(--muted); font-size:12px; margin-bottom:8px;">Enter a website URL. Hermes will check if it has a valid RSS/Atom feed and add it to your sources.</p>
-            <div class="custom-source-row">
-                <input type="url" id="custom-source-url" placeholder="https://example.com/feed.xml">
-                <button class="btn" onclick="addCustomSource()">Check &amp; Add</button>
-            </div>
-            <div id="custom-source-result" class="custom-source-result"></div>
-
-            <div class="divider"></div>
-            <div id="flag" class="section-title" style="margin-top:8px;">Flag Inappropriate Content</div>
-            <p style="color:var(--muted); font-size:12px; margin-bottom:8px;">See a source or topic that doesn't belong? Flag it and it'll be reviewed by the admin.</p>
-            <div class="flag-form">
-                <select id="flag-type" class="flag-select">
-                    <option value="source">Source (block a website/domain)</option>
-                    <option value="topic">Topic (block a keyword)</option>
-                </select>
-                <input type="text" id="flag-value" placeholder="e.g., example.com or topic keyword" class="flag-input">
-                <input type="text" id="flag-reason" placeholder="Reason (optional)" class="flag-input">
-                <button class="btn btn-flag" onclick="submitFlag()">Submit Flag</button>
-            </div>
-            <div id="flag-result" class="custom-source-result"></div>
         </div>
+        {% if not source_toggles %}<p style="color:var(--muted); font-size:12px; margin-top:8px;">No sources available yet.</p>{% endif %}
     </div>
+    {% elif card.kind == 'custom_source' %}
+    <!-- Add Custom Source -->
+    <div class="section">
+        <div class="section-title">{{ card.title }}</div>
+        {% if card.description %}<p style="color:var(--muted); font-size:12px; margin-bottom:8px;">{{ card.description }}</p>{% endif %}
+        <div class="custom-source-row">
+            <input type="url" id="custom-source-url" placeholder="https://example.com/feed.xml">
+            <button class="btn" onclick="addCustomSource()">Check &amp; Add</button>
+        </div>
+        <div id="custom-source-result" class="custom-source-result"></div>
+    </div>
+    {% elif card.kind == 'flag' %}
+    <!-- Flag Inappropriate Content -->
+    <div class="section">
+        <div id="flag" class="section-title">{{ card.title }}</div>
+        {% if card.description %}<p style="color:var(--muted); font-size:12px; margin-bottom:8px;">{{ card.description }}</p>{% endif %}
+        <div class="flag-form">
+            <select id="flag-type" class="flag-select">
+                <option value="source">Source (block a website/domain)</option>
+                <option value="topic">Topic (block a keyword)</option>
+            </select>
+            <input type="text" id="flag-value" placeholder="e.g., example.com or topic keyword" class="flag-input">
+            <input type="text" id="flag-reason" placeholder="Reason (optional)" class="flag-input">
+            <button class="btn btn-flag" onclick="submitFlag()">Submit Flag</button>
+        </div>
+        <div id="flag-result" class="custom-source-result"></div>
+    </div>
+    {% endif %}
+    {% endfor %}
 
+    {% if cards %}
     <button class="btn" id="save-btn" onclick="savePrefs()" disabled>Save Preferences</button>
+    {% endif %}
 </div>
 
 <div id="toast">Preferences saved!</div>
@@ -173,6 +192,7 @@ const HAS_ERROR = {% if error %}true{% else %}false{% endif %};
 // Track initial state of all toggles
 let initialStates = {};
 let initialRegion = "South Asia";
+let initialFrequency = "daily";
 function snapshotStates() {
     initialStates = {};
     document.querySelectorAll('input[type="checkbox"]').forEach(cb => {
@@ -180,9 +200,15 @@ function snapshotStates() {
     });
     const regionSelect = document.getElementById('region-select');
     if (regionSelect) initialRegion = regionSelect.value;
+    const freqSelect = document.getElementById('frequency-select');
+    if (freqSelect) initialFrequency = freqSelect.value;
 }
 
 function onRegionChange() {
+    checkForChanges();
+}
+
+function onFrequencyChange() {
     checkForChanges();
 }
 
@@ -202,6 +228,11 @@ function checkForChanges() {
     if (regionSelect && regionSelect.value !== initialRegion) {
         changed = true;
     }
+    // Also check frequency change
+    const freqSelect = document.getElementById('frequency-select');
+    if (freqSelect && freqSelect.value !== initialFrequency) {
+        changed = true;
+    }
     document.getElementById('save-btn').disabled = !changed;
 }
 
@@ -217,6 +248,13 @@ async function loadSavedPrefs() {
                 initialRegion = data.region;
             }
         }
+        if (data.frequency) {
+            const freqSelect = document.getElementById('frequency-select');
+            if (freqSelect) {
+                freqSelect.value = data.frequency;
+                initialFrequency = data.frequency;
+            }
+        }
     } catch(e) {
         console.error('Error loading preferences:', e);
     }
@@ -228,14 +266,8 @@ document.addEventListener('DOMContentLoaded', () => {
         cb.addEventListener('change', checkForChanges);
     });
 
-    // Auto-open Advanced section and scroll to #flag if hash is present
+    // Scroll to #flag card if hash is present
     if (window.location.hash === '#flag') {
-        const advContent = document.getElementById('advanced-content');
-        const advToggle = document.getElementById('advanced-toggle');
-        if (advContent && advToggle) {
-            advContent.classList.add('visible');
-            advToggle.classList.add('open');
-        }
         setTimeout(() => {
             const flagEl = document.getElementById('flag');
             if (flagEl) flagEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -245,20 +277,6 @@ document.addEventListener('DOMContentLoaded', () => {
     // Load saved preferences (region)
     loadSavedPrefs();
 });
-
-function toggleAdvanced() {
-    const content = document.getElementById('advanced-content');
-    const toggle = document.getElementById('advanced-toggle');
-    const arrow = document.getElementById('adv-arrow');
-    const isVisible = content.classList.contains('visible');
-    if (isVisible) {
-        content.classList.remove('visible');
-        toggle.classList.remove('open');
-    } else {
-        content.classList.add('visible');
-        toggle.classList.add('open');
-    }
-}
 
 async function addCustomSource() {
     const url = document.getElementById('custom-source-url').value.trim();
@@ -303,12 +321,8 @@ function addSourceToggle(key, name, type) {
     // Check if toggle already exists
     if (document.querySelector(`input[data-key="${key}"]`)) return;
 
-    // The Sources section ends where the "Add Custom Source" title begins.
-    // Insert the new toggle right before that divider so it joins the list.
-    const addTitle = [...document.querySelectorAll('.advanced-content .section-title')]
-        .find(el => el.textContent.indexOf('Add Custom Source') !== -1);
-    const divider = addTitle ? addTitle.previousElementSibling : null;
-    const container = divider || document.querySelector('.advanced-content .divider');
+    const container = document.getElementById('sources-list');
+    if (!container) return; // Sources card is hidden, nothing to attach to
 
     const row = document.createElement('div');
     row.className = 'toggle-row source-row';
@@ -316,7 +330,7 @@ function addSourceToggle(key, name, type) {
         <div class="toggle-label">${name}${type === 'page' ? ' <small>(page source)</small>' : ''}</div>
         <label class="toggle"><input type="checkbox" data-type="source" data-key="${key}" checked><span class="slider"></span></label>
     `;
-    container.parentNode.insertBefore(row, container);
+    container.appendChild(row);
 
     // Attach change listener to the new toggle
     const newCb = row.querySelector('input[type="checkbox"]');
@@ -382,6 +396,9 @@ async function savePrefs(region) {
     const regionSelect = document.getElementById('region-select');
     const currentRegion = regionSelect ? regionSelect.value : initialRegion;
     if (currentRegion !== initialRegion) body.region = currentRegion;
+    const freqSelect = document.getElementById('frequency-select');
+    const currentFrequency = freqSelect ? freqSelect.value : initialFrequency;
+    if (currentFrequency !== initialFrequency) body.frequency = currentFrequency;
 
     try {
         const resp = await fetch('/api/preferences', {
