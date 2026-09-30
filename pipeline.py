@@ -504,17 +504,26 @@ def build_subscriber_edition(categories, cat_order, topic_prefs=None, source_pre
 
 
 def _ensure_subscriber_token(subscriber_id):
-    """Return the subscriber's preferences/unsubscribe token.
+    """Return the subscriber's preferences/unsubscribe token, or None.
 
-    Every subscriber is created with a token; if one is somehow missing or
-    empty (legacy data), generate + persist a fresh token so personalized
-    preferences/footer links always carry one.
+    Every subscriber is created with a token and blanks are backfilled by
+    heal_blank_subscriber_tokens(), so this is a plain read in practice. The
+    write is kept as a safety net, but it verifies the row was actually
+    updated: a missing subscriber_id updates 0 rows, and the token would then
+    be embedded in an email link that can never validate.
+
+    Returns None rather than raising, because this runs inside the per-
+    subscriber send loop: one unresolvable token must not abort the whole
+    send for everybody else.
     """
     token = get_subscriber_token(subscriber_id)
     if token:
         return token
     token = secrets.token_urlsafe(32)
-    update_subscriber_token(subscriber_id, token)
+    if update_subscriber_token(subscriber_id, token) != 1:
+        print(f"⚠ Subscriber id={subscriber_id} no longer exists — "
+              f"cannot issue a preferences link")
+        return None
     print(f"⚠ Regenerated missing token for subscriber id={subscriber_id}")
     return token
 
@@ -836,8 +845,13 @@ def run_pipeline(region_filter=None):
 
             # Build personalized email
             # Personal link token; self-heals if ever missing so the email's
-            # preferences/footer links are always personalized.
+            # preferences/footer links are always personalized. If it cannot be
+            # issued, skip this subscriber rather than mailing a link that can
+            # never validate — the rest of the send must still go out.
             sub_token = _ensure_subscriber_token(sub["id"])
+            if not sub_token:
+                print(f"    ⏭ Skipping {sub['email']} — no usable preferences token.")
+                continue
             prefs_url = f"https://halaltechdaily.xyz/preferences?token={sub_token}"
             unsub_url = f"https://halaltechdaily.xyz/unsubscribe?token={sub_token}"
             # Per-subscriber What's New with their personal preferences link

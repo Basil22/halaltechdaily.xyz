@@ -1,0 +1,11 @@
+# Normalize line endings so diffs stay reviewable. The working tree had CRLF
+# while HEAD was LF, which made every file show as fully rewritten.
+* text=auto eol=lf
+
+# Binary assets must never be line-ending normalized.
+*.jpg text=auto binary
+*.jpeg text=auto binary
+*.png text=auto binary
+*.pdf text=auto binary
+*.db text=auto binary
+*.pem text=auto binary

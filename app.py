@@ -34,6 +34,7 @@ from db import (
     get_setting, set_setting, get_hadiths, add_hadith, edit_hadith, delete_hadith,
     clear_unconfirmed_subscribers, update_source_fetch_limit, update_admin_user,
     get_subscriber_count, get_unconfirmed_count,
+    update_subscriber_token,
 )
 from admin_auth import require_role, hash_password
 from prefs_layout import get_layout, get_visible_layout, save_layout
@@ -288,7 +289,16 @@ def subscribe():
         if existing["confirmed"]:
             # Already subscribed: email their personal preferences link so a lost
             # link can always be recovered without reviving email-only auth.
-            prefs_url = f"https://{DOMAIN}/preferences?token={existing['token']}"
+            # Backfill a blank token first, or the link would go out empty and
+            # bounce the subscriber straight back to this error page.
+            sub_token = existing["token"]
+            if not sub_token:
+                sub_token = secrets.token_urlsafe(32)
+                if update_subscriber_token(existing["id"], sub_token) != 1:
+                    print(f"⚠ Could not persist a token for id={existing['id']}; "
+                          f"not sending a preferences link")
+                    return jsonify(reply), 200
+            prefs_url = f"https://{DOMAIN}/preferences?token={sub_token}"
             send_email(email, "Manage your Halal Tech Daily subscription",
                 f"<p>You're already subscribed. Manage what you receive and your region here:</p>"
                 f"<p><a href='{prefs_url}'>Manage my preferences</a></p>"

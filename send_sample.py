@@ -18,7 +18,6 @@ from pipeline import (
     IST, CATEGORY_ORDER, fetch_hn, fetch_rss, categorize,
     get_daily_hadith, get_whats_new, get_friday,
     build_sections_structure, build_spotlight_structure, build_email,
-    _ensure_subscriber_token,
 )
 
 FEEDS = [
@@ -34,7 +33,26 @@ FEEDS = [
 ]
 
 
-def build_edition():
+def _sample_links(recipient):
+    """Personalized preferences/unsubscribe links for the sample recipient.
+
+    Returns (None, None) when the recipient is not a confirmed subscriber, so
+    the footer omits those links rather than mailing a token that cannot
+    validate. The token is always the recipient's own: a sample sent to anyone
+    else must never carry someone else's credentials.
+    """
+    from db import get_subscriber_by_email
+
+    row = get_subscriber_by_email(recipient)
+    if not row or not row["confirmed"]:
+        print(f"  ⚠ {recipient} is not a confirmed subscriber — "
+              f"sample will omit the preferences/unsubscribe links")
+        return None, None
+    return (f"https://halaltechdaily.xyz/preferences?token={row['token']}",
+            f"https://halaltechdaily.xyz/unsubscribe?token={row['token']}")
+
+
+def build_edition(recipient):
     """Fetch live data and assemble the structured edition for this sample send."""
     from collections import defaultdict
     from datetime import datetime
@@ -72,9 +90,7 @@ def build_edition():
     sections, hero = build_sections_structure(categories, CATEGORY_ORDER)
     spotlight = build_spotlight_structure(muslim_tech_articles) if muslim_tech_articles else None
 
-    _token = _ensure_subscriber_token(1)  # admin@example.com has id=1
-    prefs_url = f"https://halaltechdaily.xyz/preferences?token={_token}"
-    unsub_url = f"https://halaltechdaily.xyz/unsubscribe?token={_token}"
+    prefs_url, unsub_url = _sample_links(recipient)
 
     html = build_email(
         sections, date_str, hadith,
@@ -100,7 +116,8 @@ def build_edition():
 
 def main(recipient=None):
     subject_prefix = "Sample: "
-    date_str, html, preview_html = build_edition()
+    to_list = [recipient or "basilrasheed24@gmail.com"]
+    date_str, html, preview_html = build_edition(to_list[0])
 
     out_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "preview.html")
     with open(out_path, "w", encoding="utf-8") as f:
@@ -114,7 +131,6 @@ def main(recipient=None):
 
     import requests
 
-    to_list = [recipient] if recipient else ["basilrasheed24@gmail.com"]
     subject = f"{subject_prefix}Halal Tech Daily - {date_str} ({datetime.now().strftime('%H:%M')})"
     resp = requests.post(
         "https://api.resend.com/emails",

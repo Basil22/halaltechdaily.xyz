@@ -1,5 +1,6 @@
 import sqlite3
 import os
+import secrets
 import time
 from config import DB_PATH
 
@@ -172,6 +173,7 @@ def init_db():
     conn.close()
     migrate_newsletter_sources_schema()
     migrate_community_preference_keys()
+    heal_blank_subscriber_tokens()
     seed_default_settings()
     seed_default_hadiths()
 
@@ -356,6 +358,11 @@ def insert_subscriber(email, token, region="South Asia", frequency="daily"):
     conn.close()
 
     # Run migrations
+    # NOTE: heal_blank_subscriber_tokens() is deliberately not run here.
+    # insert_subscriber always stores a non-empty token, so a blank can never
+    # originate from a signup; calling it per-request would add a full-table
+    # scan and an extra write transaction to every subscribe, competing with
+    # the scheduled send for the SQLite write lock. It runs at boot instead.
     migrate_friday_preference()
 
 
@@ -518,11 +525,41 @@ def get_subscriber_token(subscriber_id):
 
 
 def update_subscriber_token(subscriber_id, token):
-    """Persist a fresh token for a subscriber (used to self-heal missing tokens)."""
+    """Persist a fresh token for a subscriber. Returns the number of rows updated.
+
+    The rowcount matters: a missing subscriber_id silently updates 0 rows, and
+    the caller then embeds a token in an outgoing email that can never
+    validate. Returning it lets callers fail loudly instead.
+    """
     conn = get_db()
-    conn.execute("UPDATE subscribers SET token = ? WHERE id = ?", (token, subscriber_id))
+    rowcount = conn.execute(
+        "UPDATE subscribers SET token = ? WHERE id = ?", (token, subscriber_id)
+    ).rowcount
     conn.commit()
     conn.close()
+    return rowcount
+
+
+def heal_blank_subscriber_tokens():
+    """Backfill a stable token for every subscriber whose token is missing.
+
+    A subscriber's token must be stable for the life of the subscription:
+    every preferences/unsubscribe link already sitting in their inbox points
+    at it. Re-minting a blank token on each newsletter send silently broke all
+    of those links, so the backfill happens once here instead.
+    """
+    conn = get_db()
+    rows = conn.execute(
+        "SELECT id FROM subscribers WHERE token IS NULL OR TRIM(token) = ''"
+    ).fetchall()
+    for r in rows:
+        conn.execute("UPDATE subscribers SET token = ? WHERE id = ?",
+                     (secrets.token_urlsafe(32), r["id"]))
+    conn.commit()
+    conn.close()
+    if rows:
+        print(f"  ✓ Healed {len(rows)} subscriber(s) with a missing token")
+    return len(rows)
 
 
 def update_preference(subscriber_id, pref_type, key, enabled):
