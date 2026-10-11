@@ -24,7 +24,6 @@ from db import (get_db, get_subscriber_token,
                 get_all_active_sources, get_source_key_map, source_name_to_key,
                 get_setting, get_hadiths, get_last_send,
                 update_subscriber_token)
-from data.hadiths import HADITHS
 from data.haram_keywords import is_halal_friendly
 from data.friday import FRIDAY_HADITH, FRIDAY_QURAN, SUNNAH_ACTIONS, FRIDAY_BLESSINGS
 
@@ -84,7 +83,7 @@ def get_whats_new(prefs_url=None):
             expiry_ts = int(datetime.strptime(expiry_str, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp())
             if _time.time() > expiry_ts:
                 return None
-        except:
+        except Exception:
             pass
 
     link = (get_setting("banner_link") or "").strip()
@@ -100,6 +99,44 @@ def get_whats_new(prefs_url=None):
         "link": link,
         "link_text": link_text,
         "color": get_setting("banner_color") or "plum",
+    }
+
+
+def get_user_notification(prefs_url=None, is_default=False):
+    """Return the "User Notification" reminder as a dict, or None.
+
+    The audience is hard-limited to subscribers still on **default** preferences
+    (preferences_updated_at IS NULL) — the reminder nudges them to set their own.
+    Returns None when the card is inactive, expired, or the recipient is not on
+    default preferences. Mirrors get_whats_new(): the CTA is personalised with
+    the recipient's token when it points at the preferences page.
+    """
+    import time as _time
+    if get_setting("user_notify_active") != "1":
+        return None
+    if not is_default:
+        return None
+    expiry_str = get_setting("user_notify_expiry")
+    if expiry_str:
+        try:
+            expiry_ts = int(datetime.strptime(expiry_str, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp())
+            if _time.time() > expiry_ts:
+                return None
+        except Exception:
+            pass
+
+    link = (get_setting("user_notify_link") or "/preferences").strip()
+    link_text = (get_setting("user_notify_link_text") or "").strip() or "Update my preferences"
+    if prefs_url and _has_prefs_token(prefs_url) and _is_preferences_link(link):
+        fragment = urlsplit(link).fragment
+        link = prefs_url + (f"#{fragment}" if fragment else "")
+
+    return {
+        "title": get_setting("user_notify_title") or "Update your preferences",
+        "description": get_setting("user_notify_message") or "",
+        "link": link,
+        "link_text": link_text,
+        "color": get_setting("user_notify_color") or "plum",
     }
 
 
@@ -429,7 +466,7 @@ def _merge_to_minimum(sections, hero, fill_sections, fill_hero, target):
     if not hero and fill_hero:
         hero = fill_hero
         seen.add(hero["url"].rstrip("/"))
-    total = _edition_article_count([{"label": l, "articles": result[l]} for l in order], hero)
+    total = _edition_article_count([{"label": lbl, "articles": result[lbl]} for lbl in order], hero)
 
     for fsec in fill_sections:
         if total >= target:
@@ -448,7 +485,7 @@ def _merge_to_minimum(sections, hero, fill_sections, fill_hero, target):
             seen.add(key)
             total += 1
 
-    out_sections = [{"label": l, "articles": result[l]} for l in order if result[l]]
+    out_sections = [{"label": lbl, "articles": result[lbl]} for lbl in order if result[lbl]]
     return out_sections, hero, total
 
 
@@ -530,7 +567,7 @@ def _ensure_subscriber_token(subscriber_id):
 
 def build_email(sections, date_str, hadith, prefs_url=None, unsub_url=None,
                 preview_mode=False, hero=None, spotlight=None,
-                whats_new=None, friday=None, support=None):
+                whats_new=None, friday=None, support=None, user_notification=None):
     """Render the complete newsletter HTML from structured content.
 
     sections = [{"label", "articles": [{title, url, summary, why, source}]}]
@@ -538,6 +575,8 @@ def build_email(sections, date_str, hadith, prefs_url=None, unsub_url=None,
     spotlight = [article dicts] or None (Muslim Tech Spotlight).
     hadith = {"text", "source", "ref"} or None.
     whats_new = get_whats_new() result or None.
+    user_notification = get_user_notification() result or None (reminder band,
+        rendered above the What's New banner; default-prefs audience only).
     friday = get_friday() result or None.
     support = get_support_config() result or None (defaults to the configured
         support card so every caller gets it automatically; pass support=False
@@ -553,6 +592,7 @@ def build_email(sections, date_str, hadith, prefs_url=None, unsub_url=None,
         "spotlight": spotlight,
         "hadith": hadith,
         "whats_new": whats_new,
+        "user_notification": user_notification,
         "friday": friday,
         "prefs_url": prefs_url,
         "unsub_url": unsub_url,
@@ -856,9 +896,16 @@ def run_pipeline(region_filter=None):
             unsub_url = f"https://halaltechdaily.xyz/unsubscribe?token={sub_token}"
             # Per-subscriber What's New with their personal preferences link
             sub_whats_new = get_whats_new(prefs_url=prefs_url)
+            # User Notification reminder — only for subscribers still on
+            # default preferences (preferences_updated_at IS NULL).
+            sub_user_notification = get_user_notification(
+                prefs_url=prefs_url,
+                is_default=not sub.get("preferences_updated_at"),
+            )
             html = build_email(sections, date_str, email_hadith, prefs_url=prefs_url,
                                unsub_url=unsub_url, hero=hero, spotlight=spotlight,
-                               whats_new=sub_whats_new, friday=sub_friday)
+                               whats_new=sub_whats_new, friday=sub_friday,
+                               user_notification=sub_user_notification)
 
             if send_resend_email(sub["email"], subject, html):
                 sent += 1

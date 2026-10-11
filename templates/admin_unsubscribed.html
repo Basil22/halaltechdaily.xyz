@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Unsubscribes — Halal Tech Daily</title>
+<script>(function(){try{var t=localStorage.getItem('htd-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();</script>
+<link rel="stylesheet" href="/static/style.css?v=41">
+<script src="/static/theme.js" defer></script>
+</head>
+<body>
+<button type="button" class="theme-toggle" id="theme-toggle" aria-label="Switch to dark mode" aria-pressed="false">
+<svg class="icon-sun" xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+<svg class="icon-moon" xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+</button>
+<div class="container wide">
+    <a href="/admin" class="back">Back to dashboard</a>
+    <h1>Unsubscribes</h1>
+    <p class="subtitle">Everyone who has left, with the reason they gave. Kept after deletion so you can review and — if you choose — win them back.</p>
+
+    <div class="stats">
+        <div class="stat-box">
+            <div class="number red">{{ total }}</div>
+            <div class="label">Unsubscribed</div>
+        </div>
+        <div class="stat-box">
+            <div class="number orange">{{ last30 }}</div>
+            <div class="label">Last 30 Days</div>
+        </div>
+        <div class="stat-box">
+            <div class="number">{{ total - opted_out }}</div>
+            <div class="label">Re-engage Eligible</div>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>We Miss You (Re-engagement)</h2>
+        <p class="form-hint">Send a re-engagement email to unsubscribed addresses that didn't opt out of re-engagement and haven't re-subscribed. Each re-engagement email includes its own separate opt-out link.</p>
+        <div style="margin-top:12px;">
+            <button type="button" class="btn btn-add" onclick="sendWeMissYou()">Send We-Miss-You Emails</button>
+            <span id="we-miss-status" style="display:block;font-size:13px;color:var(--muted);margin-top:10px;"></span>
+        </div>
+    </div>
+
+    <h2>Unsubscribe History <span class="count">(showing {{ shown }} of {{ total }})</span></h2>
+
+    <form method="GET" action="/admin/unsubscribed" class="filter-form">
+        <div class="form-row">
+            <div class="form-group">
+                <label>Search</label>
+                <input type="text" name="q" value="{{ q }}" placeholder="email, name, region, or reason">
+            </div>
+            <div class="form-group">
+                <label>Region</label>
+                <select name="region">
+                    <option value="">All regions</option>
+                    {% for r in regions %}
+                    <option value="{{ r }}" {% if region == r %}selected{% endif %}>{{ r }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+        </div>
+        <div class="filters">
+            <button type="submit" class="btn btn-sm">Apply</button>
+            <a href="/admin/unsubscribed" style="padding:5px 12px;font-size:12px;">Reset</a>
+            <a href="/admin/unsubscribed/export" class="btn btn-secondary btn-sm" style="text-decoration:none;">Export CSV</a>
+        </div>
+    </form>
+
+    {% if rows %}
+    <div class="table-wrapper">
+    <table>
+        <tr>
+            <th>#</th>
+            <th>Email</th>
+            <th>Name</th>
+            <th>Region</th>
+            <th>Frequency</th>
+            <th>Reason</th>
+            <th>Emails</th>
+            <th>Unsubscribed</th>
+            <th>Re-engage</th>
+            {% if role == 'admin' %}<th>Actions</th>{% endif %}
+        </tr>
+        {% for r in rows %}
+        <tr>
+            <td>{{ loop.index }}</td>
+            <td>{{ r.email }}</td>
+            <td>{{ r.name }}</td>
+            <td>{{ r.region }}</td>
+            <td>{{ r.frequency }}</td>
+            <td style="max-width:260px;">{{ r.reason or '—' }}</td>
+            <td>{{ r.emails_received }}</td>
+            <td>{{ r.unsubscribed }}</td>
+            <td><span class="pill {% if r.opted_out %}pill-default{% else %}pill-custom{% endif %}">{% if r.opted_out %}Opted out{% else %}Eligible{% endif %}</span></td>
+            {% if role == 'admin' %}
+            <td>
+                <form method="POST" action="/admin/unsubscribed/delete" style="display:inline;"
+                      onsubmit="return confirm('Permanently delete this unsubscribe record? This cannot be undone.');">
+                    <input type="hidden" name="id" value="{{ r.id }}">
+                    <button type="submit" class="btn btn-reject btn-sm">Delete</button>
+                </form>
+            </td>
+            {% endif %}
+        </tr>
+        {% endfor %}
+    </table>
+    </div>
+    {% else %}
+    <p class="form-hint" style="margin-top:14px;">
+        {% if q or region %}No unsubscribes match this filter. <a href="/admin/unsubscribed">Clear filter</a>.{% else %}No one has unsubscribed yet.{% endif %}
+    </p>
+    {% endif %}
+</div>
+
+<div id="toast"></div>
+<script>
+    function showToast(msg, error) {
+        const t = document.getElementById('toast');
+        if (!t) return;
+        t.textContent = msg;
+        t.style.background = error ? '#b3261e' : '';
+        t.classList.add('show');
+        setTimeout(() => { t.classList.remove('show'); }, 3000);
+    }
+
+    // Surface ?message= / ?error= from redirects (e.g. after deleting a record).
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('message')) showToast(params.get('message'));
+    if (params.get('error')) showToast(params.get('error'), true);
+
+    // We-miss-you polling
+    let weMissPoll = null;
+    function startWeMissPolling() {
+        if (weMissPoll) return;
+        const st = document.getElementById('we-miss-status');
+        weMissPoll = setInterval(async () => {
+            try {
+                const res = await fetch('/api/admin/we-miss-you/status');
+                const s = await res.json();
+                if (st) st.textContent = s.message || '';
+                if (s.status && s.status !== 'running') {
+                    clearInterval(weMissPoll); weMissPoll = null;
+                    if (s.status === 'done') showToast(s.message || 'We-miss-you send complete.');
+                }
+            } catch (e) {}
+        }, 1500);
+    }
+    async function sendWeMissYou() {
+        if (!confirm('Send re-engagement emails to every eligible unsubscribed address?')) return;
+        try {
+            const res = await fetch('/api/admin/we-miss-you/send', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: '{}'
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) { showToast(data.error || 'Failed to start.', true); return; }
+            showToast(data.message || 'Started.');
+            const st = document.getElementById('we-miss-status');
+            if (st) st.textContent = data.message || 'Starting...';
+            if (data.status === 'running') startWeMissPolling();
+        } catch (e) { showToast('Failed to start.', true); }
+    }
+    fetch('/api/admin/we-miss-you/status').then(r => r.json()).then(s => {
+        const st = document.getElementById('we-miss-status');
+        if (s && s.status === 'running') {
+            if (st) st.textContent = s.message || 'Sending...';
+            startWeMissPolling();
+        }
+    }).catch(() => {});
+</script>
+</body>
+</html>

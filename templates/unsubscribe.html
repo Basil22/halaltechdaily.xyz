@@ -19,6 +19,8 @@
     <p style="margin-bottom:10px;">Click below to stop receiving Halal Tech Daily{% if email %} at <strong>{{ email }}</strong>{% endif %}.</p>
     <form method="POST" action="/api/unsubscribe" class="unsub-form">
         <input type="hidden" name="token" value="{{ token }}">
+        <label for="reason">Reason (optional)</label>
+        <textarea id="reason" name="reason" rows="2" maxlength="300" placeholder="Anything you'd like us to know (optional)" style="max-width:340px; margin:0 auto 14px; text-align:left;"></textarea>
         <button type="submit" class="btn btn-flag">Unsubscribe</button>
     </form>
     {% else %}

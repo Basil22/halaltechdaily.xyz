@@ -15,15 +15,15 @@ if os.path.exists(_env_path):
 else:
     load_dotenv()
 
-from collections import defaultdict, deque
-from datetime import datetime
+from collections import defaultdict, deque  # noqa: E402
+from datetime import datetime  # noqa: E402
 
-from pipeline import (
+from pipeline import (  # noqa: E402
     IST, CATEGORY_ORDER, fetch_hn, fetch_rss, categorize,
     get_daily_hadith, get_whats_new,
     build_sections_structure, build_spotlight_structure, build_email,
 )
-from data.friday import FRIDAY_HADITH, FRIDAY_QURAN, SUNNAH_ACTIONS, FRIDAY_BLESSINGS
+from data.friday import FRIDAY_HADITH, FRIDAY_QURAN, SUNNAH_ACTIONS, FRIDAY_BLESSINGS  # noqa: E402
 
 SOURCES = [
     ('Hacker News', lambda: fetch_hn(limit=40)),
@@ -117,7 +117,7 @@ if not api_key:
     print("RESEND_API_KEY not set - preview only, skipping send.")
     sys.exit(0)
 
-import requests
+import requests  # noqa: E402
 
 plain = re.sub(r'<[^>]+>', '', html)
 plain = re.sub(r'\n{3,}', '\n\n', plain).strip()

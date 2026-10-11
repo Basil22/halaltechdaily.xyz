@@ -14,9 +14,9 @@ if os.path.exists(_env_path):
 else:
     load_dotenv()
 
-from pipeline import (
+from pipeline import (  # noqa: E402  (import must follow load_dotenv)
     IST, CATEGORY_ORDER, fetch_hn, fetch_rss, categorize,
-    get_daily_hadith, get_whats_new, get_friday,
+    get_daily_hadith, get_whats_new, get_friday, get_user_notification,
     build_sections_structure, build_spotlight_structure, build_email,
 )
 
@@ -50,6 +50,21 @@ def _sample_links(recipient):
         return None, None
     return (f"https://halaltechdaily.xyz/preferences?token={row['token']}",
             f"https://halaltechdaily.xyz/unsubscribe?token={row['token']}")
+
+
+def _recipient_is_default(recipient):
+    """True when a sample recipient should see the default-preferences reminder.
+
+    A confirmed subscriber who has saved preferences (Custom) does not get the
+    reminder; anyone who is not a confirmed subscriber is treated as Default so
+    the sample demonstrates the banner.
+    """
+    from db import get_subscriber_by_email
+
+    row = get_subscriber_by_email(recipient)
+    if not row or not row["confirmed"]:
+        return True
+    return not row.get("preferences_updated_at")
 
 
 def build_edition(recipient):
@@ -99,6 +114,9 @@ def build_edition(recipient):
         hero=hero,
         spotlight=spotlight,
         whats_new=get_whats_new(prefs_url=prefs_url),
+        user_notification=get_user_notification(
+            prefs_url=prefs_url, is_default=_recipient_is_default(recipient)
+        ),
         friday=get_friday(friday_enabled=True),
     )
     # Neutral, read-only edition for the /preview page: links open in a new tab
@@ -109,6 +127,7 @@ def build_edition(recipient):
         hero=hero,
         spotlight=None,
         whats_new=get_whats_new(),
+        user_notification=get_user_notification(is_default=True),
         friday=None,
     )
     return date_str, html, preview_html

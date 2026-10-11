@@ -1,13 +1,10 @@
 # Halal Tech Daily — Feature Tracking
-# Last updated: September 21, 2026
 
 ## Deployment Workflow (MANDATORY — NO EXCEPTIONS)
 1. Create feature branch
-2. Test on EC2 port 8081 (staging) — `./staging.sh start`
-3. Basil tests and explicitly approves
-4. Create PR on GitHub
-5. Merge to main
-6. Deploy to production (port 8080) — `sudo systemctl restart newsletter`
+2. Create PR on GitHub
+3. Merge to main
+4. Deploy to production (port 8080) — `sudo systemctl restart newsletter`
 
 ⚠️ **NEVER push directly to main or deploy to production without Basil's explicit approval. No exceptions — not even for "small" fixes.**
 
@@ -30,9 +27,6 @@
 - [ ] Email open/click tracking — click-through rate per source, topic, and article; weekly + monthly admin report
 - [ ] Per-subscriber engagement score — identify most/least engaged readers over time
 
-## Feedback
-- [ ] Attach feedback to the reporting subscriber's token when submitted from a personalized email link (currently optional free-text email field only)
-
 ## Security
 - [ ] Switch to direct provider (Anthropic/OpenAI) when monetizing
 
@@ -52,12 +46,10 @@
 - Oceania (Australia/Sydney)
 
 ## Notes
-- All features must have .md documentation in /docs
-- Every feature tested on staging before production
 - No paid services until newsletter generates income
 
 ## Newly Added Features (Sept 15)
-- [ ] Archive page — show only from 1st of month to latest (not full archive)
+- [ ] Archive page — Enable search functionality using dates or figure out another way
 - [ ] Personalization — subscriber selects sources + per-source article count; needs discussion on combo-load and upper limits
 - [ ] RSS feed delivery option — subscribers choose email or RSS; 1 combined RSS article or multiple articles (subject to discussion)
 - [ ] Subscriber frequency selection — dropdown: daily, every 2 days, weekly, monthly (frequency open to discussion)
@@ -67,3 +59,8 @@
 - [ ] "What is Halal?" explanation page (transparency/ethical curation)
 - [ ] Full preferences page form builder in config page which allows admins to create custom cards, add info and customize completely. 
 - [ ] Fix contents. Check how to get coding language contents and all those stuff also.
+- [ ] Keep a track of who unsubbed so later we can send a mail saying things like 'we miss you' etc
+- [ ] need filters in admin page. Filter by region, signed up before, monthly signups etc.
+- [ ] Resend confirmation button for users who subbed but did not confirm. Button can be added in configuration page or admin dashboard page. Check if we need it as per user resend button or resend for all.
+- [ ] Reset preferences notification.
+- [ ] User Notification card in config page. Check if it can be user specific option or all option.

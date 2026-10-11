@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pipeline import (
     IST, CATEGORY_ORDER, fetch_hn, fetch_rss, categorize,
     get_daily_hadith, get_whats_new, build_sections_structure, build_email,
-    get_approved_flags,
+    get_user_notification, get_approved_flags,
 )
 from db import get_all_active_sources, get_setting, set_setting
 
@@ -143,13 +143,16 @@ def run():
 
     # Live banner/support settings are read inside build_email/get_whats_new.
     # Today's daily hadith (editable on the config page) is included too; the
-    # preview stays without spotlight / friday.
+    # preview stays without spotlight / friday. The User Notification reminder is
+    # rendered as a default-preferences subscriber would see it, so admins can
+    # preview it before it rides along on real issues.
     preview_html = build_email(
         sections, date_str, get_daily_hadith(),
         preview_mode=True,
         hero=hero,
         spotlight=None,
         whats_new=get_whats_new(),
+        user_notification=get_user_notification(is_default=True),
         friday=None,
     )
 
