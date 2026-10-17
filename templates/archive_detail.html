@@ -5,6 +5,27 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="description" content="Read our archived newsletter edition from {{ date_str }} — The Ethical Tech Briefing.">
 <link rel="canonical" href="https://halaltechdaily.xyz/archive/{{ date_str | replace(' ', '-') | replace(',', '') }}">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "NewsArticle",
+  "headline": "Halal Tech Daily — {{ date_str }}",
+  "description": "Read our archived newsletter edition from {{ date_str }} — The Ethical Tech Briefing.",
+  "datePublished": "{{ date_str }}",
+  "author": {
+    "@type": "Organization",
+    "name": "Halal Tech Daily"
+  },
+  "publisher": {
+    "@type": "Organization",
+    "name": "Halal Tech Daily",
+    "logo": {
+      "@type": "ImageObject",
+      "url": "https://halaltechdaily.xyz/static/logo.png"
+    }
+  }
+}
+</script>
 <title>{{ date_str }} — Halal Tech Daily Archive</title>
 <script>(function(){try{var t=localStorage.getItem('htd-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();</script>
 <link rel="stylesheet" href="/static/style.css?v=40">
