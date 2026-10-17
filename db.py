@@ -1267,6 +1267,35 @@ def get_archive_newsletters():
     return [dict(r) for r in rows]
 
 
+def get_archive_dates_matching_keywords(keywords):
+    """Return the set of archived edition dates whose HTML contains any keyword.
+
+    Used by the archive "Hub" views to filter editions down to a recurring
+    theme. Matching is a case-insensitive LIKE per keyword (OR'd together), so
+    a broad keyword list gives a best-effort topical match without needing a
+    full tags table.
+    """
+    if not keywords:
+        return set()
+    conn = get_db()
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS newsletter_archive (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            date TEXT NOT NULL UNIQUE,
+            html_content TEXT NOT NULL,
+            article_count INTEGER DEFAULT 0,
+            created_at INTEGER NOT NULL
+        )
+    """)
+    clause = " OR ".join("html_content LIKE ?" for _ in keywords)
+    params = [f"%{kw}%" for kw in keywords]
+    rows = conn.execute(
+        f"SELECT date FROM newsletter_archive WHERE {clause}", params
+    ).fetchall()
+    conn.close()
+    return {r["date"] for r in rows}
+
+
 def get_archived_newsletter(date_str):
     """Get a specific archived newsletter by date. Returns dict or None."""
     conn = get_db()

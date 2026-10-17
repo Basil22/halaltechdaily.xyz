@@ -3,16 +3,16 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="Explore the Halal Tech Daily archive. Browse past editions of our ethical, noise-free technology briefing.">
-<link rel="canonical" href="https://halaltechdaily.xyz/archive">
-<meta property="og:title" content="Archive — Halal Tech Daily">
-<meta property="og:description" content="Explore the Halal Tech Daily archive. Browse past editions of our ethical, noise-free technology briefing.">
-<meta property="og:url" content="https://halaltechdaily.xyz/archive">
+<meta name="description" content="{% if hub %}{{ hub.label }} — a curated collection from the Halal Tech Daily archive.{% else %}Explore the Halal Tech Daily archive. Browse past editions of our ethical, noise-free technology briefing.{% endif %}">
+<link rel="canonical" href="https://halaltechdaily.xyz/archive{% if hub %}?topic={{ hub.key }}{% endif %}">
+<meta property="og:title" content="{% if hub %}{{ hub.label }} — Halal Tech Daily{% else %}Archive — Halal Tech Daily{% endif %}">
+<meta property="og:description" content="{% if hub %}A curated collection of {{ hub.label }} coverage from the Halal Tech Daily archive.{% else %}Explore the Halal Tech Daily archive. Browse past editions of our ethical, noise-free technology briefing.{% endif %}">
+<meta property="og:url" content="https://halaltechdaily.xyz/archive{% if hub %}?topic={{ hub.key }}{% endif %}">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Archive — Halal Tech Daily">
-<meta name="twitter:description" content="Explore the Halal Tech Daily archive. Browse past editions of our ethical, noise-free technology briefing.">
-<title>Archive — Halal Tech Daily</title>
+<meta name="twitter:title" content="{% if hub %}{{ hub.label }} — Halal Tech Daily{% else %}Archive — Halal Tech Daily{% endif %}">
+<meta name="twitter:description" content="{% if hub %}A curated collection of {{ hub.label }} coverage from the Halal Tech Daily archive.{% else %}Explore the Halal Tech Daily archive. Browse past editions of our ethical, noise-free technology briefing.{% endif %}">
+<title>{% if hub %}{{ hub.label }} — Halal Tech Daily{% else %}Archive — Halal Tech Daily{% endif %}</title>
 <link rel="stylesheet" href="/static/style.css?v=40">
 <style>
     .archive-page { display: flex; width: 100%; max-width: 100%; margin: 0 auto; padding: 20px; gap: 60px; position: relative; }
@@ -35,8 +35,9 @@
         transition: color 0.15s;
     }
     .month-item:hover { color: var(--accent); }
-    .nav-links { margin-bottom: 24px; font-size: 14px; }
-    .nav-links a { text-decoration: none; }
+    
+    .hub-item a { font-size: 13px; color: var(--muted); text-decoration: none; display: block; padding: 4px 0; }
+    .hub-item.active a { color: var(--accent); font-weight: 600; }
     
     /* Mobile Drawer */
     #mobile-filter-trigger { 
@@ -63,9 +64,16 @@
         .archive-page { flex-direction: column; padding: 10px; }
         .archive-sidebar { display: none; }
         #mobile-filter-trigger { display: flex; }
+        /* Roomier tap targets for the drawer navigation on phones. */
+        .month-item, .hub-item a { padding: 8px 0; }
     }
 </style>
 <script>
+    // When viewing a Hub (?topic=...), keep that filter applied to live
+    // search and month navigation so results stay within the theme.
+    const ACTIVE_TOPIC = "{{ hub.key if hub else '' }}";
+    const ACTIVE_TOPIC_PARAM = ACTIVE_TOPIC ? `&topic=${encodeURIComponent(ACTIVE_TOPIC)}` : '';
+
     function toggleDrawer(show) {
         const drawer = document.getElementById('archive-drawer');
         const overlay = document.getElementById('drawer-overlay');
@@ -80,7 +88,7 @@
 
     function filterByMonth(month, year) {
         const monthYear = `${month} ${year}`;
-        fetch(`/api/archive/search?month_year=${encodeURIComponent(monthYear)}`)
+        fetch(`/api/archive/search?month_year=${encodeURIComponent(monthYear)}${ACTIVE_TOPIC_PARAM}`)
             .then(res => res.json())
             .then(data => {
                 renderResults(data.results);
@@ -112,13 +120,17 @@
     }
 
     document.addEventListener('DOMContentLoaded', () => {
-        const searchInput = document.querySelector('.search-bar input');
-        searchInput.addEventListener('input', (e) => {
-            const query = e.target.value;
-            if (query.length < 2 && query.length > 0) return;
-            fetch(`/api/archive/search?q=${encodeURIComponent(query)}`)
-                .then(res => res.json())
-                .then(data => renderResults(data.results));
+        // Bind every search box (desktop sidebar + mobile drawer) so both work.
+        document.querySelectorAll('.search-bar input').forEach((searchInput) => {
+            searchInput.addEventListener('input', (e) => {
+                const query = e.target.value;
+                // Ignore a single character, but let an emptied box fall
+                // through so it re-fetches the full list (never stuck filtered).
+                if (query.length === 1) return;
+                fetch(`/api/archive/search?q=${encodeURIComponent(query)}${ACTIVE_TOPIC_PARAM}`)
+                    .then(res => res.json())
+                    .then(data => renderResults(data.results));
+            });
         });
     });
 </script>
@@ -138,6 +150,17 @@
     <div class="nav-links">
         <a href="/">Back to homepage</a>
     </div>
+    {% if hubs %}
+    <div class="hub-nav">
+        <div class="year-label">Hubs</div>
+        <ul class="month-list">
+            <li class="hub-item{% if not hub %} active{% endif %}"><a href="/archive">All editions</a></li>
+            {% for h in hubs %}
+            <li class="hub-item{% if hub and hub.key == h.key %} active{% endif %}"><a href="/archive?topic={{ h.key }}">{{ h.label }}</a></li>
+            {% endfor %}
+        </ul>
+    </div>
+    {% endif %}
     <div class="date-nav">
         {% for year, months in date_tree.items() %}
             <div class="year-group">
@@ -163,6 +186,17 @@
         <div class="nav-links">
             <a href="/">Back to homepage</a>
         </div>
+        {% if hubs %}
+        <div class="hub-nav">
+            <div class="year-label">Hubs</div>
+            <ul class="month-list">
+                <li class="hub-item{% if not hub %} active{% endif %}"><a href="/archive">All editions</a></li>
+                {% for h in hubs %}
+                <li class="hub-item{% if hub and hub.key == h.key %} active{% endif %}"><a href="/archive?topic={{ h.key }}">{{ h.label }}</a></li>
+                {% endfor %}
+            </ul>
+        </div>
+        {% endif %}
         <div class="date-nav">
             {% for year, months in date_tree.items() %}
                 <div class="year-group">
@@ -186,7 +220,7 @@
         <div class="page-header">
             <div class="kicker">The Ethical Tech Briefing</div>
             <h1 class="wordmark">Halal Tech <em style="color:var(--accent); font-style:italic;">Daily</em></h1>
-            <p class="sub">Past editions</p>
+            <p class="sub">{% if hub %}{{ hub.label }} — a curated collection{% else %}Past editions{% endif %}</p>
             {% if total > 0 %}<div class="count">{{ total }} edition{{ 's' if total != 1 else '' }}</div>{% endif %}
         </div>
         
@@ -215,8 +249,13 @@
             {% endfor %}
             {% else %}
             <div class="empty">
+                {% if hub %}
+                <p>No editions found for {{ hub.label }} yet.</p>
+                <p style="font-size:13px;"><a href="/archive">Browse all editions</a></p>
+                {% else %}
                 <p>No archived editions yet.</p>
                 <p style="font-size:13px;">Newsletters will appear here after they're sent.</p>
+                {% endif %}
             </div>
             {% endif %}
         </div>

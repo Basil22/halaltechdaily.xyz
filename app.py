@@ -26,6 +26,7 @@ from db import (
     review_flagged_item,
     get_pending_community_sources, review_community_source,
     get_archive_newsletters, get_archived_newsletter,
+    get_archive_dates_matching_keywords,
     get_subscriber_region_counts, REGIONS, get_newsletter_send_report,
     get_all_sources, get_all_active_sources, admin_add_source, disable_source, enable_source,
     delete_source, clear_disabled_sources,
@@ -413,9 +414,41 @@ def robots():
         mimetype="text/plain",
     )
 
+def _archive_display_date(date_raw):
+    """Normalize a stored edition date to 'Month DD, YYYY', or None if unparseable.
+
+    Stored dates are usually 'September 19, 2026' but older rows may carry a
+    legacy 'Friday, June 05, 2026' day-name prefix.
+    """
+    for fmt in ("%B %d, %Y", "%A, %B %d, %Y"):
+        try:
+            return datetime.strptime(date_raw, fmt).strftime("%B %d, %Y")
+        except (ValueError, TypeError):
+            continue
+    return None
+
+
 @app.route("/sitemap.xml")
 def sitemap():
-    return Response(open("templates/sitemap.xml").read(), mimetype="application/xml")
+    """Dynamic sitemap: static pages + hubs + every archived edition.
+
+    Editions are the site's primary content, so each one is listed (with a
+    lastmod) to give crawlers the full set of indexable URLs.
+    """
+    editions = []
+    seen = set()
+    for n in get_archive_newsletters():
+        clean = _archive_display_date(n["date"])
+        if not clean or clean in seen:
+            continue
+        seen.add(clean)
+        created = n.get("created_at")
+        editions.append({
+            "date": clean,
+            "lastmod": time.strftime("%Y-%m-%d", time.gmtime(created)) if created else None,
+        })
+    xml = render_template("sitemap.xml", editions=editions)
+    return Response(xml, mimetype="application/xml")
 
 
 @app.route("/admin")
@@ -829,10 +862,56 @@ def admin_feedback_review(feedback_id):
     return redirect("/admin/feedback")
 
 
+# Evergreen "Hub" themes for the archive. Each hub maps to a set of keywords
+# that are matched (case-insensitively) against an edition's stored HTML.
+# Keep keywords specific to avoid false positives from generic substrings.
+ARCHIVE_HUBS = [
+    {"key": "ai", "label": "AI & Agents",
+     "keywords": ["OpenAI", "Anthropic", "ChatGPT", "LLM", "artificial intelligence",
+                  "machine learning", "AI agent"]},
+    {"key": "startups", "label": "Startups & Funding",
+     "keywords": ["funding", "Series A", "Series B", "raises", "acquisition",
+                  "IPO", "valuation"]},
+    {"key": "devtools", "label": "Dev Tools & Engineering",
+     "keywords": ["open source", "GitHub", "developer", "framework",
+                  "Kubernetes", "API"]},
+    {"key": "security", "label": "Security",
+     "keywords": ["security", "vulnerability", "breach", "malware",
+                  "ransomware", "exploit"]},
+    {"key": "bigtech", "label": "Big Tech",
+     "keywords": ["Google", "Microsoft", "Apple", "Meta", "Nvidia", "Amazon"]},
+    {"key": "cloud", "label": "Cloud & Infrastructure",
+     "keywords": ["cloud", "AWS", "Azure", "serverless", "datacenter"]},
+]
+
+
+def _hub_for_key(key):
+    """Return the Hub definition for a key, or None when not a known hub."""
+    if not key:
+        return None
+    for h in ARCHIVE_HUBS:
+        if h["key"] == key:
+            return h
+    return None
+
+
 @app.route("/archive")
 def archive_listing():
-    """Archive page — list all past newsletter editions grouped by month/year."""
+    """Archive page — list all past newsletter editions grouped by month/year.
+
+    Supports an optional ``?topic=<hub-key>`` filter that turns the archive
+    into an evergreen "Hub" view for a recurring theme (e.g. AI, Security).
+    With no topic the page behaves exactly as before.
+    """
     newsletters = get_archive_newsletters()
+
+    # Optional Hub filter. Server-rendered so hub URLs are crawlable.
+    topic_key = request.args.get("topic", "").strip().lower()
+    hub = _hub_for_key(topic_key)
+    if hub:
+        matching_dates = get_archive_dates_matching_keywords(hub["keywords"])
+        newsletters = [n for n in newsletters if n["date"] in matching_dates]
+
     # Group by year-month
     from collections import defaultdict
     grouped = defaultdict(list)
@@ -865,13 +944,15 @@ def archive_listing():
     sorted_date_tree = {y: sorted(list(months), key=lambda m: datetime.strptime(m, "%B"), reverse=True) 
                        for y, months in sorted(date_tree.items(), reverse=True)}
 
-    return render_template("archive.html", grouped=grouped, total=len(newsletters), date_tree=sorted_date_tree)
+    return render_template("archive.html", grouped=grouped, total=len(newsletters),
+                           date_tree=sorted_date_tree, hubs=ARCHIVE_HUBS, hub=hub)
 
 
 @app.route("/api/archive/search")
 def api_archive_search():
     query = request.args.get("q", "").strip()
     month_year = request.args.get("month_year", "").strip() # Format: "September 2026"
+    topic = request.args.get("topic", "").strip().lower()
     
     conn = get_db()
     
@@ -879,8 +960,19 @@ def api_archive_search():
     params = []
     
     if month_year:
+        # Stored dates look like "September 19, 2026" (or legacy
+        # "Friday, June 05, 2026"), so matching a plain "September 2026"
+        # suffix never hits. Allow anything between the month and the year.
+        pattern = "%" + "%".join(month_year.split()) + "%"
         sql += " AND date LIKE ?"
-        params.append(f"%{month_year}")
+        params.append(pattern)
+    
+    # Hub filter: match any of the hub's keywords against the stored HTML.
+    hub = _hub_for_key(topic)
+    if hub:
+        clause = " OR ".join("html_content LIKE ?" for _ in hub["keywords"])
+        sql += f" AND ({clause})"
+        params.extend(f"%{kw}%" for kw in hub["keywords"])
         
     if query:
         # Search in the full HTML content
@@ -903,6 +995,52 @@ def api_archive_search():
 
 
 
+
+
+def _email_body_inner(html):
+    """Return only the content between <body>...</body> of a full email document.
+
+    Injected into a site page, a nested <body> start tag would merge its own
+    inline attributes (background:#eceeea, color:#1a1d21, margin/padding) onto
+    the page's real <body> element, pinning the page to the email's light
+    palette in both themes. Stripping the shell keeps the embedded edition
+    neutral so the site theme applies.
+    """
+    if not html:
+        return html
+    import re
+    body_match = re.search(r"<body[^>]*>(.*?)</body>", html, re.DOTALL)
+    return body_match.group(1).strip() if body_match else html
+
+
+@app.route("/archive/<date_str>")
+def archive_detail(date_str):
+    """View a specific archived newsletter edition."""
+    # date_str format: "June-05-2026" (URL-friendly) or "Friday,-June-05,-2026" (legacy)
+    try:
+        dt = datetime.strptime(date_str, "%B-%d-%Y")
+    except ValueError:
+        try:
+            dt = datetime.strptime(date_str, "%A,-%B-%d-%Y")
+        except ValueError:
+            date_formatted = date_str.replace("-", " ").replace(",", "")
+            newsletter = get_archived_newsletter(date_formatted)
+            if not newsletter:
+                return render_template("archive.html", grouped={}, total=0,
+                                       error="Edition not found.", date_tree={},
+                                       hubs=ARCHIVE_HUBS, hub=None), 404
+            newsletter = dict(newsletter)
+            newsletter["html_content"] = _email_body_inner(newsletter["html_content"])
+            return render_template("archive_detail.html", newsletter=newsletter, date_str=date_formatted)
+    date_formatted = dt.strftime("%B %d, %Y")
+    newsletter = get_archived_newsletter(date_formatted)
+    if not newsletter:
+        return render_template("archive.html", grouped={}, total=0,
+                               error="Edition not found.", date_tree={},
+                               hubs=ARCHIVE_HUBS, hub=None), 404
+    newsletter = dict(newsletter)
+    newsletter["html_content"] = _email_body_inner(newsletter["html_content"])
+    return render_template("archive_detail.html", newsletter=newsletter, date_str=date_formatted)
 
 
 @app.route("/preview")

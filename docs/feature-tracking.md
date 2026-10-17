@@ -48,8 +48,13 @@
 ## Notes
 - No paid services until newsletter generates income
 
+## SEO & Syndication
+- [x] Archive page — Enable search functionality using dates or figure out another way
+- [x] Dynamic Sitemap — Include individual edition URLs
+- [ ] Social Images — Add default OG/Twitter images
+- [ ] RSS discovery — Add `<link rel="alternate">` tag for feed
+
 ## Newly Added Features (Sept 15)
-- [ ] Archive page — Enable search functionality using dates or figure out another way
 - [ ] Personalization — subscriber selects sources + per-source article count; needs discussion on combo-load and upper limits
 - [ ] RSS feed delivery option — subscribers choose email or RSS; 1 combined RSS article or multiple articles (subject to discussion)
 - [ ] Subscriber frequency selection — dropdown: daily, every 2 days, weekly, monthly (frequency open to discussion)
@@ -65,12 +70,3 @@
 - [ ] Reset preferences notification.
 - [ ] User Notification card in config page. Check if it can be user specific option or all option.
 - [ ] Section to add custom news articles?
-
-## SEO Strategy
-- [x] **Content Optimization**:
-    - [x] Dynamic `<title>` tags for each edition (e.g., "Halal Tech Daily — Issue #X: [Theme]").
-    - [x] Meta description implementation for archive/edition pages.
-    - [ ] Create evergreen "Hub" pages for recurring themes to improve long-tail search ranking.
-- [ ] **Authority & Engagement**:
-    - [ ] Add OpenGraph/Twitter card tags for better social sharing.
-    - [ ] Implement backlink-friendly sharing snippets in every newsletter edition.
