@@ -3,57 +3,267 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Archive — Halal Tech Daily</title>
-<script>(function(){try{var t=localStorage.getItem('htd-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();</script>
+<meta name="description" content="{% if hub %}{{ hub.label }} — a curated collection from the Halal Tech Daily archive.{% else %}Explore the Halal Tech Daily archive. Browse past editions of our ethical, noise-free technology briefing.{% endif %}">
+<link rel="canonical" href="https://halaltechdaily.xyz/archive{% if hub %}?topic={{ hub.key }}{% endif %}">
+<meta property="og:title" content="{% if hub %}{{ hub.label }} — Halal Tech Daily{% else %}Archive — Halal Tech Daily{% endif %}">
+<meta property="og:description" content="{% if hub %}A curated collection of {{ hub.label }} coverage from the Halal Tech Daily archive.{% else %}Explore the Halal Tech Daily archive. Browse past editions of our ethical, noise-free technology briefing.{% endif %}">
+<meta property="og:url" content="https://halaltechdaily.xyz/archive{% if hub %}?topic={{ hub.key }}{% endif %}">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{% if hub %}{{ hub.label }} — Halal Tech Daily{% else %}Archive — Halal Tech Daily{% endif %}">
+<meta name="twitter:description" content="{% if hub %}A curated collection of {{ hub.label }} coverage from the Halal Tech Daily archive.{% else %}Explore the Halal Tech Daily archive. Browse past editions of our ethical, noise-free technology briefing.{% endif %}">
+<meta property="og:image" content="https://halaltechdaily.xyz/static/social-share-cover.png">
+<meta name="twitter:image" content="https://halaltechdaily.xyz/static/social-share-cover.png">
+<link rel="alternate" type="application/rss+xml" title="Halal Tech Daily" href="/feed.xml">
+<title>{% if hub %}{{ hub.label }} — Halal Tech Daily{% else %}Archive — Halal Tech Daily{% endif %}</title>
 <link rel="stylesheet" href="/static/style.css?v=40">
-<script src="/static/theme.js" defer></script>
+<style>
+    .archive-page { display: flex; width: 100%; max-width: 100%; margin: 0 auto; padding: 20px; gap: 60px; position: relative; }
+    .archive-sidebar { width: 220px; flex-shrink: 0; position: sticky; top: 20px; height: calc(100vh - 40px); overflow-y: auto; align-self: flex-start; }
+    .archive-main { flex-grow: 1; min-width: 0; }
+    
+    /* Search Bar */
+    .search-bar { 
+        position: relative; margin-bottom: 24px;
+        background: var(--surface); border: 1px solid var(--line);
+        border-radius: 999px; padding: 2px 12px; height: 32px; display: flex; align-items: center; gap: 8px;
+    }
+    .search-bar input { border: none; outline: none; background: transparent; font-size: 13px; width: 100%; }
+    
+    /* Year/Month Sidebar */
+    .year-label { font-size: 14px; font-weight: 700; margin-top: 16px; margin-bottom: 8px; color: var(--ink); }
+    .month-list { list-style: none; padding-left: 10px; }
+    .month-item { 
+        font-size: 13px; color: var(--muted); padding: 4px 0; cursor: pointer;
+        transition: color 0.15s;
+    }
+    .month-item:hover { color: var(--accent); }
+    
+    .hub-item a { font-size: 13px; color: var(--muted); text-decoration: none; display: block; padding: 4px 0; }
+    .hub-item.active a { color: var(--accent); font-weight: 600; }
+    
+    /* Mobile Drawer */
+    #mobile-filter-trigger { 
+        display: none; 
+        position: fixed; top: 14px; left: 14px;
+        z-index: 1000;
+        width: 38px; height: 38px;
+        padding: 0;
+        border-radius: 50%;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        color: var(--muted);
+        align-items: center; justify-content: center;
+    }
+    .drawer-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 1000; }
+    .drawer { 
+        position: fixed; left: -260px; top: 0; bottom: 0; width: 260px; 
+        background: var(--surface); padding: 20px; z-index: 1001; transition: 0.3s;
+        border-right: 1px solid var(--line);
+    }
+    .drawer.open { left: 0; }
+
+    @media (max-width: 768px) {
+        .archive-page { flex-direction: column; padding: 10px; }
+        .archive-sidebar { display: none; }
+        #mobile-filter-trigger { display: flex; }
+        /* Roomier tap targets for the drawer navigation on phones. */
+        .month-item, .hub-item a { padding: 8px 0; }
+    }
+</style>
+<script>
+    // When viewing a Hub (?topic=...), keep that filter applied to live
+    // search and month navigation so results stay within the theme.
+    const ACTIVE_TOPIC = "{{ hub.key if hub else '' }}";
+    const ACTIVE_TOPIC_PARAM = ACTIVE_TOPIC ? `&topic=${encodeURIComponent(ACTIVE_TOPIC)}` : '';
+
+    function toggleDrawer(show) {
+        const drawer = document.getElementById('archive-drawer');
+        const overlay = document.getElementById('drawer-overlay');
+        if (show) {
+            drawer.classList.add('open');
+            overlay.style.display = 'block';
+        } else {
+            drawer.classList.remove('open');
+            overlay.style.display = 'none';
+        }
+    }
+
+    function filterByMonth(month, year) {
+        const monthYear = `${month} ${year}`;
+        fetch(`/api/archive/search?month_year=${encodeURIComponent(monthYear)}${ACTIVE_TOPIC_PARAM}`)
+            .then(res => res.json())
+            .then(data => {
+                renderResults(data.results);
+                toggleDrawer(false);
+            });
+    }
+
+    function renderResults(results) {
+        const content = document.getElementById('archive-content');
+        if (results.length === 0) {
+            content.innerHTML = '<div class="empty"><p>No editions found.</p></div>';
+            return;
+        }
+        
+        let html = '<ul class="archive-list">';
+        results.forEach(item => {
+            html += `
+                <li class="archive-item">
+                    <div>
+                        <div class="date">${item.date}</div>
+                        <div class="meta">${item.article_count} article${item.article_count !== 1 ? 's' : ''}</div>
+                    </div>
+                    <a href="/archive/${item.date.replace(/ /g, '-').replace(',', '')}" class="view-btn">View</a>
+                </li>
+            `;
+        });
+        html += '</ul>';
+        content.innerHTML = html;
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        // Bind every search box (desktop sidebar + mobile drawer) so both work.
+        document.querySelectorAll('.search-bar input').forEach((searchInput) => {
+            searchInput.addEventListener('input', (e) => {
+                const query = e.target.value;
+                // Ignore a single character, but let an emptied box fall
+                // through so it re-fetches the full list (never stuck filtered).
+                if (query.length === 1) return;
+                fetch(`/api/archive/search?q=${encodeURIComponent(query)}${ACTIVE_TOPIC_PARAM}`)
+                    .then(res => res.json())
+                    .then(data => renderResults(data.results));
+            });
+        });
+    });
+</script>
 </head>
 <body>
 <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Switch to dark mode" aria-pressed="false">
 <svg class="icon-sun" xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
 <svg class="icon-moon" xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
 </button>
-<div class="container">
-    <div class="page-header">
-        <div class="kicker">The Ethical Tech Briefing</div>
-        <h1 class="wordmark">Halal Tech <em style="color:var(--accent); font-style:italic;">Daily</em></h1>
-        <p class="sub">Past editions</p>
-        {% if total > 0 %}<div class="count">{{ total }} edition{{ 's' if total != 1 else '' }}</div>{% endif %}
-    </div>
 
-    <div class="nav">
+<div class="drawer-overlay" id="drawer-overlay" onclick="toggleDrawer(false)"></div>
+<div class="drawer" id="archive-drawer">
+    <div class="search-bar">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+        <input type="text" placeholder="Search archive...">
+    </div>
+    <div class="nav-links">
         <a href="/">Back to homepage</a>
     </div>
-
-    {% if error %}
-    <div class="empty">
-        <p>{{ error }}</p>
-        <p><a href="/archive">Back to archive</a></p>
-    </div>
-    {% elif grouped %}
-    {% for month, items in grouped.items() %}
-    <div class="month-group">
-        <div class="month-header">{{ month }}</div>
-        <ul class="archive-list">
-            {% for item in items %}
-            <li class="archive-item">
-                <div>
-                    <div class="date">{{ item.date }}</div>
-                    <div class="meta">{{ item.article_count }} article{{ 's' if item.article_count != 1 else '' }}</div>
-                </div>
-                <a href="/archive/{{ item.date | replace(' ', '-') | replace(',', '') }}" class="view-btn">View</a>
-            </li>
+    {% if hubs %}
+    <div class="hub-nav">
+        <div class="year-label">Hubs</div>
+        <ul class="month-list">
+            <li class="hub-item{% if not hub %} active{% endif %}"><a href="/archive">All editions</a></li>
+            {% for h in hubs %}
+            <li class="hub-item{% if hub and hub.key == h.key %} active{% endif %}"><a href="/archive?topic={{ h.key }}">{{ h.label }}</a></li>
             {% endfor %}
         </ul>
     </div>
-    {% endfor %}
-    {% else %}
-    <div class="empty">
-        <p>No archived editions yet.</p>
-        <p style="font-size:13px;">Newsletters will appear here after they're sent.</p>
-    </div>
     {% endif %}
+    <div class="date-nav">
+        {% for year, months in date_tree.items() %}
+            <div class="year-group">
+                <div class="year-label">{{ year }}</div>
+                <ul class="month-list">
+                    {% for month in months %}
+                        <li class="month-item" onclick="filterByMonth('{{ month }}', '{{ year }}')">
+                            {{ month }}
+                        </li>
+                    {% endfor %}
+                </ul>
+            </div>
+        {% endfor %}
+    </div>
 </div>
-<a class="support-float" href="{{ support_url }}" rel="noopener">Support us</a>
+
+<div class="archive-page">
+    <aside class="archive-sidebar">
+        <div class="search-bar">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+            <input type="text" placeholder="Search archive...">
+        </div>
+        <div class="nav-links">
+            <a href="/">Back to homepage</a>
+        </div>
+        {% if hubs %}
+        <div class="hub-nav">
+            <div class="year-label">Hubs</div>
+            <ul class="month-list">
+                <li class="hub-item{% if not hub %} active{% endif %}"><a href="/archive">All editions</a></li>
+                {% for h in hubs %}
+                <li class="hub-item{% if hub and hub.key == h.key %} active{% endif %}"><a href="/archive?topic={{ h.key }}">{{ h.label }}</a></li>
+                {% endfor %}
+            </ul>
+        </div>
+        {% endif %}
+        <div class="date-nav">
+            {% for year, months in date_tree.items() %}
+                <div class="year-group">
+                    <div class="year-label">{{ year }}</div>
+                    <ul class="month-list">
+                        {% for month in months %}
+                            <li class="month-item" onclick="filterByMonth('{{ month }}', '{{ year }}')">
+                                {{ month }}
+                            </li>
+                        {% endfor %}
+                    </ul>
+                </div>
+            {% endfor %}
+        </div>
+    </aside>
+
+    <main class="archive-main">
+        <button id="mobile-filter-trigger" onclick="toggleDrawer(true)" aria-label="Filter archive">
+            <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+        </button>
+        <div class="page-header">
+            <div class="kicker">The Ethical Tech Briefing</div>
+            <h1 class="wordmark">Halal Tech <em style="color:var(--accent); font-style:italic;">Daily</em></h1>
+            <p class="sub">{% if hub %}{{ hub.label }} — a curated collection{% else %}Past editions{% endif %}</p>
+            {% if total > 0 %}<div class="count">{{ total }} edition{{ 's' if total != 1 else '' }}</div>{% endif %}
+        </div>
+        
+        <div id="archive-content">
+            {% if error %}
+            <div class="empty">
+                <p>{{ error }}</p>
+                <p><a href="/archive">Back to archive</a></p>
+            </div>
+            {% elif grouped %}
+            {% for month, items in grouped.items() %}
+            <div class="month-group" id="group-{{ month | lower | replace(' ', '-') }}">
+                <div class="month-header">{{ month }}</div>
+                <ul class="archive-list">
+                    {% for item in items %}
+                    <li class="archive-item">
+                        <div>
+                            <div class="date">{{ item.date }}</div>
+                            <div class="meta">{{ item.article_count }} article{{ 's' if item.article_count != 1 else '' }}</div>
+                        </div>
+                        <a href="/archive/{{ item.date | replace(' ', '-') | replace(',', '') }}" class="view-btn">View</a>
+                    </li>
+                    {% endfor %}
+                </ul>
+            </div>
+            {% endfor %}
+            {% else %}
+            <div class="empty">
+                {% if hub %}
+                <p>No editions found for {{ hub.label }} yet.</p>
+                <p style="font-size:13px;"><a href="/archive">Browse all editions</a></p>
+                {% else %}
+                <p>No archived editions yet.</p>
+                <p style="font-size:13px;">Newsletters will appear here after they're sent.</p>
+                {% endif %}
+            </div>
+            {% endif %}
+        </div>
+    </main>
+</div>
+<script src="/static/theme.js" defer></script>
 </body>
 </html>

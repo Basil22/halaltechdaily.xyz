@@ -130,6 +130,48 @@
     </div>
 
     <div class="card">
+        <h2>User Notifications</h2>
+        <p class="form-hint">A reminder shown at the top of the newsletter (above the What's New banner) <strong>only to subscribers still on default preferences</strong>, plus one-off announcements. When active and not expired, the reminder rides along on every issue for those subscribers; they stop seeing it once they save their own preferences.</p>
+        <form id="user-notify-form">
+            <div class="toggle-row">
+                <span class="toggle-label">Show reminder in newsletter</span>
+                <label class="toggle"><input type="checkbox" id="user_notify_active" {% if settings.user_notify_active == '1' %}checked{% endif %}><span class="slider"></span></label>
+            </div>
+            <div class="form-group">
+                <label>Title</label>
+                <input type="text" id="user_notify_title" value="{{ settings.user_notify_title }}" placeholder="Update your preferences">
+            </div>
+            <div class="form-group">
+                <label>Message</label>
+                <input type="text" id="user_notify_message" value="{{ settings.user_notify_message }}" placeholder="Make the newsletter yours — pick your topics and regions.">
+            </div>
+            <div class="form-group">
+                <label>Link URL</label>
+                <input type="text" id="user_notify_link" value="{{ settings.user_notify_link }}">
+                <p class="form-hint" style="margin-top:4px;color:var(--muted);">Point this at the preferences page (e.g. <code>/preferences</code>) and each subscriber's email will link straight to their own settings.</p>
+            </div>
+            <div class="form-group">
+                <label>Link text</label>
+                <input type="text" id="user_notify_link_text" value="{{ settings.user_notify_link_text }}">
+            </div>
+            <div class="form-group">
+                <label>Expiry date (optional)</label>
+                <input type="date" id="user_notify_expiry" value="{{ settings.user_notify_expiry }}">
+            </div>
+            <div class="form-group">
+                <label>Accent color</label>
+                <select id="user_notify_color">
+                    {% for c, label in banner_colors %}
+                    <option value="{{ c }}" {% if settings.user_notify_color == c %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <button type="submit" class="btn btn-add" disabled>Save User Notifications</button>
+        </form>
+        <p class="form-hint" style="margin:14px 0 0;">Shows <strong>only to subscribers on default preferences</strong>, and rides along on the next newsletter issue — it never sends on its own. <strong style="color:var(--ink);">{{ default_prefs_count }}</strong> confirmed subscriber(s) are currently on default preferences. Use the <em>Send Sample</em> card to preview the whole email.</p>
+    </div>
+
+    <div class="card">
         <h2>Support Section</h2>
         <p class="form-hint">The "Support us" card shown in the newsletter and the support link used across the site. Relative URLs (e.g. <code>/support</code>) are made absolute automatically in emails.</p>
         <form id="support-form">
@@ -354,6 +396,7 @@
     const versionWatch = wireChangeDetection('version-form');
     const bannerWatch = wireChangeDetection('banner-form');
     const supportWatch = wireChangeDetection('support-form');
+    const userNotifyWatch = wireChangeDetection('user-notify-form');
     const layoutWatch = wireChangeDetection('layout-form', layoutState);
 
     document.querySelectorAll('input[id^="limit-"]').forEach(input => {
@@ -476,6 +519,29 @@
     document.getElementById('banner_active').addEventListener('change', updateBannerExpiryWarning);
     document.getElementById('banner_expiry').addEventListener('change', updateBannerExpiryWarning);
     updateBannerExpiryWarning();
+
+    document.getElementById('user-notify-form').onsubmit = async (e) => {
+        e.preventDefault();
+        try {
+            const res = await fetch('/api/admin/settings', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({
+                    user_notify_active: document.getElementById('user_notify_active').checked ? '1' : '0',
+                    user_notify_title: document.getElementById('user_notify_title').value,
+                    user_notify_message: document.getElementById('user_notify_message').value,
+                    user_notify_link: document.getElementById('user_notify_link').value,
+                    user_notify_link_text: document.getElementById('user_notify_link_text').value,
+                    user_notify_expiry: document.getElementById('user_notify_expiry').value,
+                    user_notify_color: document.getElementById('user_notify_color').value
+                })
+            });
+            const data = await res.json();
+            if (!res.ok) { showToast(data.message || 'Failed to save user notifications.', true); return; }
+            if (userNotifyWatch) userNotifyWatch.markSaved();
+            showToast(data.message || 'User notifications saved.');
+        } catch (err) { showToast('Failed to save user notifications.', true); }
+    };
 
     document.getElementById('support-form').onsubmit = async (e) => {
         e.preventDefault();
@@ -675,6 +741,7 @@
         setPreviewStatusLine(data);
         if (data && data.status === 'running') startPreviewPolling();
     })();
+
 </script>
 </body>
 </html>

@@ -27,12 +27,12 @@ import requests
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SCRIPT_DIR)
 
-from config import DB_PATH, ADMIN_TELEGRAM_BOT_TOKEN, ADMIN_TELEGRAM_CHAT_ID
-from db import get_newsletter_send_report
+from config import DB_PATH, ADMIN_TELEGRAM_BOT_TOKEN, ADMIN_TELEGRAM_CHAT_ID  # noqa: E402
+from db import get_newsletter_send_report  # noqa: E402
 
 # ── DB helpers (inline to avoid Flask app context) ──────────────────
 
-import sqlite3
+import sqlite3  # noqa: E402
 
 
 def get_db():

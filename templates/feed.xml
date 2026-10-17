@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>Halal Tech Daily</title>
+    <link>https://halaltechdaily.xyz/</link>
+    <atom:link href="https://halaltechdaily.xyz/feed.xml" rel="self" type="application/rss+xml"/>
+    <description>Independent tech, curated with restraint. One email every morning with the stories worth your attention.</description>
+    <language>en</language>
+    <lastBuildDate>{{ last_build }}</lastBuildDate>
+{% for edition in editions %}    <item>
+      <title>Halal Tech Daily — {{ edition.title_date }}</title>
+      <link>https://halaltechdaily.xyz/archive/{{ edition.slug }}</link>
+      <guid isPermaLink="true">https://halaltechdaily.xyz/archive/{{ edition.slug }}</guid>
+      <pubDate>{{ edition.pubdate }}</pubDate>
+      <description>Halal Tech Daily edition for {{ edition.title_date }}. Read the full briefing online.</description>
+      <content:encoded>{{ edition.content }}</content:encoded>
+    </item>
+{% endfor %}  </channel>
+</rss>

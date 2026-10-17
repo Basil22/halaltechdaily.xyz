@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Admin — Halal Tech Daily</title>
 <script>(function(){try{var t=localStorage.getItem('htd-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();</script>
-<link rel="stylesheet" href="/static/style.css?v=40">
+<link rel="stylesheet" href="/static/style.css?v=41">
 <script src="/static/theme.js" defer></script>
 </head>
 <body>
@@ -40,9 +40,72 @@
             <div class="label">Pending Approval</div>
         </div>
     </div>
+    {% if has_filters %}
+    <p class="form-hint" style="margin-top:8px;">Totals above reflect the active filters.</p>
+    {% endif %}
+
+    <h2 style="margin-top:24px;">Filter Subscribers</h2>
+    <form method="GET" action="/admin" class="filter-form">
+        <div class="form-row">
+            <div class="form-group">
+                <label for="f-region">Region</label>
+                <select id="f-region" name="region">
+                    <option value="">All regions</option>
+                    {% for r in regions %}
+                    <option value="{{ r }}" {% if filters.region == r %}selected{% endif %}>{{ r }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="f-frequency">Frequency</label>
+                <select id="f-frequency" name="frequency">
+                    <option value="">All frequencies</option>
+                    {% for f in frequencies %}
+                    <option value="{{ f }}" {% if filters.frequency == f %}selected{% endif %}>{{ f.replace('_', ' ') }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="f-preferences">Preferences</label>
+                <select id="f-preferences" name="preferences">
+                    <option value="">All</option>
+                    <option value="default" {% if filters.preferences == 'default' %}selected{% endif %}>Default</option>
+                    <option value="custom" {% if filters.preferences == 'custom' %}selected{% endif %}>Custom</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="f-from">Signed up from</label>
+                <input type="date" id="f-from" name="from" value="{{ filters.from }}">
+            </div>
+            <div class="form-group">
+                <label for="f-to">to</label>
+                <input type="date" id="f-to" name="to" value="{{ filters.to }}">
+            </div>
+            <div class="form-group">
+                <label for="f-q">Email contains</label>
+                <input type="text" id="f-q" name="q" value="{{ filters.q }}" placeholder="search email">
+            </div>
+        </div>
+        <div class="filters">
+            <button type="submit" class="btn btn-sm">Apply filters</button>
+            {% if has_filters %}<a href="/admin">Clear</a>{% endif %}
+            {% for p in presets %}<a href="{{ p.url }}">{{ p.label }}</a>{% endfor %}
+        </div>
+    </form>
+
+    {% set month_total = monthly_signups | sum(attribute='count') %}
+    <h2 style="margin-top:20px;">Monthly Signups <span class="count">(last 12 months, {{ month_total }})</span></h2>
+    <div class="stats" style="flex-wrap:wrap;">
+        {% for m in monthly_signups %}
+        <div class="stat-box">
+            <div class="number">{{ m.count }}</div>
+            <div class="label">{{ m.month }}</div>
+        </div>
+        {% endfor %}
+    </div>
 
     {% if region_stats %}
-    <h2 style="margin-top:20px;">By Region</h2>
+    <h2 style="margin-top:20px;">By Region <span class="count">(all time)</span></h2>
     <div class="stats" style="flex-wrap:wrap;">
         {{ region_stats|safe }}
     </div>
@@ -61,10 +124,22 @@
             <th>#</th>
             <th>Email</th>
             <th>Region</th>
+            <th>Frequency</th>
+            <th>Preferences</th>
             <th>Signed Up</th>
             <th>Confirmed</th>
         </tr>
-        {{ confirmed_rows|safe }}
+        {% for r in confirmed_rows %}
+        <tr>
+            <td>{{ r.serial }}</td>
+            <td class="email-cell" data-email="{{ r.email }}">{{ r.redacted }}</td>
+            <td>{{ r.region }}</td>
+            <td>{{ r.frequency.replace('_', ' ') }}</td>
+            <td><span class="pill {% if r.pref_status == 'Default' %}pill-default{% else %}pill-custom{% endif %}">{{ r.pref_status }}</span></td>
+            <td>{{ r.created }}</td>
+            <td>{{ r.confirmed_at }}</td>
+        </tr>
+        {% endfor %}
     </table>
     </div>
 
@@ -83,17 +158,109 @@
     </script>
 
     <h2>Pending Subscribers <span class="count">({{ pending }})</span></h2>
+    {% if role != 'viewer' %}
+    <div class="table-tools">
+        <span class="form-hint" style="margin:0;" id="resend-status">Resend the confirmation email to every pending subscriber. Addresses contacted in the last 24 hours are skipped.</span>
+        <button type="button" class="btn btn-secondary btn-sm" id="resend-all-btn" onclick="resendAllPending()">Resend to all pending</button>
+    </div>
+    {% endif %}
     <div class="table-wrapper">
     <table>
         <tr>
             <th>#</th>
             <th>Email</th>
             <th>Region</th>
+            <th>Frequency</th>
+            <th>Preferences</th>
             <th>Signed Up</th>
+            {% if role != 'viewer' %}<th>Actions</th>{% endif %}
         </tr>
-        {{ pending_rows|safe }}
+        {% for r in pending_rows %}
+        <tr>
+            <td>{{ r.serial }}</td>
+            <td class="email-cell" data-email="{{ r.email }}">{{ r.redacted }}</td>
+            <td>{{ r.region }}</td>
+            <td>{{ r.frequency.replace('_', ' ') }}</td>
+            <td><span class="pill {% if r.pref_status == 'Default' %}pill-default{% else %}pill-custom{% endif %}">{{ r.pref_status }}</span></td>
+            <td>{{ r.created }}</td>
+            {% if role != 'viewer' %}
+            <td>
+                <button type="button" class="btn btn-sm btn-approve" onclick="resendOne({{ r.id }}, this)">Resend</button>
+            </td>
+            {% endif %}
+        </tr>
+        {% endfor %}
     </table>
     </div>
+
+    {% if role != 'viewer' %}
+    <script>
+    async function resendOne(id, btn) {
+        const original = 'Resend';
+        btn.disabled = true;
+        btn.textContent = 'Sending…';
+        try {
+            const res = await fetch('/api/admin/resend-confirmation', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({subscriber_id: id})
+            });
+            const body = await res.json().catch(() => ({}));
+            if (res.ok) {
+                btn.textContent = 'Sent ✓';
+                setTimeout(() => { btn.textContent = original; btn.disabled = false; }, 4000);
+            } else {
+                btn.textContent = 'Failed';
+                alert(body.error || 'Could not resend the confirmation.');
+                setTimeout(() => { btn.textContent = original; btn.disabled = false; }, 3000);
+            }
+        } catch (e) {
+            btn.textContent = 'Failed';
+            btn.disabled = false;
+        }
+    }
+
+    let resendPoll = null;
+    function startResendPolling() {
+        if (resendPoll) return;
+        const btn = document.getElementById('resend-all-btn');
+        const statusEl = document.getElementById('resend-status');
+        resendPoll = setInterval(async () => {
+            try {
+                const res = await fetch('/api/admin/resend-status');
+                const s = await res.json();
+                if (s.message) statusEl.textContent = s.message;
+                if (s.status && s.status !== 'running') {
+                    clearInterval(resendPoll); resendPoll = null;
+                    if (btn) btn.disabled = false;
+                    if (s.status === 'done') setTimeout(() => location.reload(), 1500);
+                }
+            } catch (e) { /* keep polling */ }
+        }, 1500);
+    }
+
+    async function resendAllPending() {
+        const btn = document.getElementById('resend-all-btn');
+        const statusEl = document.getElementById('resend-status');
+        btn.disabled = true;
+        try {
+            const res = await fetch('/api/admin/resend-all-pending', {method: 'POST'});
+            const s = await res.json().catch(() => ({}));
+            if (s.message) statusEl.textContent = s.message;
+            if (res.ok || res.status === 202) { startResendPolling(); }
+            else { btn.disabled = false; }
+        } catch (e) {
+            statusEl.textContent = 'Could not start the job.';
+            btn.disabled = false;
+        }
+    }
+
+    // Resume polling if a job was already running when the page loaded.
+    fetch('/api/admin/resend-status').then(r => r.json()).then(s => {
+        if (s && s.status === 'running') startResendPolling();
+    }).catch(() => {});
+    </script>
+    {% endif %}
 
     {% if role != 'viewer' %}
     <h2>Quick Links</h2>
@@ -102,6 +269,8 @@
         <a href="/admin/sources">All Sources</a>
         <a href="/admin/community-sources">Add Source</a>
         <a href="/admin/feedback">User Feedbacks</a>
+        <a href="/admin/unsubscribed">Unsubscribes</a>
+        <a href="/admin/rss">RSS Reads</a>
         <a href="/admin/config">Configuration</a>
         {% if role == 'admin' %}
             <a href="/admin/users">User Management</a>

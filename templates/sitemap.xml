@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>https://halaltechdaily.xyz/</loc>
+    <changefreq>daily</changefreq>
+    <priority>1.0</priority>
+  </url>
+  <url>
+    <loc>https://halaltechdaily.xyz/archive</loc>
+    <changefreq>daily</changefreq>
+    <priority>0.8</priority>
+  </url>
+{% for edition in editions %}  <url>
+    <loc>https://halaltechdaily.xyz/archive/{{ edition.date | replace(' ', '-') | replace(',', '') }}</loc>
+    {% if edition.lastmod %}<lastmod>{{ edition.lastmod }}</lastmod>{% endif %}
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+{% endfor %}  <url>
+    <loc>https://halaltechdaily.xyz/archive?topic=ai</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://halaltechdaily.xyz/archive?topic=startups</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://halaltechdaily.xyz/archive?topic=devtools</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://halaltechdaily.xyz/archive?topic=security</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://halaltechdaily.xyz/archive?topic=bigtech</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://halaltechdaily.xyz/archive?topic=cloud</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://halaltechdaily.xyz/preview</loc>
+    <changefreq>daily</changefreq>
+    <priority>0.5</priority>
+  </url>
+</urlset>

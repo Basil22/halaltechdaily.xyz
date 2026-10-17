@@ -3,10 +3,50 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="Read our archived newsletter edition from {{ date_str }} — The Ethical Tech Briefing.">
+<link rel="canonical" href="https://halaltechdaily.xyz/archive/{{ date_str | replace(' ', '-') | replace(',', '') }}">
+<meta property="og:title" content="{{ date_str }} — Halal Tech Daily Archive">
+<meta property="og:description" content="Read our archived newsletter edition from {{ date_str }} — The Ethical Tech Briefing.">
+<meta property="og:url" content="https://halaltechdaily.xyz/archive/{{ date_str | replace(' ', '-') | replace(',', '') }}">
+<meta property="og:type" content="article">
+<meta property="og:image" content="https://halaltechdaily.xyz/static/social-share-cover.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{{ date_str }} — Halal Tech Daily Archive">
+<meta name="twitter:description" content="Read our archived newsletter edition from {{ date_str }} — The Ethical Tech Briefing.">
+<meta name="twitter:image" content="https://halaltechdaily.xyz/static/social-share-cover.png">
+<link rel="alternate" type="application/rss+xml" title="Halal Tech Daily" href="/feed.xml">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "NewsArticle",
+  "headline": "Halal Tech Daily — {{ date_str }}",
+  "description": "Read our archived newsletter edition from {{ date_str }} — The Ethical Tech Briefing.",
+  "datePublished": "{{ date_str }}",
+  "author": {
+    "@type": "Organization",
+    "name": "Halal Tech Daily"
+  },
+  "publisher": {
+    "@type": "Organization",
+    "name": "Halal Tech Daily",
+    "logo": {
+      "@type": "ImageObject",
+      "url": "https://halaltechdaily.xyz/static/logo.png"
+    }
+  }
+}
+</script>
 <title>{{ date_str }} — Halal Tech Daily Archive</title>
 <script>(function(){try{var t=localStorage.getItem('htd-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();</script>
 <link rel="stylesheet" href="/static/style.css?v=40">
 <script src="/static/theme.js" defer></script>
+<style>
+    .share-edition { margin: 28px 0; padding: 18px 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); text-align: center; }
+    .share-edition .share-label { font-size: 13px; color: var(--muted); margin-bottom: 12px; }
+    .share-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+    .share-btn { font-size: 13px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; text-decoration: none; display: inline-block; }
+    .share-btn:hover { border-color: var(--accent); color: var(--accent); }
+</style>
 </head>
 <body>
 <div class="container">
@@ -31,11 +71,40 @@
 {{ newsletter.html_content | safe }}
 </div>
 
+{% set share_url = "https://halaltechdaily.xyz/archive/" ~ (date_str | replace(' ', '-') | replace(',', '')) %}
+{% set share_text = date_str ~ " — Halal Tech Daily" %}
+<div class="share-edition">
+    <div class="share-label">Enjoyed this edition? Share it and help others find us.</div>
+    <div class="share-actions">
+        <button type="button" class="share-btn" id="copy-link-btn" onclick="copyEditionLink()">Copy link</button>
+        <a class="share-btn" href="https://twitter.com/intent/tweet?text={{ share_text | urlencode }}&amp;url={{ share_url | urlencode }}" target="_blank" rel="noopener">Share on X</a>
+        <a class="share-btn" href="https://www.linkedin.com/sharing/share-offsite/?url={{ share_url | urlencode }}" target="_blank" rel="noopener">Share on LinkedIn</a>
+    </div>
+</div>
+
 <div class="footer">
     <p>No crypto, no gambling, no noise. <a href="/">halaltechdaily.xyz</a></p>
 </div>
 
 </div>
 <a class="support-float" href="{{ support_url }}" rel="noopener">Support us</a>
+<script>
+function copyEditionLink() {
+    var link = document.querySelector('link[rel="canonical"]');
+    var url = link ? link.href : window.location.href;
+    var btn = document.getElementById('copy-link-btn');
+    function done() {
+        if (!btn) return;
+        var old = btn.textContent;
+        btn.textContent = 'Copied!';
+        setTimeout(function () { btn.textContent = old; }, 1500);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).then(done).catch(function () { window.prompt('Copy this link:', url); });
+    } else {
+        window.prompt('Copy this link:', url);
+    }
+}
+</script>
 </body>
 </html>

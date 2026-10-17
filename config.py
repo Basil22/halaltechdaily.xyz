@@ -27,3 +27,8 @@ UPI_ID = os.environ.get("UPI_ID", "")
 UPI_PAYEE_NAME = os.environ.get("UPI_PAYEE_NAME", "Halal Tech Daily")
 SUPPORT_QR_SECRET = os.environ.get("SUPPORT_QR_SECRET", "dev-only-secret-change-in-prod")
 SUPPORT_QR_PATH = os.environ.get("SUPPORT_QR_PATH", "private/Paytm QR Code.jpeg")
+
+# Pepper used to hash RSS-reader IPs before they are stored. Raw IPs are never
+# persisted; the hash only needs to stay stable across restarts to count unique
+# readers. Override in production with a long random value.
+RSS_TRACKING_SALT = os.environ.get("RSS_TRACKING_SALT", "htd-rss-tracking-salt")

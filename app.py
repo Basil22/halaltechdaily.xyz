@@ -1,29 +1,33 @@
 import sys
 import hashlib
 import time
-import hmac
 import secrets
 import html as html_m
 from datetime import datetime, timedelta
+from email.utils import formatdate
 from functools import wraps
-from flask import Flask, request, jsonify, render_template, Response, redirect, send_file
+from flask import Flask, request, jsonify, render_template, Response, redirect
 import requests
 import os
 
-from config import (RESEND_API_KEY, FROM_EMAIL, DOMAIN, ADMIN_TELEGRAM_BOT_TOKEN, 
+from config import (DOMAIN, ADMIN_TELEGRAM_BOT_TOKEN, 
                     ADMIN_TELEGRAM_CHAT_ID, TELEGRAM_WEBHOOK_SECRET, SUPPORT_URL, 
-                    PAYPAL_URL, UPI_ID, UPI_PAYEE_NAME, SUPPORT_QR_SECRET, SUPPORT_QR_PATH,
+                    PAYPAL_URL, UPI_ID, UPI_PAYEE_NAME, SUPPORT_QR_PATH,
                     APP_VERSION)
 from db import (
     init_db, get_db, insert_subscriber, get_subscriber_by_email,
-    confirm_subscriber, delete_subscriber, delete_subscriber_by_token, get_subscriber_count,
-    get_all_subscribers,
+    confirm_subscriber, unsubscribe_subscriber, get_subscriber_count,
+    get_subscribers_filtered, get_filtered_subscriber_counts, get_signup_counts_by_month,
+    mark_preferences_updated,
+    get_subscriber_by_id, was_recently_sent,
+    get_default_preference_count,
     set_default_preferences, get_preferences, update_preference,
     add_custom_source,
     init_flagged_items_table, add_flagged_item, get_flagged_items,
     review_flagged_item,
     get_pending_community_sources, review_community_source,
     get_archive_newsletters, get_archived_newsletter,
+    get_archive_dates_matching_keywords,
     get_subscriber_region_counts, REGIONS, get_newsletter_send_report,
     get_all_sources, get_all_active_sources, admin_add_source, disable_source, enable_source,
     delete_source, clear_disabled_sources,
@@ -33,11 +37,14 @@ from db import (
     save_feedback, get_all_feedback, get_feedback_counts, update_feedback_status,
     get_setting, set_setting, get_hadiths, add_hadith, edit_hadith, delete_hadith,
     clear_unconfirmed_subscribers, update_source_fetch_limit, update_admin_user,
-    get_subscriber_count, get_unconfirmed_count,
-    update_subscriber_token,
+    get_unconfirmed_count,
+    get_unsubscribed_subscribers, delete_unsubscribed_subscriber,
+    update_subscriber_token, log_notification,
+    log_rss_hit, get_rss_stats,
 )
 from admin_auth import require_role, hash_password
 from prefs_layout import get_layout, get_visible_layout, save_layout
+from emails import build_confirmation_email, send_email
 
 app = Flask(__name__, template_folder="templates")
 app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0  # No caching for development
@@ -71,14 +78,21 @@ def add_cache_headers(response):
     return response
 
 
-def send_email(to, subject, html):
-    resp = requests.post(
-        "https://api.resend.com/emails",
-        headers={"Authorization": f"Bearer {RESEND_API_KEY}", "Content-Type": "application/json"},
-        json={"from": f"Halal Tech Daily <{FROM_EMAIL}>", "to": [to], "subject": subject, "html": html},
-    )
-    print(f"Resend response: {resp.status_code} {resp.text}")
-    return resp.ok
+def send_confirmation_email(email, token, subscriber_id=None):
+    """Send the double opt-in confirmation email and log the attempt.
+
+    Single source of truth for the confirmation email: both the public subscribe
+    flow (new + existing-unconfirmed) and the admin "resend confirmation" action
+    call this. Logging failures must never break a signup, so they are swallowed.
+    """
+    subject, html = build_confirmation_email(token)
+    ok = send_email(email, subject, html)
+    try:
+        log_notification(email, "confirmation", subscriber_id=subscriber_id,
+                         subject=subject, status="sent" if ok else "failed")
+    except Exception as exc:
+        print(f"⚠ Could not log confirmation notification: {exc}")
+    return ok
 
 
 def _subscriber_from_token(token):
@@ -220,6 +234,12 @@ def support():
     return render_template("support.html", paypal_url=PAYPAL_URL, upi_id=UPI_ID, upi_payee_name=UPI_PAYEE_NAME)
 
 
+@app.route("/what-is-halal")
+def what_is_halal():
+    """Editorial-standards page, doubling as the RSS + privacy explainer."""
+    return render_template("what_is_halal.html")
+
+
 @app.route("/api/support/upi-qr/reveal", methods=["POST"])
 @require_same_origin
 def api_support_upi_reveal():
@@ -305,16 +325,12 @@ def subscribe():
                 f"<p>If you didn't request this, you can safely ignore this email.</p>")
         else:
             # Resend confirmation using existing token
-            send_email(email, "Confirm your Halal Tech Daily subscription",
-                f"<p>Click to confirm: <a href='https://{DOMAIN}/confirm?token={existing['token']}'>halaltechdaily.xyz/confirm</a></p>"
-                f"<p>If you didn't request this, ignore this email.</p>")
+            send_confirmation_email(email, existing["token"], existing["id"])
         return jsonify(reply), 200
 
     token = hashlib.sha256(f"{email}{time.time()}{__import__('os').urandom(8).hex()}".encode()).hexdigest()
     insert_subscriber(email, token, region=region, frequency=frequency)
-    send_email(email, "Confirm your Halal Tech Daily subscription",
-        f"<p>Click to confirm: <a href='https://{DOMAIN}/confirm?token={token}'>halaltechdaily.xyz/confirm</a></p>"
-        f"<p>If you didn't request this, ignore this email.</p>")
+    send_confirmation_email(email, token)
     return jsonify(reply), 200
 
 
@@ -351,7 +367,10 @@ def unsubscribe():
 def api_unsubscribe():
     data = request.form if request.form else (request.get_json(silent=True) or {})
     token = (data.get("token") or "").strip()
-    if not token or delete_subscriber_by_token(token) == 0:
+    reason = (data.get("reason") or "").strip()[:300]
+    # Snapshot the subscriber into unsubscribed_subscribers, then delete the
+    # live row (all in one transaction) so the unsubscribe is not lost.
+    if not token or unsubscribe_subscriber(token, reason=reason or None) is None:
         return jsonify({"message": "That unsubscribe link is invalid or has already been used."}), 400
     return render_template("unsubscribed.html")
 
@@ -389,6 +408,53 @@ def api_feedback():
     return jsonify({"message": "Feedback submitted. Thank you for helping us improve!"}), 200
 
 
+# 1x1 fully-transparent GIF used as the RSS read-tracking pixel.
+TRANSPARENT_GIF = (
+    b"\x47\x49\x46\x38\x39\x61\x01\x00\x01\x00\x80\x00\x00\xff\xff\xff\x00\x00\x00"
+    b"\x21\xf9\x04\x01\x00\x00\x00\x00\x2c\x00\x00\x00\x00\x01\x00\x01\x00\x00"
+    b"\x02\x02\x44\x01\x00\x3b"
+)
+
+# Cap the number of editions in the feed (newest first) so it never grows
+# unbounded. It still carries each edition's full content, so it is kept
+# conservative.
+FEED_MAX_ITEMS = 50
+
+
+@app.route("/feed.xml")
+def feed():
+    """RSS 2.0 feed of every archived edition, with the full edition content.
+
+    Full HTML is embedded in <content:encoded> so feed readers such as Outlook
+    render the whole newsletter rather than a teaser. A per-edition tracking
+    pixel is appended so reads can be counted (see /api/rss/track).
+    """
+    editions = []
+    for n in get_archive_newsletters()[:FEED_MAX_ITEMS]:
+        clean = _archive_display_date(n["date"])
+        if not clean:
+            continue
+        edition = get_archived_newsletter(clean)
+        if not edition:
+            continue
+        slug = clean.replace(" ", "-").replace(",", "")
+        content = _email_body_inner(edition["html_content"]) or ""
+        pixel = (
+            '<img src="https://halaltechdaily.xyz/api/rss/track?date=' + slug
+            + '" width="1" height="1" alt="" style="display:none;border:0;" />'
+        )
+        created = n.get("created_at") or 0
+        editions.append({
+            "title_date": clean,
+            "slug": slug,
+            "content": content + pixel,
+            "pubdate": formatdate(created, usegmt=True),
+        })
+    xml = render_template("feed.xml", editions=editions,
+                          last_build=formatdate(usegmt=True))
+    return Response(xml, mimetype="application/rss+xml")
+
+
 @app.route("/robots.txt")
 def robots():
     return Response(
@@ -398,30 +464,121 @@ def robots():
         "Disallow: /confirm\n"
         "Disallow: /unsubscribe\n"
         "Disallow: /preferences\n"
-        "Disallow: /feedback\n",
+        "Disallow: /feedback\n"
+        "Allow: /feed.xml\n"
+        "Sitemap: https://halaltechdaily.xyz/sitemap.xml\n",
         mimetype="text/plain",
     )
+
+
+@app.route("/api/rss/track")
+def api_rss_track():
+    """Record one RSS item read (a hit on the feed's 1x1 tracking pixel).
+
+    RSS readers fetch this like any image when an item is opened. The reader's
+    IP is hashed before storage (see db.log_rss_hit); no raw IP is kept.
+    """
+    date_slug = (request.args.get("date") or "").strip()[:40]
+    try:
+        log_rss_hit(date_slug, _client_ip(), request.headers.get("User-Agent", ""))
+    except Exception:
+        pass
+    resp = Response(TRANSPARENT_GIF, mimetype="image/gif")
+    resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    return resp
+
+def _archive_display_date(date_raw):
+    """Normalize a stored edition date to 'Month DD, YYYY', or None if unparseable.
+
+    Stored dates are usually 'September 19, 2026' but older rows may carry a
+    legacy 'Friday, June 05, 2026' day-name prefix.
+    """
+    for fmt in ("%B %d, %Y", "%A, %B %d, %Y"):
+        try:
+            return datetime.strptime(date_raw, fmt).strftime("%B %d, %Y")
+        except (ValueError, TypeError):
+            continue
+    return None
+
+
+@app.route("/sitemap.xml")
+def sitemap():
+    """Dynamic sitemap: static pages + hubs + every archived edition.
+
+    Editions are the site's primary content, so each one is listed (with a
+    lastmod) to give crawlers the full set of indexable URLs.
+    """
+    editions = []
+    seen = set()
+    for n in get_archive_newsletters():
+        clean = _archive_display_date(n["date"])
+        if not clean or clean in seen:
+            continue
+        seen.add(clean)
+        created = n.get("created_at")
+        editions.append({
+            "date": clean,
+            "lastmod": time.strftime("%Y-%m-%d", time.gmtime(created)) if created else None,
+        })
+    xml = render_template("sitemap.xml", editions=editions)
+    return Response(xml, mimetype="application/xml")
 
 
 @app.route("/admin")
 @require_role("viewer")
 def admin():
     from admin_auth import get_current_admin
+    from urllib.parse import urlencode
+    from db import FREQUENCIES
     user = get_current_admin()
     role = user["role"] if user else "viewer"
-    
-    rows = get_all_subscribers()
-    confirmed_count = sum(1 for r in rows if r["confirmed"] == 1)
-    pending_count = sum(1 for r in rows if r["confirmed"] == 0)
-    total = len(rows)
 
-    # Region breakdown
+    # ── Read + validate filters ─────────────────────────────────────────
+    region_filter = request.args.get("region", "").strip()
+    if region_filter not in REGIONS:
+        region_filter = ""
+    freq_filter = request.args.get("frequency", "").strip()
+    if freq_filter not in FREQUENCIES:
+        freq_filter = ""
+    pref_filter = request.args.get("preferences", "").strip()
+    if pref_filter not in ("default", "custom"):
+        pref_filter = ""
+    q_filter = request.args.get("q", "").strip()[:120]
+    date_from_str = request.args.get("from", "").strip()
+    date_to_str = request.args.get("to", "").strip()
+
+    def _parse_day(value, end_of_day=False):
+        try:
+            parsed = datetime.strptime(value, "%Y-%m-%d")
+        except (ValueError, TypeError):
+            return None
+        ts = int(parsed.timestamp())
+        return ts + 86399 if end_of_day else ts
+
+    # If the user picked an inverted range, swap the raw strings so both dates
+    # are interpreted against the correct day boundary.
+    if date_from_str and date_to_str and date_from_str > date_to_str:
+        date_from_str, date_to_str = date_to_str, date_from_str
+    date_from = _parse_day(date_from_str)
+    date_to = _parse_day(date_to_str, end_of_day=True)
+
+    filters = dict(region=region_filter or None, frequency=freq_filter or None,
+                   preferences=pref_filter or None, q=q_filter or None,
+                   date_from=date_from, date_to=date_to)
+
+    rows = get_subscribers_filtered(**filters)
+    counts = get_filtered_subscriber_counts(**filters)
+    confirmed_count = counts["confirmed"]
+    pending_count = counts["pending"]
+    total = counts["total"]
+
+    # Region breakdown (always overall, not affected by the current filters)
     region_counts = get_subscriber_region_counts()
     region_stats_html = ""
     for region in REGIONS:
         count = region_counts.get(region, 0)
         if count > 0:
-            region_stats_html += f'<div class="stat-box"><div class="number">{count}</div><div class="label">{region}</div></div>'
+            region_stats_html += f'<div class="stat-box"><div class="number">{count}</div><div class="label">{html_m.escape(region)}</div></div>'
 
     def redact_email(email):
         """Mask an email in the subscriber list. Every role sees masked emails
@@ -432,26 +589,64 @@ def admin():
             return email
         return f"{parts[0][0]}***@{parts[1]}"
 
-    # Subscriber tables with serial numbers (not user IDs)
-    confirmed_rows_html = ""
-    pending_rows_html = ""
+    def pref_status(row):
+        """'Custom' once the subscriber has ever saved preferences, else 'Default'."""
+        return "Custom" if row.get("preferences_updated_at") else "Default"
+
+    # Subscriber rows as structured dicts (template loops over these).
+    confirmed_rows = []
+    pending_rows = []
     confirmed_serial = 0
     pending_serial = 0
     for r in rows:
         created = datetime.fromtimestamp(r["created_at"]).strftime("%Y-%m-%d %H:%M") if r["created_at"] else "-"
-        region = r["region"] or "—"
-        email = r["email"]
-        redacted = redact_email(email)
-        
-        email_td = f'<td class="email-cell" data-email="{html_m.escape(email)}">{html_m.escape(redacted)}</td>'
-
+        entry = {
+            "id": r["id"],
+            "email": r["email"],
+            "redacted": redact_email(r["email"]),
+            "region": r["region"] or "—",
+            "frequency": r["frequency"] or "daily",
+            "pref_status": pref_status(r),
+            "created": created,
+        }
         if r["confirmed"] == 1:
             confirmed_serial += 1
-            confirmed_at = datetime.fromtimestamp(r["confirmed_at"]).strftime("%Y-%m-%d %H:%M") if r["confirmed_at"] else "-"
-            confirmed_rows_html += f"<tr><td>{confirmed_serial}</td>{email_td}<td>{region}</td><td>{created}</td><td>{confirmed_at}</td></tr>"
+            entry["serial"] = confirmed_serial
+            entry["confirmed_at"] = datetime.fromtimestamp(r["confirmed_at"]).strftime("%Y-%m-%d %H:%M") if r["confirmed_at"] else "-"
+            confirmed_rows.append(entry)
         else:
             pending_serial += 1
-            pending_rows_html += f"<tr><td>{pending_serial}</td>{email_td}<td>{region}</td><td>{created}</td></tr>"
+            entry["serial"] = pending_serial
+            pending_rows.append(entry)
+
+    # Monthly signups (always overall)
+    monthly_signups = get_signup_counts_by_month(12)
+
+    # Quick date-range presets that keep the other filters intact.
+    def _preset(extra):
+        params = {}
+        if region_filter:
+            params["region"] = region_filter
+        if freq_filter:
+            params["frequency"] = freq_filter
+        if pref_filter:
+            params["preferences"] = pref_filter
+        if q_filter:
+            params["q"] = q_filter
+        params.update(extra)
+        return "/admin" + ("?" + urlencode(params) if params else "")
+
+    today = datetime.now()
+    presets = [
+        {"label": "Last 7 days", "url": _preset({"from": (today - timedelta(days=6)).strftime("%Y-%m-%d"), "to": today.strftime("%Y-%m-%d")})},
+        {"label": "Last 30 days", "url": _preset({"from": (today - timedelta(days=29)).strftime("%Y-%m-%d"), "to": today.strftime("%Y-%m-%d")})},
+        {"label": "This month", "url": _preset({"from": today.replace(day=1).strftime("%Y-%m-%d"), "to": today.strftime("%Y-%m-%d")})},
+        {"label": "This year", "url": _preset({"from": today.replace(month=1, day=1).strftime("%Y-%m-%d"), "to": today.strftime("%Y-%m-%d")})},
+        {"label": "All time", "url": _preset({})},
+    ]
+
+    has_filters = bool(region_filter or freq_filter or pref_filter or q_filter
+                       or date_from_str or date_to_str)
 
     # Source stats
     all_sources = get_all_sources()
@@ -461,10 +656,25 @@ def admin():
     return render_template("admin.html",
         role=role,
         confirmed=confirmed_count, pending=pending_count, total=total,
-        confirmed_rows=confirmed_rows_html, pending_rows=pending_rows_html,
+        confirmed_rows=confirmed_rows, pending_rows=pending_rows,
         region_stats=region_stats_html,
+        monthly_signups=monthly_signups,
         active_sources=active_sources,
-        pending_sources=pending_sources)
+        pending_sources=pending_sources,
+        regions=REGIONS,
+        frequencies=["daily", "every_2_days", "weekly", "monthly"],
+        filters={"region": region_filter, "frequency": freq_filter,
+                 "preferences": pref_filter, "q": q_filter,
+                 "from": date_from_str, "to": date_to_str},
+        presets=presets,
+        has_filters=has_filters)
+
+
+@app.route("/admin/rss")
+@require_role("viewer")
+def admin_rss():
+    """RSS read stats: totals plus a per-edition breakdown."""
+    return render_template("admin_rss.html", stats=get_rss_stats())
 
 
 @app.route("/admin/sources")
@@ -732,13 +942,60 @@ def admin_feedback_review(feedback_id):
     return redirect("/admin/feedback")
 
 
+# Evergreen "Hub" themes for the archive. Each hub maps to a set of keywords
+# that are matched (case-insensitively) against an edition's stored HTML.
+# Keep keywords specific to avoid false positives from generic substrings.
+ARCHIVE_HUBS = [
+    {"key": "ai", "label": "AI & Agents",
+     "keywords": ["OpenAI", "Anthropic", "ChatGPT", "LLM", "artificial intelligence",
+                  "machine learning", "AI agent"]},
+    {"key": "startups", "label": "Startups & Funding",
+     "keywords": ["funding", "Series A", "Series B", "raises", "acquisition",
+                  "IPO", "valuation"]},
+    {"key": "devtools", "label": "Dev Tools & Engineering",
+     "keywords": ["open source", "GitHub", "developer", "framework",
+                  "Kubernetes", "API"]},
+    {"key": "security", "label": "Security",
+     "keywords": ["security", "vulnerability", "breach", "malware",
+                  "ransomware", "exploit"]},
+    {"key": "bigtech", "label": "Big Tech",
+     "keywords": ["Google", "Microsoft", "Apple", "Meta", "Nvidia", "Amazon"]},
+    {"key": "cloud", "label": "Cloud & Infrastructure",
+     "keywords": ["cloud", "AWS", "Azure", "serverless", "datacenter"]},
+]
+
+
+def _hub_for_key(key):
+    """Return the Hub definition for a key, or None when not a known hub."""
+    if not key:
+        return None
+    for h in ARCHIVE_HUBS:
+        if h["key"] == key:
+            return h
+    return None
+
+
 @app.route("/archive")
 def archive_listing():
-    """Archive page — list all past newsletter editions grouped by month/year."""
+    """Archive page — list all past newsletter editions grouped by month/year.
+
+    Supports an optional ``?topic=<hub-key>`` filter that turns the archive
+    into an evergreen "Hub" view for a recurring theme (e.g. AI, Security).
+    With no topic the page behaves exactly as before.
+    """
     newsletters = get_archive_newsletters()
+
+    # Optional Hub filter. Server-rendered so hub URLs are crawlable.
+    topic_key = request.args.get("topic", "").strip().lower()
+    hub = _hub_for_key(topic_key)
+    if hub:
+        matching_dates = get_archive_dates_matching_keywords(hub["keywords"])
+        newsletters = [n for n in newsletters if n["date"] in matching_dates]
+
     # Group by year-month
     from collections import defaultdict
     grouped = defaultdict(list)
+    date_tree = defaultdict(set)
     for n in newsletters:
         # date format: "June 05, 2026" (preferred) or "Friday, June 05, 2026" (legacy)
         date_raw = n["date"]
@@ -752,12 +1009,72 @@ def archive_listing():
             except ValueError:
                 key = date_raw
                 grouped[key].append(n)
+                date_tree[key[:4]].add(key)
                 continue
-        key = dt.strftime("%B %Y")  # e.g. "June 2026"
+        year = dt.strftime("%Y")
+        month = dt.strftime("%B")
+        key = f"{month} {year}"
+        date_tree[year].add(month)
+        
         # Store a clean display date (without day name) for the template
         n["date"] = dt.strftime("%B %d, %Y")
         grouped[key].append(n)
-    return render_template("archive.html", grouped=grouped, total=len(newsletters))
+    
+    # Sort the tree
+    sorted_date_tree = {y: sorted(list(months), key=lambda m: datetime.strptime(m, "%B"), reverse=True) 
+                       for y, months in sorted(date_tree.items(), reverse=True)}
+
+    return render_template("archive.html", grouped=grouped, total=len(newsletters),
+                           date_tree=sorted_date_tree, hubs=ARCHIVE_HUBS, hub=hub)
+
+
+@app.route("/api/archive/search")
+def api_archive_search():
+    query = request.args.get("q", "").strip()
+    month_year = request.args.get("month_year", "").strip() # Format: "September 2026"
+    topic = request.args.get("topic", "").strip().lower()
+    
+    conn = get_db()
+    
+    sql = "SELECT date, article_count FROM newsletter_archive WHERE 1=1"
+    params = []
+    
+    if month_year:
+        # Stored dates look like "September 19, 2026" (or legacy
+        # "Friday, June 05, 2026"), so matching a plain "September 2026"
+        # suffix never hits. Allow anything between the month and the year.
+        pattern = "%" + "%".join(month_year.split()) + "%"
+        sql += " AND date LIKE ?"
+        params.append(pattern)
+    
+    # Hub filter: match any of the hub's keywords against the stored HTML.
+    hub = _hub_for_key(topic)
+    if hub:
+        clause = " OR ".join("html_content LIKE ?" for _ in hub["keywords"])
+        sql += f" AND ({clause})"
+        params.extend(f"%{kw}%" for kw in hub["keywords"])
+        
+    if query:
+        # Search in the full HTML content
+        sql += " AND html_content LIKE ?"
+        params.append(f"%{query}%")
+        
+    sql += " ORDER BY date DESC"
+    
+    rows = conn.execute(sql, params).fetchall()
+    conn.close()
+    
+    results = []
+    for r in rows:
+        results.append({
+            "date": r["date"],
+            "article_count": r["article_count"]
+        })
+        
+    return jsonify({"results": results})
+
+
+
 
 
 def _email_body_inner(html):
@@ -789,20 +1106,21 @@ def archive_detail(date_str):
             date_formatted = date_str.replace("-", " ").replace(",", "")
             newsletter = get_archived_newsletter(date_formatted)
             if not newsletter:
-                return render_template("archive.html", grouped={}, total=0, error="Edition not found."), 404
+                return render_template("archive.html", grouped={}, total=0,
+                                       error="Edition not found.", date_tree={},
+                                       hubs=ARCHIVE_HUBS, hub=None), 404
             newsletter = dict(newsletter)
             newsletter["html_content"] = _email_body_inner(newsletter["html_content"])
             return render_template("archive_detail.html", newsletter=newsletter, date_str=date_formatted)
     date_formatted = dt.strftime("%B %d, %Y")
     newsletter = get_archived_newsletter(date_formatted)
     if not newsletter:
-        return render_template("archive.html", grouped={}, total=0, error="Edition not found."), 404
+        return render_template("archive.html", grouped={}, total=0,
+                               error="Edition not found.", date_tree={},
+                               hubs=ARCHIVE_HUBS, hub=None), 404
     newsletter = dict(newsletter)
     newsletter["html_content"] = _email_body_inner(newsletter["html_content"])
     return render_template("archive_detail.html", newsletter=newsletter, date_str=date_formatted)
-
-
-
 
 
 @app.route("/preview")
@@ -896,12 +1214,15 @@ def api_update_preferences():
     sub_id = row["id"]
     sub_email = row["email"]
 
+    changed = False
+
     # Handle region update separately
     new_region = data.get("region")
     if new_region:
         from db import REGIONS, update_subscriber_region
         if new_region in REGIONS:
             update_subscriber_region(sub_email, new_region)
+            changed = True
 
     # Handle frequency update separately (single value, not a changes[] toggle)
     new_frequency = data.get("frequency")
@@ -909,9 +1230,16 @@ def api_update_preferences():
         from db import FREQUENCIES, update_subscriber_frequency
         if new_frequency in FREQUENCIES:
             update_subscriber_frequency(sub_email, new_frequency)
+            changed = True
 
     for ch in changes:
         update_preference(sub_id, ch["type"], ch["key"], ch["enabled"])
+        changed = True
+
+    # Saving anything moves the subscriber out of the "Default" preferences
+    # bucket and cancels any pending default-preferences reminder.
+    if changed:
+        mark_preferences_updated(sub_id)
 
     return jsonify({"message": "Preferences saved!"})
 
@@ -1281,6 +1609,13 @@ def admin_config():
         "support_text": get_setting("support_text") or "If this brings you benefit, consider supporting us.",
         "support_button_text": get_setting("support_button_text") or "Support us",
         "support_url": get_setting("support_url") or SUPPORT_URL,
+        "user_notify_active": get_setting("user_notify_active") or "0",
+        "user_notify_title": get_setting("user_notify_title") or "Update your preferences",
+        "user_notify_message": get_setting("user_notify_message") or "",
+        "user_notify_link": get_setting("user_notify_link") or "/preferences",
+        "user_notify_link_text": get_setting("user_notify_link_text") or "Update my preferences",
+        "user_notify_expiry": get_setting("user_notify_expiry") or "",
+        "user_notify_color": get_setting("user_notify_color") or "plum",
     }
     hadiths = get_hadiths()
     sources = get_all_sources()
@@ -1293,7 +1628,117 @@ def admin_config():
                            banner_colors=BANNER_COLORS,
                            layout_cards=get_layout(),
                            confirmed_count=get_subscriber_count(),
-                           unconfirmed_count=get_unconfirmed_count())
+                           unconfirmed_count=get_unconfirmed_count(),
+                           default_prefs_count=get_default_preference_count())
+
+
+@app.route("/admin/unsubscribed")
+@require_role("moderator")
+def admin_unsubscribed():
+    """Unsubscribe history: search/filter, CSV export, and re-engagement."""
+    from admin_auth import get_current_admin
+
+    user = get_current_admin()
+    role = user["role"] if user else "moderator"
+
+    q_filter = request.args.get("q", "").strip()[:120]
+    region_filter = request.args.get("region", "").strip()
+
+    records = get_unsubscribed_subscribers()
+
+    def matches(r):
+        if region_filter and (r.get("region") or "") != region_filter:
+            return False
+        if q_filter:
+            hay = " ".join(
+                str(r.get(k) or "") for k in ("email", "name", "region", "reason")
+            ).lower()
+            if q_filter.lower() not in hay:
+                return False
+        return True
+
+    now = time.time()
+    window = 30 * 86400
+
+    def fmt(ts):
+        return datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M") if ts else "—"
+
+    rows = []
+    for r in records:
+        if not matches(r):
+            continue
+        rows.append({
+            "id": r["id"],
+            "email": r.get("email") or "",
+            "name": r.get("name") or "—",
+            "region": r.get("region") or "—",
+            "frequency": (r.get("frequency") or "").replace("_", " ") or "—",
+            "reason": (r.get("reason") or "").strip(),
+            "emails_received": r.get("emails_received") or 0,
+            "unsubscribed": fmt(r.get("unsubscribed_at")),
+            "opted_out": bool(r.get("do_not_contact")),
+        })
+
+    regions = sorted({(r.get("region") or "") for r in records if r.get("region")})
+    opted_out = sum(1 for r in records if r.get("do_not_contact"))
+    last30 = sum(1 for r in records
+                 if r.get("unsubscribed_at") and (now - r["unsubscribed_at"]) <= window)
+
+    return render_template(
+        "admin_unsubscribed.html",
+        role=role,
+        rows=rows,
+        total=len(records),
+        shown=len(rows),
+        opted_out=opted_out,
+        last30=last30,
+        regions=regions,
+        q=q_filter,
+        region=region_filter,
+    )
+
+
+@app.route("/admin/unsubscribed/export")
+@require_role("moderator")
+def admin_unsubscribed_export():
+    """Download the full unsubscribe history as CSV."""
+    import csv
+    import io
+
+    records = get_unsubscribed_subscribers()
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["email", "name", "region", "frequency", "unsubscribed_at",
+                     "reason", "emails_received", "reengage_opted_out"])
+    for r in records:
+        ts = r.get("unsubscribed_at")
+        writer.writerow([
+            r.get("email") or "",
+            r.get("name") or "",
+            r.get("region") or "",
+            r.get("frequency") or "",
+            datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M") if ts else "",
+            r.get("reason") or "",
+            r.get("emails_received") or 0,
+            "yes" if r.get("do_not_contact") else "no",
+        ])
+    return Response(
+        buf.getvalue(),
+        mimetype="text/csv",
+        headers={"Content-Disposition": "attachment; filename=unsubscribed_subscribers.csv"},
+    )
+
+
+@app.route("/admin/unsubscribed/delete", methods=["POST"])
+@require_role("admin")
+@require_same_origin
+def admin_unsubscribed_delete():
+    """Erase a single unsubscribe record (privacy / right-to-erasure request)."""
+    record_id = request.form.get("id")
+    if not record_id:
+        return redirect("/admin/unsubscribed?error=Missing record id.")
+    delete_unsubscribed_subscriber(record_id)
+    return redirect("/admin/unsubscribed?message=Unsubscribe record deleted.")
 
 
 @app.route("/api/admin/settings", methods=["POST"])
@@ -1310,6 +1755,9 @@ def api_admin_settings():
         "banner_link_text", "banner_expiry", "banner_color",
         "support_enabled", "support_heading", "support_text",
         "support_button_text", "support_url",
+        "user_notify_active", "user_notify_title", "user_notify_message",
+        "user_notify_link", "user_notify_link_text", "user_notify_expiry",
+        "user_notify_color",
     )
     # Per-issue article counts: validate together before writing. When only one
     # of the pair is posted, fall back to the currently stored value.
@@ -1425,6 +1873,115 @@ def api_admin_preview_status():
     """Current on-disk preview generation status (polled by the config page)."""
     import json as _json
     raw = get_setting("preview_generation") or "{}"
+    try:
+        return jsonify(_json.loads(raw))
+    except Exception:
+        return jsonify({"status": "idle", "message": ""})
+
+
+# Minimum gap between manual confirmation resends to one address, so a
+# double-click cannot fire two emails. The bulk job uses a longer window.
+RESEND_ROW_THROTTLE_SECONDS = 60
+
+
+@app.route("/api/admin/resend-confirmation", methods=["POST"])
+@require_role("moderator")
+@require_same_origin
+def api_admin_resend_confirmation():
+    """Resend the confirmation email to a single pending subscriber."""
+    data = request.json or {}
+    try:
+        subscriber_id = int(data.get("subscriber_id"))
+    except (TypeError, ValueError):
+        return jsonify({"error": "A valid subscriber_id is required."}), 400
+
+    row = get_subscriber_by_id(subscriber_id)
+    if not row:
+        return jsonify({"error": "Subscriber not found."}), 404
+    if row["confirmed"]:
+        return jsonify({"error": "This subscriber is already confirmed."}), 400
+    if was_recently_sent(row["email"], "confirmation", RESEND_ROW_THROTTLE_SECONDS):
+        return jsonify({"error": "A confirmation was just sent. Please wait a moment."}), 429
+
+    if not send_confirmation_email(row["email"], row["token"], row["id"]):
+        return jsonify({"error": "The email provider rejected the send. Please try again."}), 502
+    return jsonify({"message": "Confirmation email sent."})
+
+
+@app.route("/api/admin/resend-all-pending", methods=["POST"])
+@require_role("moderator")
+@require_same_origin
+def api_admin_resend_all_pending():
+    """Kick off a background job that resends confirmations to all pending subs."""
+    import json as _json
+    import subprocess as _subprocess
+
+    raw = get_setting("resend_all") or "{}"
+    try:
+        current = _json.loads(raw)
+    except Exception:
+        current = {}
+    if current.get("status") == "running":
+        return jsonify({"message": "A resend job is already running.", "status": "running"}), 202
+
+    total = get_unconfirmed_count()
+    set_setting("resend_all", _json.dumps({
+        "status": "running",
+        "message": "Starting...",
+        "started_at": int(time.time()),
+        "finished_at": None,
+        "total": total, "sent": 0, "skipped": 0, "failed": 0,
+    }))
+    script_path = os.path.join(os.path.dirname(__file__), "resend_confirmations.py")
+    _subprocess.Popen([sys.executable, script_path])
+    return jsonify({
+        "message": f"Resending to {total} pending subscriber(s) in the background.",
+        "status": "running",
+    }), 202
+
+
+@app.route("/api/admin/resend-status")
+@require_role("viewer")
+def api_admin_resend_status():
+    """Current bulk-resend status (polled by the dashboard)."""
+    import json as _json
+    raw = get_setting("resend_all") or "{}"
+    try:
+        return jsonify(_json.loads(raw))
+    except Exception:
+        return jsonify({"status": "idle", "message": ""})
+
+
+@app.route("/api/admin/we-miss-you/send", methods=["POST"])
+@require_role("admin")
+@require_same_origin
+def api_admin_we_miss_you_send():
+    import json as _json
+    import subprocess as _subprocess
+    raw = get_setting("we_miss_you_send") or "{}"
+    try:
+        cur = _json.loads(raw)
+    except Exception:
+        cur = {}
+    if cur.get("status") == "running":
+        return jsonify({"message": "A send is already running.", "status": "running"}), 202
+    set_setting("we_miss_you_send", _json.dumps({
+        "status": "running",
+        "message": "Starting...",
+        "started_at": int(time.time()),
+        "finished_at": None,
+        "total": 0, "sent": 0, "skipped": 0, "failed": 0,
+    }))
+    script_path = os.path.join(os.path.dirname(__file__), "send_we_miss_you.py")
+    _subprocess.Popen([sys.executable, script_path])
+    return jsonify({"message": "We-miss-you send started in the background.", "status": "running"}), 202
+
+
+@app.route("/api/admin/we-miss-you/status")
+@require_role("viewer")
+def api_admin_we_miss_you_status():
+    import json as _json
+    raw = get_setting("we_miss_you_send") or "{}"
     try:
         return jsonify(_json.loads(raw))
     except Exception:
@@ -1741,7 +2298,6 @@ def _handle_feedbacks_command(text, message):
     parts = text.strip().split()
     show_all = len(parts) > 1 and parts[1].lower() == "all"
 
-    from db import FEEDBACK_STATUSES
     counts = get_feedback_counts()
     total = sum(counts.values())
 
@@ -1791,6 +2347,23 @@ def _bot_send(bot_token, chat_id, text):
         "parse_mode": "HTML",
         "disable_web_page_preview": True,
     }, timeout=15)
+
+
+@app.route("/opt-out/reengage")
+def opt_out_reengage():
+    """Separate opt-out for 'we miss you' re-engagement emails."""
+    token = request.args.get("token", "")
+    try:
+        from db import get_confirmed_subscriber_by_token_full, set_reengage_opt_out
+        sub = get_confirmed_subscriber_by_token_full(token) if token else None
+        if sub:
+            set_reengage_opt_out(sub["email"])
+        else:
+            # If token not tied to active subscriber, still try by email in snapshot?
+            pass
+    except Exception:
+        pass
+    return render_template("success.html")
 
 
 if __name__ == "__main__":

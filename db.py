@@ -2,7 +2,8 @@ import sqlite3
 import os
 import secrets
 import time
-from config import DB_PATH
+import hashlib
+from config import DB_PATH, RSS_TRACKING_SALT
 
 
 def get_db():
@@ -54,6 +55,13 @@ def init_db():
     try:
         conn.execute("ALTER TABLE subscribers ADD COLUMN frequency TEXT DEFAULT 'daily'")
         conn.execute("UPDATE subscribers SET frequency = 'daily' WHERE frequency IS NULL")
+    except Exception:
+        pass
+    # Migration: track when a subscriber last customized their preferences.
+    # NULL = still on defaults (never saved anything). Powers the dashboard
+    # Default/Custom column + filter and the default-preferences reminder.
+    try:
+        conn.execute("ALTER TABLE subscribers ADD COLUMN preferences_updated_at INTEGER")
     except Exception:
         pass
     conn.execute("""
@@ -166,6 +174,71 @@ def init_db():
     # Migration: make sure older DBs also have the reference column
     try:
         conn.execute("ALTER TABLE hadiths ADD COLUMN reference TEXT")
+    except Exception:
+        pass
+    # Unsubscribe history: a snapshot copied out of `subscribers` right before
+    # the row is hard-deleted, so "who unsubscribed" survives the cascade wipe
+    # of preferences / custom sources / send history. Intentionally has no
+    # foreign key so it can never be cascade-deleted.
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS unsubscribed_subscribers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email TEXT NOT NULL,
+            name TEXT,
+            region TEXT,
+            frequency TEXT,
+            created_at INTEGER,
+            confirmed_at INTEGER,
+            unsubscribed_at INTEGER NOT NULL,
+            reason TEXT,
+            emails_received INTEGER DEFAULT 0
+        )
+    """)
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_unsub_email ON unsubscribed_subscribers(email)"
+    )
+    # Add do_not_contact to unsubscribed_subscribers (separate re-engagement opt-out)
+    try:
+        conn.execute("ALTER TABLE unsubscribed_subscribers ADD COLUMN do_not_contact INTEGER DEFAULT 0")
+    except Exception:
+        pass
+    # Outbound transactional-email log (confirmation, reminders, announcements).
+    # `subscriber_id` is not a foreign key: the log must outlive the subscriber.
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS notifications (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            subscriber_id INTEGER,
+            email TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            subject TEXT,
+            status TEXT DEFAULT 'queued',
+            error_message TEXT,
+            created_at INTEGER NOT NULL,
+            sent_at INTEGER
+        )
+    """)
+    # RSS read tracking. Each hit on the 1x1 pixel embedded in a feed item is
+    # logged here. IPs are stored only as a salted hash (never raw) so unique
+    # readers can be counted without keeping personal data.
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS rss_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            date TEXT,
+            ip_hash TEXT,
+            user_agent TEXT,
+            created_at INTEGER NOT NULL
+        )
+    """)
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_rss_logs_date ON rss_logs(date)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_rss_logs_created ON rss_logs(created_at)"
+    )
+
+    # Add do_not_contact flag to subscribers (re-engagement opt-out)
+    try:
+        conn.execute("ALTER TABLE subscribers ADD COLUMN do_not_contact INTEGER DEFAULT 0")
     except Exception:
         pass
 
@@ -315,6 +388,17 @@ def get_confirmed_subscribers():
     return [r["email"] for r in rows]
 
 
+def get_default_preference_count():
+    """Count confirmed subscribers still on default preferences (never saved)."""
+    conn = get_db()
+    count = conn.execute(
+        "SELECT COUNT(*) AS c FROM subscribers "
+        "WHERE confirmed = 1 AND preferences_updated_at IS NULL"
+    ).fetchone()["c"]
+    conn.close()
+    return count
+
+
 def get_subscriber_count():
     conn = get_db()
     count = conn.execute("SELECT COUNT(*) as c FROM subscribers WHERE confirmed = 1").fetchone()["c"]
@@ -327,6 +411,27 @@ def get_unconfirmed_count():
     count = conn.execute("SELECT COUNT(*) as c FROM subscribers WHERE confirmed = 0").fetchone()["c"]
     conn.close()
     return count
+
+
+def get_pending_subscribers():
+    """Return pending (unconfirmed) subscribers with the fields needed to
+    resend a confirmation: id, email, token, region, frequency, created_at."""
+    conn = get_db()
+    rows = conn.execute(
+        "SELECT id, email, token, region, frequency, created_at FROM subscribers "
+        "WHERE confirmed = 0 ORDER BY id DESC"
+    ).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def get_subscriber_by_id(subscriber_id):
+    conn = get_db()
+    row = conn.execute(
+        "SELECT * FROM subscribers WHERE id = ?", (subscriber_id,)
+    ).fetchone()
+    conn.close()
+    return row
 
 
 def get_subscriber_region_counts():
@@ -346,6 +451,108 @@ def get_all_subscribers():
     ).fetchall()
     conn.close()
     return rows
+
+
+def _subscriber_filter_clause(region=None, date_from=None, date_to=None,
+                              frequency=None, preferences=None, q=None):
+    """Build a shared WHERE fragment + params for the dashboard filters.
+
+    date_from/date_to are inclusive epoch seconds. `preferences` accepts
+    'default' (never customized) or 'custom'. Returns (where_sql, params).
+    """
+    clauses = []
+    params = []
+    if region:
+        clauses.append("region = ?")
+        params.append(region)
+    if frequency:
+        clauses.append("frequency = ?")
+        params.append(frequency)
+    if preferences == "default":
+        clauses.append("preferences_updated_at IS NULL")
+    elif preferences == "custom":
+        clauses.append("preferences_updated_at IS NOT NULL")
+    if date_from is not None:
+        clauses.append("created_at >= ?")
+        params.append(int(date_from))
+    if date_to is not None:
+        clauses.append("created_at <= ?")
+        params.append(int(date_to))
+    if q:
+        clauses.append("email LIKE ?")
+        params.append(f"%{q}%")
+    where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+    return where, params
+
+
+def get_subscribers_filtered(region=None, date_from=None, date_to=None,
+                             frequency=None, preferences=None, q=None,
+                             limit=None, offset=None):
+    """Return subscriber rows matching the filters, newest first (list of dicts)."""
+    where, params = _subscriber_filter_clause(region, date_from, date_to,
+                                              frequency, preferences, q)
+    sql = (
+        "SELECT id, email, region, frequency, confirmed, created_at, "
+        "confirmed_at, preferences_updated_at FROM subscribers "
+        + where + " ORDER BY id DESC"
+    )
+    if limit is not None:
+        sql += " LIMIT ?"
+        params = params + [int(limit)]
+        if offset:
+            sql += " OFFSET ?"
+            params.append(int(offset))
+    conn = get_db()
+    rows = conn.execute(sql, params).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def get_filtered_subscriber_counts(region=None, date_from=None, date_to=None,
+                                   frequency=None, preferences=None, q=None):
+    """Return {'confirmed','pending','total'} for the current filters."""
+    where, params = _subscriber_filter_clause(region, date_from, date_to,
+                                              frequency, preferences, q)
+    conn = get_db()
+    row = conn.execute(
+        "SELECT "
+        "SUM(CASE WHEN confirmed = 1 THEN 1 ELSE 0 END) AS confirmed, "
+        "SUM(CASE WHEN confirmed = 0 THEN 1 ELSE 0 END) AS pending, "
+        "COUNT(*) AS total FROM subscribers " + where,
+        params,
+    ).fetchone()
+    conn.close()
+    return {
+        "confirmed": row["confirmed"] or 0,
+        "pending": row["pending"] or 0,
+        "total": row["total"] or 0,
+    }
+
+
+def get_signup_counts_by_month(months=12):
+    """Return [{'month': 'YYYY-MM', 'count': N}, ...] over the last N months.
+
+    Oldest first, including months with zero signups so the summary has no gaps.
+    """
+    conn = get_db()
+    rows = conn.execute(
+        "SELECT strftime('%Y-%m', datetime(created_at, 'unixepoch')) AS month, "
+        "COUNT(*) AS c FROM subscribers WHERE created_at >= ? GROUP BY month",
+        (int(time.time()) - int(months) * 31 * 86400,),
+    ).fetchall()
+    conn.close()
+    counts = {r["month"]: r["c"] for r in rows}
+
+    t = time.gmtime()
+    y, m = t.tm_year, t.tm_mon
+    keys = []
+    for _ in range(int(months)):
+        keys.append(f"{y:04d}-{m:02d}")
+        m -= 1
+        if m == 0:
+            m = 12
+            y -= 1
+    return [{"month": k, "count": counts.get(k, 0)} for k in reversed(keys)]
 
 
 def insert_subscriber(email, token, region="South Asia", frequency="daily"):
@@ -407,6 +614,227 @@ def delete_subscriber_by_token(token):
     conn.commit()
     conn.close()
     return rowcount
+
+
+# ── Unsubscribe tracking ─────────────────────────────────────────────
+
+def get_confirmed_subscriber_by_token_full(token):
+    """Return the full confirmed-subscriber row for a token, else None.
+
+    Mirrors delete_subscriber_by_token's guard (confirmed = 1) but returns the
+    whole row so the unsubscribe flow can snapshot it before deleting.
+    """
+    if not token:
+        return None
+    conn = get_db()
+    row = conn.execute(
+        "SELECT * FROM subscribers WHERE token = ? AND confirmed = 1", (token,)
+    ).fetchone()
+    conn.close()
+    return row
+
+
+def unsubscribe_subscriber(token, reason=None):
+    """Archive a confirmed subscriber, then hard-delete the live row.
+
+    The snapshot is inserted and the row deleted in a single transaction so an
+    interrupted request can never lose the unsubscribe record. Returns the
+    archived snapshot as a dict, or None when the token is invalid/already used.
+    """
+    if not token:
+        return None
+    conn = get_db()
+    try:
+        row = conn.execute(
+            "SELECT id, email, name, region, frequency, created_at, confirmed_at "
+            "FROM subscribers WHERE token = ? AND confirmed = 1",
+            (token,),
+        ).fetchone()
+        if not row:
+            return None
+        try:
+            emails_received = conn.execute(
+                "SELECT COUNT(*) AS c FROM newsletter_sends WHERE subscriber_id = ?",
+                (row["id"],),
+            ).fetchone()["c"]
+        except Exception:
+            # newsletter_sends is created lazily by the pipeline; absent on a
+            # database that has never sent an issue.
+            emails_received = 0
+        now = int(time.time())
+        conn.execute(
+            "INSERT INTO unsubscribed_subscribers "
+            "(email, name, region, frequency, created_at, confirmed_at, "
+            " unsubscribed_at, reason, emails_received) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (row["email"], row["name"], row["region"], row["frequency"],
+             row["created_at"], row["confirmed_at"], now, reason, emails_received),
+        )
+        conn.execute("DELETE FROM subscribers WHERE id = ?", (row["id"],))
+        conn.commit()
+        snapshot = dict(row)
+        snapshot["unsubscribed_at"] = now
+        snapshot["reason"] = reason
+        snapshot["emails_received"] = emails_received
+        return snapshot
+    finally:
+        conn.close()
+
+
+def get_unsubscribed_subscribers(limit=None):
+    """Return unsubscribe snapshots, newest first, as a list of dicts."""
+    conn = get_db()
+    sql = "SELECT * FROM unsubscribed_subscribers ORDER BY unsubscribed_at DESC"
+    params = ()
+    if limit:
+        sql += " LIMIT ?"
+        params = (int(limit),)
+    rows = conn.execute(sql, params).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def get_unsubscribed_count():
+    conn = get_db()
+    count = conn.execute(
+        "SELECT COUNT(*) AS c FROM unsubscribed_subscribers"
+    ).fetchone()["c"]
+    conn.close()
+    return count
+
+
+def is_email_unsubscribed(email):
+    """True if this address appears in the unsubscribe history."""
+    if not email:
+        return False
+    conn = get_db()
+    email_l = email.lower().strip() if email else ""
+    row = conn.execute(
+        "SELECT 1 FROM unsubscribed_subscribers WHERE email = ? LIMIT 1", (email_l,)
+    ).fetchone()
+    conn.close()
+    return row is not None
+
+
+def is_email_reengage_opted_out(email):
+    """True if email cannot receive 'we miss you' emails (separate opt-out)."""
+    if not email:
+        return False
+    email_l = email.lower().strip() if email else ""
+    conn = get_db()
+    row = conn.execute(
+        "SELECT do_not_contact FROM unsubscribed_subscribers WHERE email = ? ORDER BY id DESC LIMIT 1",
+        (email_l,),
+    ).fetchone()
+    conn.close()
+    if row and row["do_not_contact"]:
+        return True
+    conn = get_db()
+    s = conn.execute(
+        "SELECT do_not_contact FROM subscribers WHERE email = ?",
+        (email_l,),
+    ).fetchone()
+    conn.close()
+    return bool(s and s["do_not_contact"])
+
+
+def set_reengage_opt_out(email, opt_out=True):
+    """Set the re-engagement opt-out flag for a subscriber/unsubscribed record.
+    Opt-out is separate from normal unsubscribe.
+    """
+    if not email:
+        return False
+    email_l = email.lower().strip() if email else ""
+    affected = 0
+    conn = get_db()
+    try:
+        cur = conn.execute(
+            "UPDATE unsubscribed_subscribers SET do_not_contact = ? WHERE email = ?",
+            (1 if opt_out else 0, email_l),
+        )
+        affected += cur.rowcount
+    except Exception:
+        pass
+    try:
+        cur = conn.execute(
+            "UPDATE subscribers SET do_not_contact = ? WHERE email = ?",
+            (1 if opt_out else 0, email_l),
+        )
+        affected += cur.rowcount
+    except Exception:
+        pass
+    conn.commit()
+    conn.close()
+    return affected > 0
+
+
+def delete_unsubscribed_subscriber(unsubscribed_id):
+    """Erase a single unsubscribe record (privacy / right-to-erasure requests)."""
+    conn = get_db()
+    conn.execute(
+        "DELETE FROM unsubscribed_subscribers WHERE id = ?", (unsubscribed_id,)
+    )
+    conn.commit()
+    conn.close()
+
+
+# ── Transactional email log ──────────────────────────────────────────
+
+def log_notification(email, kind, subscriber_id=None, subject=None,
+                     status="queued", error_message=None):
+    """Record an outbound transactional email. Returns the new row id."""
+    conn = get_db()
+    now = int(time.time())
+    cur = conn.execute(
+        "INSERT INTO notifications "
+        "(subscriber_id, email, kind, subject, status, error_message, created_at, sent_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (subscriber_id, email, kind, subject, status, error_message, now,
+         now if status == "sent" else None),
+    )
+    notification_id = cur.lastrowid
+    conn.commit()
+    conn.close()
+    return notification_id
+
+
+def mark_notification_sent(notification_id):
+    conn = get_db()
+    conn.execute(
+        "UPDATE notifications SET status = 'sent', sent_at = ? WHERE id = ?",
+        (int(time.time()), notification_id),
+    )
+    conn.commit()
+    conn.close()
+
+
+def mark_notification_failed(notification_id, error=None):
+    conn = get_db()
+    conn.execute(
+        "UPDATE notifications SET status = 'failed', error_message = ? WHERE id = ?",
+        (str(error) if error else None, notification_id),
+    )
+    conn.commit()
+    conn.close()
+
+
+def was_recently_sent(email, kind, seconds):
+    """True if a *successful* email of this kind went to `email` recently.
+
+    Used to throttle resend/reminder actions so the admin button cannot be used
+    to spam a subscriber.
+    """
+    if not email:
+        return False
+    conn = get_db()
+    row = conn.execute(
+        "SELECT 1 FROM notifications "
+        "WHERE email = ? AND kind = ? AND status = 'sent' AND created_at >= ? "
+        "LIMIT 1",
+        (email, kind, int(time.time()) - int(seconds)),
+    ).fetchone()
+    conn.close()
+    return row is not None
 
 
 def rate_limit_check(key, limit, window_seconds):
@@ -568,6 +996,23 @@ def update_preference(subscriber_id, pref_type, key, enabled):
     conn.execute(
         "INSERT OR REPLACE INTO subscriber_preferences (subscriber_id, preference_type, preference_key, enabled) VALUES (?, ?, ?, ?)",
         (subscriber_id, pref_type, key, 1 if enabled else 0)
+    )
+    conn.commit()
+    conn.close()
+
+
+def mark_preferences_updated(subscriber_id):
+    """Record that a subscriber customized their preferences just now.
+
+    Sets preferences_updated_at, which moves them from the dashboard's
+    'Default' bucket to 'Custom' and stops any default-preferences reminder.
+    """
+    if not subscriber_id:
+        return
+    conn = get_db()
+    conn.execute(
+        "UPDATE subscribers SET preferences_updated_at = ? WHERE id = ?",
+        (int(time.time()), subscriber_id),
     )
     conn.commit()
     conn.close()
@@ -839,6 +1284,35 @@ def get_archive_newsletters():
     ).fetchall()
     conn.close()
     return [dict(r) for r in rows]
+
+
+def get_archive_dates_matching_keywords(keywords):
+    """Return the set of archived edition dates whose HTML contains any keyword.
+
+    Used by the archive "Hub" views to filter editions down to a recurring
+    theme. Matching is a case-insensitive LIKE per keyword (OR'd together), so
+    a broad keyword list gives a best-effort topical match without needing a
+    full tags table.
+    """
+    if not keywords:
+        return set()
+    conn = get_db()
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS newsletter_archive (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            date TEXT NOT NULL UNIQUE,
+            html_content TEXT NOT NULL,
+            article_count INTEGER DEFAULT 0,
+            created_at INTEGER NOT NULL
+        )
+    """)
+    clause = " OR ".join("html_content LIKE ?" for _ in keywords)
+    params = [f"%{kw}%" for kw in keywords]
+    rows = conn.execute(
+        f"SELECT date FROM newsletter_archive WHERE {clause}", params
+    ).fetchall()
+    conn.close()
+    return {r["date"] for r in rows}
 
 
 def get_archived_newsletter(date_str):
@@ -1252,7 +1726,9 @@ def update_feedback_status(feedback_id: int, status: str) -> bool:
         "UPDATE feedback SET status = ?, reviewed_at = ? WHERE id = ?",
         (status, int(time.time()), feedback_id),
     )
-    conn.commit()
+    affected = cur.rowcount
+    conn.close()
+    return affected > 0
 
 # ── Site Configuration ──────────────────────────────────────────────
 
@@ -1340,4 +1816,84 @@ def update_admin_user(admin_id, role, is_active):
     )
     conn.commit()
     conn.close()
+
+
+# ── RSS Read Tracking ────────────────────────────────────────────────
+
+def _ensure_rss_logs_table(conn):
+    """Create the rss_logs table on demand (older DBs may predate it)."""
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS rss_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            date TEXT,
+            ip_hash TEXT,
+            user_agent TEXT,
+            created_at INTEGER NOT NULL
+        )
+    """)
+
+
+def log_rss_hit(date, ip, user_agent=""):
+    """Record one RSS item read (a hit on the feed's tracking pixel).
+
+    The reader's IP is hashed with a server-side salt and only the hash is
+    stored, so unique readers can be counted without persisting personal data.
+    """
+    ip_hash = ""
+    if ip:
+        ip_hash = hashlib.sha256((RSS_TRACKING_SALT + ip).encode("utf-8")).hexdigest()
+    conn = get_db()
+    _ensure_rss_logs_table(conn)
+    conn.execute(
+        "INSERT INTO rss_logs (date, ip_hash, user_agent, created_at) VALUES (?, ?, ?, ?)",
+        (date or "", ip_hash, (user_agent or "")[:300], int(time.time())),
+    )
+    conn.commit()
+    conn.close()
+
+
+def get_rss_stats(days=30):
+    """Aggregate RSS read stats for the admin dashboard.
+
+    Returns total hits, unique readers (distinct hashed IPs) and a per-edition
+    breakdown for the most recent `days`-worth of activity.
+    """
+    since = int(time.time()) - days * 86400
+    conn = get_db()
+    _ensure_rss_logs_table(conn)
+    total = conn.execute("SELECT COUNT(*) FROM rss_logs").fetchone()[0]
+    unique_readers = conn.execute(
+        "SELECT COUNT(DISTINCT ip_hash) FROM rss_logs WHERE ip_hash != ''"
+    ).fetchone()[0]
+    recent = conn.execute(
+        "SELECT COUNT(*) FROM rss_logs WHERE created_at >= ?", (since,)
+    ).fetchone()[0]
+    rows = conn.execute(
+        """
+        SELECT date,
+               COUNT(*) AS reads,
+               COUNT(DISTINCT CASE WHEN ip_hash != '' THEN ip_hash END) AS readers,
+               MAX(created_at) AS last_read
+        FROM rss_logs
+        GROUP BY date
+        ORDER BY last_read DESC
+        LIMIT 50
+        """
+    ).fetchall()
+    conn.close()
+    by_edition = []
+    for r in rows:
+        row = dict(r)
+        row["last_read"] = (
+            time.strftime("%Y-%m-%d %H:%M", time.localtime(row["last_read"]))
+            if row["last_read"] else "-"
+        )
+        by_edition.append(row)
+    return {
+        "total": total,
+        "unique_readers": unique_readers,
+        "recent": recent,
+        "days": days,
+        "by_edition": by_edition,
+    }
 

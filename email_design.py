@@ -369,6 +369,42 @@ def render_hadith(hadith):
     )
 
 
+def render_user_notification(description, link, link_text, preview_mode=False, color="plum",
+                             title="Update your preferences"):
+    """Reminder band for subscribers still on default preferences.
+
+    Rendered directly under the masthead, above the What's New banner. Same
+    accent-colour palette and card shape as What's New so it reads as part of
+    the newsletter. In preview_mode the CTA is plain text (no personal token).
+    """
+    if not description:
+        return ""
+    accent, accent_deep = WHATS_NEW_PALETTE.get(color, WHATS_NEW_PALETTE["plum"])
+    cta_style = (f'margin:8px 0 0; font-family:{SANS}; font-size:12px; '
+                 f'font-weight:700; color:{accent_deep};')
+    if link and link_text:
+        if not preview_mode:
+            cta = (
+                f'<p style="{cta_style}">'
+                f'<a href="{_esc(_abs_url(link))}" style="color:{accent_deep}; text-decoration:underline;">'
+                f'{_esc(link_text)}</a></p>'
+            )
+        else:
+            cta = f'<p style="{cta_style}">{_esc(link_text)}</p>'
+    else:
+        cta = ""
+    inner = (
+        f'<p style="margin:6px 0 0; font-family:{SANS}; font-size:13px; line-height:1.6; '
+        f'color:{MUTED};">{_esc(description)}</p>'
+        + cta
+    )
+    return _feature_card(
+        accent, title, inner,
+        outer_pad="16px 28px 0 28px",
+        inner_pad="14px 18px 13px 18px",
+    )
+
+
 def render_whats_new(description, link, link_text, preview_mode=False, color="plum",
                      title="What's New", support=None):
     """Announcement card (What's New), matching the Top Story shape.
@@ -630,6 +666,8 @@ def render_newsletter(structure, preview_mode=False):
         spotlight   [article dicts] or None
         hadith      {"text", "source", "ref"} or None
         whats_new   {"title","description","link","link_text","color"} or None
+        user_notification  same shape as whats_new or None (rendered above
+                     whats_new; audience is default-preferences subscribers)
         friday      {"hadith_text","hadith_source","quran_text","quran_attrib",
                      "sunnah":[{action,reference}], "blessing_text","blessing_source"} or None
         support     {"url","heading","text","button_text"} or None (CTA card; omit/None hides it)
@@ -640,6 +678,16 @@ def render_newsletter(structure, preview_mode=False):
         structure = {}
     body_rows = []
     support = structure.get("support")
+    user_notification = structure.get("user_notification")
+    if user_notification:
+        body_rows.append(render_user_notification(
+            user_notification.get("description", ""),
+            user_notification.get("link", ""),
+            user_notification.get("link_text", ""),
+            preview_mode=preview_mode,
+            color=user_notification.get("color", "plum"),
+            title=user_notification.get("title", "Update your preferences"),
+        ))
     whats_new = structure.get("whats_new")
     if whats_new:
         body_rows.append(render_whats_new(
