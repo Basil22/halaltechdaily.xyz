@@ -1820,19 +1820,54 @@ def api_admin_source_limit():
 
 
 @app.route("/api/admin/send-sample", methods=["POST"])
-@require_role("admin")
+@require_role("moderator")
 @require_same_origin
 def api_admin_send_sample():
-    data = request.json
-    recipient = data.get("recipient")
-    # In a real app, validate recipient is admin or moderator
-    
-    # Run sample script in background
-    import subprocess
+    """Email today's newsletter as a sample to the given address.
+
+    Runs send_sample.py in a background process (202) and persists status to
+    site_settings so the config page can poll the real outcome via
+    /api/admin/sample-status — the process fetches every feed, so a send takes
+    a while and must not block the request.
+    """
+    import json as _json
+    import subprocess as _subprocess
+
+    data = request.json or {}
+    recipient = (data.get("recipient") or "").strip()
+    if not recipient or "@" not in recipient:
+        return jsonify({"error": "A valid recipient email is required."}), 400
+
+    raw = get_setting("sample_send") or "{}"
+    try:
+        current = _json.loads(raw)
+    except Exception:
+        current = {}
+    if current.get("status") == "running":
+        return jsonify({"message": "A sample send is already running.", "status": "running"}), 202
+
+    set_setting("sample_send", _json.dumps({
+        "status": "running",
+        "message": f"Sending to {recipient}",
+        "recipient": recipient,
+        "started_at": int(time.time()),
+        "finished_at": None,
+    }))
     script_path = os.path.join(os.path.dirname(__file__), "send_sample.py")
-    subprocess.Popen([sys.executable, script_path, recipient])
-    
-    return jsonify({"message": f"Sample email triggerred for {recipient}!"})
+    _subprocess.Popen([sys.executable, script_path, recipient])
+    return jsonify({"message": f"Sample send started for {recipient}. You'll get a status update here when it completes.", "status": "running"}), 202
+
+
+@app.route("/api/admin/sample-status")
+@require_role("moderator")
+def api_admin_sample_status():
+    """Current sample-send status (polled by the config page)."""
+    import json as _json
+    raw = get_setting("sample_send") or "{}"
+    try:
+        return jsonify(_json.loads(raw))
+    except Exception:
+        return jsonify({"status": "idle", "message": ""})
 
 
 @app.route("/api/admin/regenerate-preview", methods=["POST"])
