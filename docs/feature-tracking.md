@@ -48,14 +48,6 @@
 ## Notes
 - No paid services until newsletter generates income
 
-## SEO & Syndication
-- [x] Archive page — Enable search functionality using dates or figure out another way
-- [x] Dynamic Sitemap — Include individual edition URLs
-- [x] Social Images — Add default OG/Twitter images
-- [x] RSS discovery — Add `<link rel="alternate">` tag for feed
-- [x] RSS feed (`/feed.xml`) — full-content feed (works in Outlook/Feedly), visible link on home page, read tracking via pixel (admin: `/admin/rss`)
-- [x] "What is Halal?" page — transparency/ethical curation + RSS & privacy note (`/what-is-halal`)
-
 ## Newly Added Features (Sept 15)
 - [ ] Personalization — subscriber selects sources + per-source article count; needs discussion on combo-load and upper limits
 - [ ] RSS feed delivery option — subscribers choose email or RSS; 1 combined RSS article or multiple articles (subject to discussion)
@@ -63,7 +55,6 @@
 - [ ] Data visibility control — admin data button/filter; lesser roles cannot see subscriber data
 - [ ] Token rotation — stateless HMAC (secret + period window), self-rotating, grace period, no DB writes needed
 - [ ] Cleanup md files — separate repo for docs, keep newsletter repo only for code
-- [x] "What is Halal?" explanation page (transparency/ethical curation)
 - [ ] Full preferences page form builder in config page which allows admins to create custom cards, add info and customize completely. 
 - [ ] Fix contents. Check how to get coding language contents and all those stuff also.
 - [ ] Keep a track of who unsubbed so later we can send a mail saying things like 'we miss you' etc
