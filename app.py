@@ -836,6 +836,7 @@ def archive_listing():
     # Group by year-month
     from collections import defaultdict
     grouped = defaultdict(list)
+    date_tree = defaultdict(set)
     for n in newsletters:
         # date format: "June 05, 2026" (preferred) or "Friday, June 05, 2026" (legacy)
         date_raw = n["date"]
@@ -849,54 +850,56 @@ def archive_listing():
             except ValueError:
                 key = date_raw
                 grouped[key].append(n)
+                date_tree[key[:4]].add(key)
                 continue
-        key = dt.strftime("%B %Y")  # e.g. "June 2026"
+        year = dt.strftime("%Y")
+        month = dt.strftime("%B")
+        key = f"{month} {year}"
+        date_tree[year].add(month)
+        
         # Store a clean display date (without day name) for the template
         n["date"] = dt.strftime("%B %d, %Y")
         grouped[key].append(n)
-    return render_template("archive.html", grouped=grouped, total=len(newsletters))
+    
+    # Sort the tree
+    sorted_date_tree = {y: sorted(list(months), key=lambda m: datetime.strptime(m, "%B"), reverse=True) 
+                       for y, months in sorted(date_tree.items(), reverse=True)}
+
+    return render_template("archive.html", grouped=grouped, total=len(newsletters), date_tree=sorted_date_tree)
 
 
-def _email_body_inner(html):
-    """Return only the content between <body>...</body> of a full email document.
-
-    Injected into a site page, a nested <body> start tag would merge its own
-    inline attributes (background:#eceeea, color:#1a1d21, margin/padding) onto
-    the page's real <body> element, pinning the page to the email's light
-    palette in both themes. Stripping the shell keeps the embedded edition
-    neutral so the site theme applies.
-    """
-    if not html:
-        return html
-    import re
-    body_match = re.search(r"<body[^>]*>(.*?)</body>", html, re.DOTALL)
-    return body_match.group(1).strip() if body_match else html
-
-
-@app.route("/archive/<date_str>")
-def archive_detail(date_str):
-    """View a specific archived newsletter edition."""
-    # date_str format: "June-05-2026" (URL-friendly) or "Friday,-June-05,-2026" (legacy)
-    try:
-        dt = datetime.strptime(date_str, "%B-%d-%Y")
-    except ValueError:
-        try:
-            dt = datetime.strptime(date_str, "%A,-%B-%d-%Y")
-        except ValueError:
-            date_formatted = date_str.replace("-", " ").replace(",", "")
-            newsletter = get_archived_newsletter(date_formatted)
-            if not newsletter:
-                return render_template("archive.html", grouped={}, total=0, error="Edition not found."), 404
-            newsletter = dict(newsletter)
-            newsletter["html_content"] = _email_body_inner(newsletter["html_content"])
-            return render_template("archive_detail.html", newsletter=newsletter, date_str=date_formatted)
-    date_formatted = dt.strftime("%B %d, %Y")
-    newsletter = get_archived_newsletter(date_formatted)
-    if not newsletter:
-        return render_template("archive.html", grouped={}, total=0, error="Edition not found."), 404
-    newsletter = dict(newsletter)
-    newsletter["html_content"] = _email_body_inner(newsletter["html_content"])
-    return render_template("archive_detail.html", newsletter=newsletter, date_str=date_formatted)
+@app.route("/api/archive/search")
+def api_archive_search():
+    query = request.args.get("q", "").strip()
+    month_year = request.args.get("month_year", "").strip() # Format: "September 2026"
+    
+    conn = get_db()
+    
+    sql = "SELECT date, article_count FROM newsletter_archive WHERE 1=1"
+    params = []
+    
+    if month_year:
+        sql += " AND date LIKE ?"
+        params.append(f"%{month_year}")
+        
+    if query:
+        # Search in the full HTML content
+        sql += " AND html_content LIKE ?"
+        params.append(f"%{query}%")
+        
+    sql += " ORDER BY date DESC"
+    
+    rows = conn.execute(sql, params).fetchall()
+    conn.close()
+    
+    results = []
+    for r in rows:
+        results.append({
+            "date": r["date"],
+            "article_count": r["article_count"]
+        })
+        
+    return jsonify({"results": results})
 
 
 
