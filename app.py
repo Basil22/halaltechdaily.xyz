@@ -408,9 +408,14 @@ def robots():
         "Disallow: /confirm\n"
         "Disallow: /unsubscribe\n"
         "Disallow: /preferences\n"
-        "Disallow: /feedback\n",
+        "Disallow: /feedback\n"
+        "Sitemap: https://halaltechdaily.xyz/sitemap.xml\n",
         mimetype="text/plain",
     )
+
+@app.route("/sitemap.xml")
+def sitemap():
+    return Response(open("templates/sitemap.xml").read(), mimetype="application/xml")
 
 
 @app.route("/admin")

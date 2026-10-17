@@ -65,3 +65,16 @@
 - [ ] Reset preferences notification.
 - [ ] User Notification card in config page. Check if it can be user specific option or all option.
 - [ ] Section to add custom news articles?
+
+## SEO Strategy
+- [x] **Technical SEO Foundation**:
+    - [ ] Implement `NewsArticle` schema markup on archive/edition templates.
+    - [x] Ensure canonical tags for all newsletter pages.
+    - [x] Generate and submit XML sitemap to Google Search Console.
+- [x] **Content Optimization**:
+    - [x] Dynamic `<title>` tags for each edition (e.g., "Halal Tech Daily — Issue #X: [Theme]").
+    - [x] Meta description implementation for archive/edition pages.
+    - [ ] Create evergreen "Hub" pages for recurring themes to improve long-tail search ranking.
+- [ ] **Authority & Engagement**:
+    - [ ] Add OpenGraph/Twitter card tags for better social sharing.
+    - [ ] Implement backlink-friendly sharing snippets in every newsletter edition.
