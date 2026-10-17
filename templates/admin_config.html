@@ -310,7 +310,7 @@
 
     <div class="card">
         <h2>Sample Newsletter</h2>
-        <p class="form-hint">Build today's newsletter with live data and email it to any address you choose.</p>
+        <p class="form-hint">Build today's newsletter with live data (your active sources, limits and filters) and email it to any address you choose. Runs in the background — status appears below.</p>
         <form id="sample-form">
             <div class="form-row">
                 <div class="form-group" style="flex:1;margin-bottom:0;">
@@ -320,6 +320,7 @@
                 <button type="submit" class="btn btn-add" style="margin:0;">Send Sample</button>
             </div>
         </form>
+        <span id="sample-status" style="font-size:13px;color:var(--muted);margin-top:10px;display:block;">Last send: —</span>
     </div>
 
     <div class="card">
@@ -649,16 +650,72 @@
     document.getElementById('sample-form').onsubmit = async (e) => {
         e.preventDefault();
         const recipient = document.getElementById('sample-recipient').value;
+        const btn = e.target.querySelector('button[type="submit"]');
+        btn.disabled = true;
+        btn.textContent = 'Building…';
         try {
             const res = await fetch('/api/admin/send-sample', {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
                 body: JSON.stringify({recipient: recipient})
             });
+            if (res.status === 403) { showToast('Your role cannot send samples (admin/moderator only).', true); return; }
             const data = await res.json();
-            showToast(data.message || 'Sample email triggered.');
+            showToast(data.message || data.error || 'Sample email triggered.');
+            if (res.status === 202 || data.status === 'running') {
+                setSampleStatusLine({status: 'running', message: data.message});
+                startSamplePolling();
+            }
         } catch (err) { showToast('Failed to trigger sample email.', true); }
+        finally { btn.disabled = false; btn.textContent = 'Send Sample'; }
     };
+
+    let samplePollTimer = null;
+
+    async function fetchSampleStatus() {
+        try {
+            const res = await fetch('/api/admin/sample-status');
+            return await res.json();
+        } catch (err) { return null; }
+    }
+
+    function setSampleStatusLine(data) {
+        const el = document.getElementById('sample-status');
+        if (!data || !data.status || data.status === 'idle') {
+            if (el) el.textContent = 'Last send: —';
+            return;
+        }
+        const ts = data.finished_at || data.started_at;
+        const timeLabel = ts ? ' · ' + new Date(ts * 1000).toLocaleTimeString() : '';
+        if (data.status === 'running') {
+            if (el) el.textContent = 'Building & sending sample in the background…';
+        } else if (data.status === 'done') {
+            if (el) el.textContent = 'Sent' + timeLabel;
+        } else if (data.status === 'error') {
+            if (el) el.textContent = 'Failed: ' + (data.message || 'unknown error');
+        }
+    }
+
+    function startSamplePolling() {
+        if (samplePollTimer) clearInterval(samplePollTimer);
+        samplePollTimer = setInterval(async () => {
+            const data = await fetchSampleStatus();
+            setSampleStatusLine(data);
+            if (data && data.status !== 'running') {
+                clearInterval(samplePollTimer);
+                samplePollTimer = null;
+                if (data.status === 'done') showToast(data.message || 'Sample sent.');
+                else if (data.status === 'error') showToast(data.message || 'Sample send failed.', true);
+            }
+        }, 2500);
+    }
+
+    // Resume polling on page load if a send is already running.
+    (async () => {
+        const data = await fetchSampleStatus();
+        setSampleStatusLine(data);
+        if (data && data.status === 'running') startSamplePolling();
+    })();
 
     async function clearPending() {
         if (!confirm('Remove ALL unconfirmed subscribers? They can re-subscribe later.')) return;
