@@ -4,6 +4,7 @@ import time
 import secrets
 import html as html_m
 from datetime import datetime, timedelta
+from email.utils import formatdate
 from functools import wraps
 from flask import Flask, request, jsonify, render_template, Response, redirect
 import requests
@@ -39,6 +40,7 @@ from db import (
     get_unconfirmed_count,
     get_unsubscribed_subscribers, delete_unsubscribed_subscriber,
     update_subscriber_token, log_notification,
+    log_rss_hit, get_rss_stats,
 )
 from admin_auth import require_role, hash_password
 from prefs_layout import get_layout, get_visible_layout, save_layout
@@ -232,6 +234,12 @@ def support():
     return render_template("support.html", paypal_url=PAYPAL_URL, upi_id=UPI_ID, upi_payee_name=UPI_PAYEE_NAME)
 
 
+@app.route("/what-is-halal")
+def what_is_halal():
+    """Editorial-standards page, doubling as the RSS + privacy explainer."""
+    return render_template("what_is_halal.html")
+
+
 @app.route("/api/support/upi-qr/reveal", methods=["POST"])
 @require_same_origin
 def api_support_upi_reveal():
@@ -400,6 +408,53 @@ def api_feedback():
     return jsonify({"message": "Feedback submitted. Thank you for helping us improve!"}), 200
 
 
+# 1x1 fully-transparent GIF used as the RSS read-tracking pixel.
+TRANSPARENT_GIF = (
+    b"\x47\x49\x46\x38\x39\x61\x01\x00\x01\x00\x80\x00\x00\xff\xff\xff\x00\x00\x00"
+    b"\x21\xf9\x04\x01\x00\x00\x00\x00\x2c\x00\x00\x00\x00\x01\x00\x01\x00\x00"
+    b"\x02\x02\x44\x01\x00\x3b"
+)
+
+# Cap the number of editions in the feed (newest first) so it never grows
+# unbounded. It still carries each edition's full content, so it is kept
+# conservative.
+FEED_MAX_ITEMS = 50
+
+
+@app.route("/feed.xml")
+def feed():
+    """RSS 2.0 feed of every archived edition, with the full edition content.
+
+    Full HTML is embedded in <content:encoded> so feed readers such as Outlook
+    render the whole newsletter rather than a teaser. A per-edition tracking
+    pixel is appended so reads can be counted (see /api/rss/track).
+    """
+    editions = []
+    for n in get_archive_newsletters()[:FEED_MAX_ITEMS]:
+        clean = _archive_display_date(n["date"])
+        if not clean:
+            continue
+        edition = get_archived_newsletter(clean)
+        if not edition:
+            continue
+        slug = clean.replace(" ", "-").replace(",", "")
+        content = _email_body_inner(edition["html_content"]) or ""
+        pixel = (
+            '<img src="https://halaltechdaily.xyz/api/rss/track?date=' + slug
+            + '" width="1" height="1" alt="" style="display:none;border:0;" />'
+        )
+        created = n.get("created_at") or 0
+        editions.append({
+            "title_date": clean,
+            "slug": slug,
+            "content": content + pixel,
+            "pubdate": formatdate(created, usegmt=True),
+        })
+    xml = render_template("feed.xml", editions=editions,
+                          last_build=formatdate(usegmt=True))
+    return Response(xml, mimetype="application/rss+xml")
+
+
 @app.route("/robots.txt")
 def robots():
     return Response(
@@ -410,9 +465,27 @@ def robots():
         "Disallow: /unsubscribe\n"
         "Disallow: /preferences\n"
         "Disallow: /feedback\n"
+        "Allow: /feed.xml\n"
         "Sitemap: https://halaltechdaily.xyz/sitemap.xml\n",
         mimetype="text/plain",
     )
+
+
+@app.route("/api/rss/track")
+def api_rss_track():
+    """Record one RSS item read (a hit on the feed's 1x1 tracking pixel).
+
+    RSS readers fetch this like any image when an item is opened. The reader's
+    IP is hashed before storage (see db.log_rss_hit); no raw IP is kept.
+    """
+    date_slug = (request.args.get("date") or "").strip()[:40]
+    try:
+        log_rss_hit(date_slug, _client_ip(), request.headers.get("User-Agent", ""))
+    except Exception:
+        pass
+    resp = Response(TRANSPARENT_GIF, mimetype="image/gif")
+    resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    return resp
 
 def _archive_display_date(date_raw):
     """Normalize a stored edition date to 'Month DD, YYYY', or None if unparseable.
@@ -595,6 +668,13 @@ def admin():
                  "from": date_from_str, "to": date_to_str},
         presets=presets,
         has_filters=has_filters)
+
+
+@app.route("/admin/rss")
+@require_role("viewer")
+def admin_rss():
+    """RSS read stats: totals plus a per-edition breakdown."""
+    return render_template("admin_rss.html", stats=get_rss_stats())
 
 
 @app.route("/admin/sources")

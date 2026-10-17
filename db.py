@@ -2,7 +2,8 @@ import sqlite3
 import os
 import secrets
 import time
-from config import DB_PATH
+import hashlib
+from config import DB_PATH, RSS_TRACKING_SALT
 
 
 def get_db():
@@ -216,6 +217,24 @@ def init_db():
             sent_at INTEGER
         )
     """)
+    # RSS read tracking. Each hit on the 1x1 pixel embedded in a feed item is
+    # logged here. IPs are stored only as a salted hash (never raw) so unique
+    # readers can be counted without keeping personal data.
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS rss_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            date TEXT,
+            ip_hash TEXT,
+            user_agent TEXT,
+            created_at INTEGER NOT NULL
+        )
+    """)
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_rss_logs_date ON rss_logs(date)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_rss_logs_created ON rss_logs(created_at)"
+    )
 
     # Add do_not_contact flag to subscribers (re-engagement opt-out)
     try:
@@ -1797,4 +1816,84 @@ def update_admin_user(admin_id, role, is_active):
     )
     conn.commit()
     conn.close()
+
+
+# ── RSS Read Tracking ────────────────────────────────────────────────
+
+def _ensure_rss_logs_table(conn):
+    """Create the rss_logs table on demand (older DBs may predate it)."""
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS rss_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            date TEXT,
+            ip_hash TEXT,
+            user_agent TEXT,
+            created_at INTEGER NOT NULL
+        )
+    """)
+
+
+def log_rss_hit(date, ip, user_agent=""):
+    """Record one RSS item read (a hit on the feed's tracking pixel).
+
+    The reader's IP is hashed with a server-side salt and only the hash is
+    stored, so unique readers can be counted without persisting personal data.
+    """
+    ip_hash = ""
+    if ip:
+        ip_hash = hashlib.sha256((RSS_TRACKING_SALT + ip).encode("utf-8")).hexdigest()
+    conn = get_db()
+    _ensure_rss_logs_table(conn)
+    conn.execute(
+        "INSERT INTO rss_logs (date, ip_hash, user_agent, created_at) VALUES (?, ?, ?, ?)",
+        (date or "", ip_hash, (user_agent or "")[:300], int(time.time())),
+    )
+    conn.commit()
+    conn.close()
+
+
+def get_rss_stats(days=30):
+    """Aggregate RSS read stats for the admin dashboard.
+
+    Returns total hits, unique readers (distinct hashed IPs) and a per-edition
+    breakdown for the most recent `days`-worth of activity.
+    """
+    since = int(time.time()) - days * 86400
+    conn = get_db()
+    _ensure_rss_logs_table(conn)
+    total = conn.execute("SELECT COUNT(*) FROM rss_logs").fetchone()[0]
+    unique_readers = conn.execute(
+        "SELECT COUNT(DISTINCT ip_hash) FROM rss_logs WHERE ip_hash != ''"
+    ).fetchone()[0]
+    recent = conn.execute(
+        "SELECT COUNT(*) FROM rss_logs WHERE created_at >= ?", (since,)
+    ).fetchone()[0]
+    rows = conn.execute(
+        """
+        SELECT date,
+               COUNT(*) AS reads,
+               COUNT(DISTINCT CASE WHEN ip_hash != '' THEN ip_hash END) AS readers,
+               MAX(created_at) AS last_read
+        FROM rss_logs
+        GROUP BY date
+        ORDER BY last_read DESC
+        LIMIT 50
+        """
+    ).fetchall()
+    conn.close()
+    by_edition = []
+    for r in rows:
+        row = dict(r)
+        row["last_read"] = (
+            time.strftime("%Y-%m-%d %H:%M", time.localtime(row["last_read"]))
+            if row["last_read"] else "-"
+        )
+        by_edition.append(row)
+    return {
+        "total": total,
+        "unique_readers": unique_readers,
+        "recent": recent,
+        "days": days,
+        "by_edition": by_edition,
+    }
 
