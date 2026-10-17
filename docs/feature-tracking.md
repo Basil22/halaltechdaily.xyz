@@ -64,3 +64,4 @@
 - [ ] Resend confirmation button for users who subbed but did not confirm. Button can be added in configuration page or admin dashboard page. Check if we need it as per user resend button or resend for all.
 - [ ] Reset preferences notification.
 - [ ] User Notification card in config page. Check if it can be user specific option or all option.
+- [ ] Section to add custom news articles?
