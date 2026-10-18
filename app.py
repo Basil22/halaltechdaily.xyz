@@ -3,6 +3,7 @@ import hashlib
 import time
 import secrets
 import subprocess
+import tempfile
 import threading
 import html as html_m
 from datetime import datetime, timedelta
@@ -2210,6 +2211,7 @@ def telegram_callback():
       - Bot commands: /live [minutes] — stream new journal lines live
       - Bot commands: /stop — end a /live stream
       - Bot commands: /status — newsletter service status
+      - Bot commands: /sources check — probe all active sources, report health
 
     Setup:
       curl -X POST "https://api.telegram.org/bot<TOKEN>/setWebhook" \
@@ -2229,7 +2231,8 @@ def telegram_callback():
                  {"command": "search", "description": "Search recent app logs (usage: /search text)"},
                  {"command": "live", "description": "Stream live app logs (usage: /live [minutes])"},
                  {"command": "stop", "description": "Stop a /live log stream"},
-                 {"command": "status", "description": "Show newsletter service status"}
+                 {"command": "status", "description": "Show newsletter service status"},
+                 {"command": "sources", "description": "Check source health (usage: /sources check)"}
                ]}''
     """
     data = request.json or {}
@@ -2266,6 +2269,9 @@ def telegram_callback():
 
     if text and text.startswith("/status"):
         return _handle_status_command(text, message)
+
+    if text and text.startswith("/sources"):
+        return _handle_sources_command(text, message)
 
     # Unknown message — silently ignore
     return jsonify({"ok": True})
@@ -2407,10 +2413,87 @@ def _handle_feedbacks_command(text, message):
 NEWSLETTER_SERVICE_UNIT = os.environ.get("NEWSLETTER_SERVICE_UNIT", "newsletter")
 LIVE_LOG_DEFAULT_MINUTES = 5
 LIVE_LOG_MAX_MINUTES = 30
+LIVE_LOG_IDLE_FLUSH_SECS = 2  # send a trickle of lines after this brief pause
+LIVE_LOG_LINES_PER_CHUNK = 15
+LIVE_LOG_CHARS_PER_CHUNK = 3500
+HEALTH_PROBE_MAX_WORKERS = 6
+HEALTH_PROBE_LOCK_SECONDS = 300  # stale-lock horizon for a /sources check sweep
 ERROR_KEYWORDS = ("error", "critical", "warning", "traceback",
                   "exception", "oom", "failed")
 
-_live_log_sessions = {}  # chat_id -> {"proc": Popen, "stop": Event, "timer": Timer}
+_live_log_sessions = {}  # THIS worker only: chat_id -> {"proc", "stop", "timer"}
+
+# Gunicorn runs 2 workers, so the in-memory dict only knows about streams
+# started in this worker — but Telegram may deliver /stop to the OTHER worker.
+# A tiny state file in the temp dir lets every worker see (and stop) the
+# journalctl child of an active /live stream.
+
+
+def _live_state_path():
+    chat = str(ADMIN_TELEGRAM_CHAT_ID or "admin")
+    safe = "".join(ch for ch in chat if ch.isalnum() or ch in "-_") or "admin"
+    return os.path.join(tempfile.gettempdir(), f"htd-live-log-{safe}.json")
+
+
+def _pid_looks_like_journalctl(pid):
+    """True when pid is alive AND really is a journalctl process we started."""
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return False  # exists but not ours — never touch it
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as fh:
+            cmdline = fh.read().decode("utf-8", "replace")
+        return "journalctl" in cmdline
+    except OSError:
+        return True  # no /proc (non-Linux dev box) — liveness is all we know
+
+
+def _read_live_state():
+    """Return the active live-stream state (from any worker), or None."""
+    import json as _json
+    try:
+        with open(_live_state_path()) as fh:
+            state = _json.load(fh)
+    except (OSError, ValueError):
+        return None
+    if _pid_looks_like_journalctl(state.get("journal_pid")):
+        return state
+    _clear_live_state()  # stale (stream/crashed worker gone)
+    return None
+
+
+def _write_live_state(journal_pid, minutes):
+    import json as _json
+    try:
+        with open(_live_state_path(), "w") as fh:
+            _json.dump({"journal_pid": journal_pid, "worker_pid": os.getpid(),
+                        "minutes": minutes, "started": time.time()}, fh)
+    except OSError:
+        pass  # non-fatal — falls back to per-worker behaviour
+
+
+def _clear_live_state(journal_pid=None):
+    """Remove the state file (optionally only if it still refers to journal_pid)."""
+    import json as _json
+    path = _live_state_path()
+    try:
+        if journal_pid is not None:
+            try:
+                with open(path) as fh:
+                    if _json.load(fh).get("journal_pid") != journal_pid:
+                        return  # a newer session already took over
+            except (OSError, ValueError):
+                return
+        os.remove(path)
+    except OSError:
+        pass
 
 
 def _run_cmd(cmd, timeout=15):
@@ -2548,6 +2631,7 @@ def _live_log_timeout(chat_id):
     if not entry or entry["stop"].is_set():
         return
     entry["stop"].set()
+    _clear_live_state(entry["proc"].pid)
     try:
         entry["proc"].terminate()
     except OSError:
@@ -2557,7 +2641,11 @@ def _live_log_timeout(chat_id):
 
 
 def _handle_live_command(text, message):
-    """Handle /live [minutes] — stream new journal lines to the admin chat."""
+    """Handle /live [minutes] — stream new journal lines to the admin chat.
+
+    Note: only lines the app actually prints reach the journal during the
+    window — a quiet server produces an idle stream by design.
+    """
     chat_id = message.get("chat", {}).get("id")
     bot_token = ADMIN_TELEGRAM_BOT_TOKEN
 
@@ -2570,8 +2658,8 @@ def _handle_live_command(text, message):
             _bot_send(bot_token, chat_id, f"❌ Usage: <code>/live minutes</code> — default {LIVE_LOG_DEFAULT_MINUTES}, max {LIVE_LOG_MAX_MINUTES}")
             return jsonify({"ok": True})
 
-    existing = _live_log_sessions.get(chat_id)
-    if existing and existing["proc"].poll() is None:
+    existing = _read_live_state() or _live_log_sessions.get(chat_id)
+    if existing:
         _bot_send(bot_token, chat_id, "📡 Live log stream already running — send <code>/stop</code> first.")
         return jsonify({"ok": True})
 
@@ -2589,41 +2677,56 @@ def _handle_live_command(text, message):
              "timer": threading.Timer(minutes * 60, _live_log_timeout, args=(chat_id,))}
     entry["timer"].daemon = True
     _live_log_sessions[chat_id] = entry
+    _write_live_state(proc.pid, minutes)
 
     def stream():
         title_once = "📡 <b>Live logs</b> — send <code>/stop</code> to end early"
         buf = []
         sent_any = False
-        try:
-            while not stop_event.is_set():
-                line = _readline_with_timeout(proc.stdout, 1.0)
-                if line is None:
-                    continue  # idle second — keep waiting
-                if line == "":
-                    break     # journalctl exited (EOF)
-                buf.append(line.rstrip("\n"))
-                if len(buf) >= 15 or sum(len(b) for b in buf) >= 3500:
-                    _send_log_chunks(bot_token, chat_id,
-                                     None if sent_any else title_once,
-                                     "\n".join(buf), empty_note="")
-                    sent_any = True
-                    buf = []
+        buf_since = None  # when the first line entered the current buffer
+
+        def flush_buf():
+            nonlocal buf, sent_any, buf_since
             if buf:
                 _send_log_chunks(bot_token, chat_id,
                                  None if sent_any else title_once,
                                  "\n".join(buf), empty_note="")
+                sent_any = True
+                buf = []
+                buf_since = None
+
+        try:
+            while not stop_event.is_set():
+                line = _readline_with_timeout(proc.stdout, 1.0)
+                if line is None:  # idle second — flush small nettlesome buffers
+                    if buf and buf_since and (
+                        time.time() - buf_since >= LIVE_LOG_IDLE_FLUSH_SECS
+                    ):
+                        flush_buf()
+                    continue
+                if line == "":
+                    break  # journalctl exited (EOF)
+                if not buf:
+                    buf_since = time.time()
+                buf.append(line.rstrip("\n"))
+                if (len(buf) >= LIVE_LOG_LINES_PER_CHUNK
+                        or sum(len(b) for b in buf) >= LIVE_LOG_CHARS_PER_CHUNK):
+                    flush_buf()
+            flush_buf()
         finally:
             if _live_log_sessions.get(chat_id) is entry:
                 _live_log_sessions.pop(chat_id, None)
                 entry["timer"].cancel()
+            _clear_live_state(proc.pid)
             try:
                 proc.terminate()
             except OSError:
                 pass
-            if not sent_any and proc.returncode not in (0, None) and not buf:
+            rc = proc.poll()
+            if not sent_any and rc is not None and rc not in (0, -15):
                 _bot_send(bot_token, chat_id,
                           f"⚠️ Live stream could not start (journalctl exited with "
-                          f"code {proc.returncode}). Likely a journal-permission "
+                          f"code {rc}). Likely a journal-permission "
                           "problem — try /logs first.")
             _bot_send(bot_token, chat_id, "🔴 Live log stream ended.")
 
@@ -2635,10 +2738,22 @@ def _handle_live_command(text, message):
 
 
 def _handle_stop_command(text, message):
-    """Handle /stop — end the admin chat's live log stream."""
+    """Handle /stop — end the admin chat's live log stream, whichever
+    gunicorn worker is serving this request."""
     chat_id = message.get("chat", {}).get("id")
     bot_token = ADMIN_TELEGRAM_BOT_TOKEN
 
+    state = _read_live_state()
+    if state:
+        # Whoever owns the stream sees EOF and sends the "ended" notice.
+        try:
+            os.kill(int(state["journal_pid"]), 15)  # SIGTERM journalctl child
+        except (OSError, TypeError, ValueError):
+            pass
+        _bot_send(bot_token, chat_id, "🛑 Stopping live log stream…")
+        return jsonify({"ok": True})
+
+    # Fallback: stream started in this worker but state file unavailable.
     entry = _live_log_sessions.pop(chat_id, None)
     if not entry or entry["proc"].poll() is not None:
         _bot_send(bot_token, chat_id, "ℹ️ No live log stream is running.")
@@ -2696,6 +2811,181 @@ def _handle_status_command(text, message):
             lines.append(recent)
 
     _bot_send(bot_token, chat_id, "\n".join(lines))
+    return jsonify({"ok": True})
+
+
+# ── Telegram /sources check — on-demand source health probe ──────────
+
+def _pid_alive(pid):
+    """Best-effort liveness check for a pid we recorded ourselves."""
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except (TypeError, ValueError):
+        return False
+    except PermissionError:
+        return True  # exists (not ours to signal) — treat as alive
+
+
+def _health_probe_lock_path():
+    chat = str(ADMIN_TELEGRAM_CHAT_ID or "admin")
+    safe = "".join(ch for ch in chat if ch.isalnum() or ch in "-_") or "admin"
+    return os.path.join(tempfile.gettempdir(), f"htd-sources-check-{safe}.json")
+
+
+def _health_probe_running():
+    """True while a /sources check sweep runs in ANY gunicorn worker."""
+    import json as _json
+    path = _health_probe_lock_path()
+    try:
+        with open(path) as fh:
+            state = _json.load(fh)
+    except (OSError, ValueError):
+        return False
+    fresh = time.time() - float(state.get("started") or 0) < HEALTH_PROBE_LOCK_SECONDS
+    if fresh and _pid_alive(state.get("pid")):
+        return True
+    try:
+        os.remove(path)  # stale — worker crashed mid-sweep
+    except OSError:
+        pass
+    return False
+
+
+def _mark_health_probe_started():
+    import json as _json
+    try:
+        with open(_health_probe_lock_path(), "w") as fh:
+            _json.dump({"pid": os.getpid(), "started": time.time()}, fh)
+    except OSError:
+        pass  # non-fatal: worst case a duplicate sweep can start
+
+
+def _clear_health_probe():
+    try:
+        os.remove(_health_probe_lock_path())
+    except OSError:
+        pass
+
+
+def _health_detail(r):
+    """One-line detail suffix for a probe result in the report."""
+    kind = r["kind"]
+    if kind == "http_403":
+        return f" — HTTP {r.get('http_status')} (bot-blocked)"
+    if kind == "http_429":
+        return " — HTTP 429 (rate-limited)"
+    if kind == "http_4xx":
+        return f" — HTTP {r.get('http_status')}"
+    if kind == "html":
+        return " — URL serves HTML, not a feed"
+    if kind == "no_fresh":
+        bits = f"0 fresh · {r.get('old', 0)} older than 24h"
+        if r.get("filtered"):
+            bits += f" · {r['filtered']} filtered"
+        return f" — {bits}"
+    if kind == "filtered":
+        return f" — {r.get('filtered', 0)} item(s) matched haram keywords"
+    if kind in ("feed_error", "exception"):
+        return f" — {r.get('error') or 'unknown error'}"[:160]
+    if kind == "unsafe":
+        return " — blocked by URL safety check / redirect loop"
+    return ""
+
+
+def _format_source_health(results, duration):
+    """Plain-text report (sender HTML-escapes; no tags needed here)."""
+    ok = [r for r in results if r["kind"] == "ok"]
+    groups = [
+        ("🔴 Blocked (bot protection)", "http_403",
+         "these may need a browser-UA retry or removal"),
+        ("⏱ Throttled (HTTP 429)", "http_429", "fetched too often — retry later"),
+        ("🌐 Not a feed (HTML page)", "html", "replace with the site's real RSS/Atom URL"),
+        ("⏳ No fresh articles in 24h", "no_fresh",
+         "candidates for a longer per-source window"),
+        ("🚫 All items hit content filters", "filtered", None),
+        ("📡 Other HTTP errors", "http_4xx", None),
+        ("🧩 Feed parse errors", "feed_error", None),
+        ("📭 Feed is empty", "empty_feed", None),
+        ("⚠️ Fetch failed (network/timeout)", "exception", None),
+        ("🔒 Unsafe URL / redirect loop", "unsafe", None),
+    ]
+    lines = [f"🩺 Source health — {len(ok)}/{len(results)} OK ({duration:.0f}s)", ""]
+    for title, kind, hint in groups:
+        members = [r for r in results if r["kind"] == kind]
+        if not members:
+            continue
+        lines.append(f"{title} ({len(members)})")
+        for r in members:
+            lines.append(f"  • {r['name']}{_health_detail(r)}")
+        if hint:
+            lines.append(f"  → {hint}")
+        lines.append("")
+    if ok:
+        lines.append("✅ OK: " + ", ".join(r["name"] for r in ok))
+    return "\n".join(lines).rstrip()
+
+
+def _probe_one_safe(src):
+    """probe_source with a hard safety net — one bad source can't fail the sweep."""
+    try:
+        from pipeline import probe_source
+        return probe_source(src)
+    except Exception as exc:
+        return {"name": src.get("name", "?"), "url": src.get("url", ""),
+                "kind": "exception", "http_status": None, "total_items": None,
+                "old": 0, "filtered": 0, "count": 0, "error": str(exc)}
+
+
+def _run_sources_probe(bot_token, chat_id):
+    """Background sweep: probe every active source, send one report."""
+    started = time.time()
+    try:
+        from concurrent.futures import ThreadPoolExecutor
+        sources = get_all_active_sources()
+        if not sources:
+            _bot_send(bot_token, chat_id, "🩺 No active sources to check.")
+            return
+        with ThreadPoolExecutor(max_workers=HEALTH_PROBE_MAX_WORKERS) as pool:
+            results = list(pool.map(_probe_one_safe, sources))
+        report = _format_source_health(results, time.time() - started)
+        _send_log_chunks(bot_token, chat_id, None, report)
+    except Exception as exc:
+        _bot_send(bot_token, chat_id,
+                  f"⚠️ Source check failed: {html_m.escape(str(exc))}")
+    finally:
+        _clear_health_probe()
+
+
+def _handle_sources_command(text, message):
+    """Handle /sources check — probe all active sources and report health."""
+    chat_id = message.get("chat", {}).get("id")
+    bot_token = ADMIN_TELEGRAM_BOT_TOKEN
+
+    parts = text.strip().split()
+    sub = parts[1].lower() if len(parts) > 1 else ""
+    if sub != "check":
+        _bot_send(bot_token, chat_id,
+                  "🩺 Usage: <code>/sources check</code> — probes every active source and reports health.")
+        return jsonify({"ok": True})
+
+    if _health_probe_running():
+        _bot_send(bot_token, chat_id,
+                  "🩺 A source check is already running — the report will arrive here when it finishes.")
+        return jsonify({"ok": True})
+
+    sources = get_all_active_sources()
+    if not sources:
+        _bot_send(bot_token, chat_id, "🩺 No active sources to check.")
+        return jsonify({"ok": True})
+
+    _mark_health_probe_started()
+    _bot_send(bot_token, chat_id,
+              f"🩺 Probing {len(sources)} sources… the report will arrive here in ~1–2 minutes.")
+    threading.Thread(target=_run_sources_probe,
+                     args=(bot_token, chat_id), daemon=True).start()
     return jsonify({"ok": True})
 
 

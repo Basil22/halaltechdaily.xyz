@@ -48,7 +48,7 @@ Halal Tech Daily aggregates tech news from 20+ active sources (RSS, Hacker News 
 - **Double opt-in** — subscription flow with SHA256 token auth
 - **Admin dashboard** — role-based access control, rate-limited public APIs, bcrypt-hashed admin accounts, explicit logout
 - **Telegram admin bot** — `/report` send reports, `/feedbacks`, inline Approve/Reject buttons for flag and community-source reviews
-- **Telegram log viewer** — `/logs`, `/logs errors`, `/search`, `/live` + `/stop`, `/status`: fetch, search, and stream the service's journal logs from the bot
+- **Telegram log viewer** — `/logs`, `/logs errors`, `/search`, `/live` + `/stop`, `/status`, `/sources check`: fetch, search, and stream the service's journal logs and probe source health from the bot (see `docs/telegram-log-bot.md`)
 
 ---
 
@@ -412,6 +412,7 @@ See `docs/telegram-admin-notifications.md` for full setup. The bot:
 - `/search <text>` — search the last 2000 journal lines
 - `/live [minutes]` — stream new journal lines live (default 5 min, max 30); `/stop` ends it
 - `/status` — service state, restarts, memory, last start time + recent error lines
+- `/sources check` — probe every active source and get a classified health report (blocked / not-a-feed / no-fresh / filtered / OK)
 - Webhook payloads are verified via the `TELEGRAM_WEBHOOK_SECRET` header when configured
 
 Registering commands:
@@ -430,7 +431,8 @@ curl -X POST "https://api.telegram.org/bot<TOKEN>/setMyCommands" \
         {"command":"search","description":"Search recent app logs (usage: /search text)"},
         {"command":"live","description":"Stream live app logs (usage: /live [minutes])"},
         {"command":"stop","description":"Stop a /live log stream"},
-        {"command":"status","description":"Show newsletter service status"}]}'
+        {"command":"status","description":"Show newsletter service status"},
+        {"command":"sources","description":"Check source health (usage: /sources check)"}]}'
 ```
 
 See `docs/telegram-log-bot.md` for the one-time journal permission setup.

@@ -15,7 +15,7 @@
 - [ ] Full email templating — make **every** email string editable from the config page: masthead tagline + subtitle, footer link labels + imprint, and section titles/kickers ("Top Story", "Spotlight", "Hadith of the Day", "Friday", and the category section labels). Currently these remain hardcoded in `email_design.py`.
 
 ## Sources & Sample Sends (Oct 18)
-- [ ] Source health check — probe every active source and flag ones returning 0 articles (homepage URLs, rate limits, or the 24-hour window)
+- [x] Source health check — `/sources check` Telegram command probes every active source (6 parallel, classified: blocked/throttled/HTML/no-fresh/filtered/parse/network/unsafe) and replies with a grouped report + fix hints. Built on `pipeline.probe_source`, the same fetch engine the daily pipeline uses. (Admin-page variant still optional.) `fetch_rss` also logs per-source 0-result reasons for `/logs`/`/search`.
 - [ ] Validate feed URL on admin add — reject non-feed URLs (reuse the /api/custom-source/check validation)
 - [ ] Per-source freshness — consider relaxing the 24-hour window for low-volume blogs (Stratechery, martinfowler, Meta AI show 0)
 

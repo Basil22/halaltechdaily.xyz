@@ -279,30 +279,70 @@ def _safe_get(url, timeout=15, headers=None, max_hops=5):
     return None
 
 
-def fetch_rss(url, source_name, limit=10):
+def _fetch_feed(url, source_name, limit=10, max_age_hours=24, timeout=15,
+                print_notes=True):
+    """Fetch and classify one feed. Returns (articles, meta).
+
+    meta records why a feed produced nothing (used by the Telegram
+    /sources check command and, later, add-source validation):
+      kind: ok | no_fresh | filtered | html | feed_error | empty_feed |
+            http_403 | http_429 | http_4xx | unsafe | exception
+      http_status, total_items, old, filtered, error
+    """
+    meta = {"kind": "exception", "http_status": None, "total_items": 0,
+            "old": 0, "filtered": 0, "error": None}
+
+    def note(msg):
+        if print_notes:
+            print(msg)
+
     try:
         import feedparser
         headers = {
             "User-Agent": "Mozilla/5.0 (compatible; HalalTechDaily/1.0; +https://halaltechdaily.xyz)",
             "Accept": "application/rss+xml, application/xml, text/xml, */*",
         }
-        resp = _safe_get(url, timeout=15, headers=headers)
+        resp = _safe_get(url, timeout=timeout, headers=headers)
         if resp is None:
-            return []  # unsafe URL or redirect loop — skip silently
+            meta["kind"] = "unsafe"
+            note(f"RSS fetch error ({source_name}): blocked (unsafe URL or redirect loop) — is the source URL a real feed?")
+            return [], meta
+        meta["http_status"] = resp.status_code
         if resp.status_code == 429:
-            return []  # rate limited, skip silently
+            meta["kind"] = "http_429"
+            note(f"RSS fetch error ({source_name}): HTTP 429 — source is rate-limiting/throttling us")
+            return [], meta
         if resp.status_code >= 400:
-            return []  # skip feeds returning errors
+            meta["kind"] = "http_403" if resp.status_code == 403 else "http_4xx"
+            note(f"RSS fetch error ({source_name}): HTTP {resp.status_code} — feed missing or bot-blocked (Cloudflare/anti-scrape)")
+            return [], meta
+        content_type = (resp.headers.get("Content-Type") or "").lower()
         feed = feedparser.parse(resp.content)
+        meta["total_items"] = len(feed.entries)
+        if not feed.entries:
+            hint = ""
+            if "html" in content_type:
+                meta["kind"] = "html"
+                hint = " — got an HTML page: source URL is a homepage, not a feed"
+            elif feed.bozo:
+                meta["kind"] = "feed_error"
+                meta["error"] = str(feed.bozo_exception)[:200]
+                hint = f" — feed parse error: {str(feed.bozo_exception)[:120]}"
+            else:
+                meta["kind"] = "empty_feed"
+            note(f"RSS fetch error ({source_name}): feed returned 0 items{hint}")
+            return [], meta
         articles = []
+        old_count = filtered_count = 0
         for entry in feed.entries[:limit]:
-            # Skip articles older than 24 hours
+            # Skip articles older than the age window (default 24 hours)
             published = entry.get("published_parsed") or entry.get("updated_parsed")
             if published:
                 try:
                     import time as _time
                     pub_ts = _time.mktime(published)  # type: ignore[arg-type]
-                    if pub_ts < _time.time() - 86400:
+                    if pub_ts < _time.time() - max_age_hours * 3600:
+                        old_count += 1
                         continue
                 except (TypeError, ValueError, OverflowError):
                     pass  # keep article if date is unparseable
@@ -313,10 +353,65 @@ def fetch_rss(url, source_name, limit=10):
             summary = html.unescape(summary)
             if title and link and is_halal_friendly(title, summary):
                 articles.append({"title": title, "url": link, "summary": summary, "source": source_name})
-        return articles
+            elif title and link:
+                filtered_count += 1
+        meta["old"] = old_count
+        meta["filtered"] = filtered_count
+        if articles:
+            meta["kind"] = "ok"
+            return articles, meta
+        if old_count and not filtered_count:
+            meta["kind"] = "no_fresh"
+        elif filtered_count and not old_count:
+            meta["kind"] = "filtered"
+        elif old_count and filtered_count:
+            meta["kind"] = "no_fresh"  # meta carries both counts for the report
+        else:
+            meta["kind"] = "empty_feed"
+        why = []
+        if old_count:
+            why.append(f"{old_count}/{min(meta['total_items'], limit)} item(s) older than the 24h fetch window")
+        if filtered_count:
+            why.append(f"{filtered_count} item(s) removed by the haram content filter")
+        if why:
+            note(f"RSS fetch note ({source_name}): 0 of {meta['total_items']} feed item(s) kept — " + "; ".join(why))
+        return [], meta
     except Exception as e:
-        print(f"RSS fetch error ({source_name}): {e}")
-        return []
+        meta["kind"] = "exception"
+        meta["error"] = str(e)
+        note(f"RSS fetch error ({source_name}): {e}")
+        return [], meta
+
+
+def fetch_rss(url, source_name, limit=10):
+    """Daily-pipeline entry point: fetch articles, printing 0-result reasons."""
+    articles, _meta = _fetch_feed(url, source_name, limit=limit, print_notes=True)
+    return articles
+
+
+def probe_source(src):
+    """Probe one source for the /sources check command. Never prints.
+
+    Returns a flat dict: name, url, kind, http_status, total_items, old,
+    filtered, count (articles produced), error.
+    """
+    name = src.get("name", "?")
+    url = src.get("url", "")
+    limit = src.get("fetch_limit") or 10
+    if src.get("source_type") == "hn":
+        try:
+            articles = fetch_hn(limit=limit)
+            kind = "ok" if articles else "empty_feed"
+            error = None
+        except Exception as exc:
+            articles, kind, error = [], "exception", str(exc)
+        return {"name": name, "url": url, "kind": kind, "http_status": None,
+                "total_items": None, "old": 0, "filtered": 0,
+                "count": len(articles), "error": error}
+    articles, meta = _fetch_feed(url, name, limit=limit, timeout=10,
+                                 print_notes=False)
+    meta.update({"name": name, "url": url, "count": len(articles)})
+    return meta
 
 
 def summarize_article(article):
