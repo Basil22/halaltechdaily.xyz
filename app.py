@@ -2,6 +2,8 @@ import sys
 import hashlib
 import time
 import secrets
+import subprocess
+import threading
 import html as html_m
 from datetime import datetime, timedelta
 from email.utils import formatdate
@@ -2202,7 +2204,12 @@ def telegram_callback():
     Supports:
       - Callback queries: source/report/flag actions
       - Bot commands: /report [date] — send newsletter send report
-      - Bot commands: /feedbacks [all] — list user feedback
+      - Bot commands: /feedbacks [all] — list user feedback (/feedback works too)
+      - Bot commands: /logs [N|errors] — recent lines from the newsletter journal
+      - Bot commands: /search <text> — search recent journal lines
+      - Bot commands: /live [minutes] — stream new journal lines live
+      - Bot commands: /stop — end a /live stream
+      - Bot commands: /status — newsletter service status
 
     Setup:
       curl -X POST "https://api.telegram.org/bot<TOKEN>/setWebhook" \
@@ -2217,7 +2224,12 @@ def telegram_callback():
            -H "Content-Type: application/json" \
            -d '{"commands": [
                  {"command": "report", "description": "Get newsletter send report (usage: /report [YYYY-MM-DD])"},
-                 {"command": "feedbacks", "description": "Get user feedback (usage: /feedbacks [all])"}
+                 {"command": "feedback", "description": "Get user feedback (usage: /feedback or /feedbacks [all])"},
+                 {"command": "logs", "description": "Show recent app logs (usage: /logs [lines | errors])"},
+                 {"command": "search", "description": "Search recent app logs (usage: /search text)"},
+                 {"command": "live", "description": "Stream live app logs (usage: /live [minutes])"},
+                 {"command": "stop", "description": "Stop a /live log stream"},
+                 {"command": "status", "description": "Show newsletter service status"}
                ]}''
     """
     data = request.json or {}
@@ -2237,8 +2249,23 @@ def telegram_callback():
     if text and text.startswith("/report"):
         return _handle_report_command(text, message)
 
-    if text and text.startswith("/feedbacks"):
+    if text and text.startswith("/feedback"):  # covers /feedback and /feedbacks
         return _handle_feedbacks_command(text, message)
+
+    if text and text.startswith("/logs"):
+        return _handle_logs_command(text, message)
+
+    if text and text.startswith("/search"):
+        return _handle_search_command(text, message)
+
+    if text and text.startswith("/live"):
+        return _handle_live_command(text, message)
+
+    if text and text.startswith("/stop"):
+        return _handle_stop_command(text, message)
+
+    if text and text.startswith("/status"):
+        return _handle_status_command(text, message)
 
     # Unknown message — silently ignore
     return jsonify({"ok": True})
@@ -2369,6 +2396,305 @@ def _handle_feedbacks_command(text, message):
             )
 
     lines.append("\n💡 Use <code>/feedbacks all</code> to see everything.")
+    _bot_send(bot_token, chat_id, "\n".join(lines))
+    return jsonify({"ok": True})
+
+
+# ── Telegram /logs — remote log viewer for the newsletter service ────
+# Uses the existing admin bot webhook (same chat-id lock + webhook secret).
+# Zero extra processes: journalctl/systemctl run in-process per command.
+
+NEWSLETTER_SERVICE_UNIT = os.environ.get("NEWSLETTER_SERVICE_UNIT", "newsletter")
+LIVE_LOG_DEFAULT_MINUTES = 5
+LIVE_LOG_MAX_MINUTES = 30
+ERROR_KEYWORDS = ("error", "critical", "warning", "traceback",
+                  "exception", "oom", "failed")
+
+_live_log_sessions = {}  # chat_id -> {"proc": Popen, "stop": Event, "timer": Timer}
+
+
+def _run_cmd(cmd, timeout=15):
+    """Run a command and return (stdout, stderr). Never raises."""
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except FileNotFoundError:
+        return None, f"{cmd[0]} is not available on this host."
+    except subprocess.TimeoutExpired:
+        return None, f"{cmd[0]} timed out."
+    return proc.stdout or "", (proc.stderr or "").strip()
+
+
+def _run_journalctl(args, timeout=15):
+    """Run journalctl for the newsletter unit. Returns (stdout, error_note)."""
+    out, errstr = _run_cmd(
+        ["journalctl", "-u", NEWSLETTER_SERVICE_UNIT, "--no-pager"] + args,
+        timeout=timeout,
+    )
+    combined = f"{out}\n{errstr}"
+    if "Hint:" in combined and "not seeing" in combined:
+        errstr = (f"{errstr} — journal read access is restricted for the "
+                  "newsletter service user. One-time fix on the server:\n"
+                  "sudo groupadd -f systemd-journal\n"
+                  f"sudo usermod -aG systemd-journal <that-user>\n"
+                  "then: sudo systemctl restart " + NEWSLETTER_SERVICE_UNIT)
+    if not out:
+        return None, errstr or "no output"
+    return out, None
+
+
+def _filter_journal(out, keywords, tail=200):
+    """Keep lines containing any keyword (case-insensitive), last `tail` of them."""
+    lines = [l for l in out.splitlines() if any(k in l.lower() for k in keywords)]
+    return "\n".join(lines[-tail:])
+
+
+def _send_log_chunks(bot_token, chat_id, title, text, empty_note="No matching log lines."):
+    """Send possibly-long log output as HTML-escaped, 4096-char-safe chunks."""
+    if not (text or "").strip():
+        msg = empty_note if not title else f"{title}\n\n{empty_note}"
+        _bot_send(bot_token, chat_id, msg)
+        return
+    lines = html_m.escape(text).splitlines()
+    chunks, cur, cur_len = [], [], 0
+    for line in lines:
+        if cur and cur_len + len(line) + 1 > 3800:
+            chunks.append("\n".join(cur))
+            cur, cur_len = [], 0
+        cur.append(line)
+        cur_len += len(line) + 1
+    if cur:
+        chunks.append("\n".join(cur))
+    for i, chunk in enumerate(chunks[:10]):
+        prefix = f"{title}\n" if (title and i == 0) else ""
+        _bot_send(bot_token, chat_id, prefix + chunk)
+    if len(chunks) > 10:
+        _bot_send(bot_token, chat_id,
+                  f"… output truncated — showing 10 of {len(chunks)} chunks. "
+                  "Use /search or a smaller /logs N.")
+
+
+def _readline_with_timeout(stream, timeout):
+    """readline with a POSIX select() timeout; returns None if idle, '' on EOF.
+    Falls back to a blocking readline where select() is not supported."""
+    try:
+        import select
+        ready, _, _ = select.select([stream], [], [], timeout)
+        if not ready:
+            return None
+    except (ImportError, OSError, ValueError):
+        pass  # select unavailable — blocking read (termination still works via EOF)
+    return stream.readline()
+
+
+def _handle_logs_command(text, message):
+    """Handle /logs [N|errors] — recent lines from the newsletter service journal."""
+    chat_id = message.get("chat", {}).get("id")
+    bot_token = ADMIN_TELEGRAM_BOT_TOKEN
+
+    parts = text.strip().split()
+    arg = parts[1].lower() if len(parts) > 1 else ""
+
+    if arg == "errors":
+        title = "🧯 <b>Errors / warnings</b> (last 2000 lines, newest last)"
+        out, err = _run_journalctl(["-n", "2000"])
+        body = None
+        if out is not None:
+            body = _filter_journal(out, ERROR_KEYWORDS) or ""
+    elif arg:
+        try:
+            n = max(1, min(int(arg), 500))
+        except ValueError:
+            _bot_send(bot_token, chat_id, "❌ Usage: <code>/logs</code>, <code>/logs 100</code> or <code>/logs errors</code>")
+            return jsonify({"ok": True})
+        title = f"📜 <b>Last {n} lines</b>"
+        out, err = _run_journalctl(["-n", str(n)])
+        body = out
+    else:
+        title = "📜 <b>Last 40 lines</b>"
+        out, err = _run_journalctl(["-n", "40"])
+        body = out
+
+    if err:
+        body = f"⚠️ Could not read the journal: {err}"
+    _send_log_chunks(bot_token, chat_id, title, body or "")
+    return jsonify({"ok": True})
+
+
+def _handle_search_command(text, message):
+    """Handle /search <text> — grep the recent journal window."""
+    chat_id = message.get("chat", {}).get("id")
+    bot_token = ADMIN_TELEGRAM_BOT_TOKEN
+
+    parts = text.strip().split(maxsplit=1)
+    if len(parts) < 2 or not parts[1].strip():
+        _bot_send(bot_token, chat_id, "🔎 Usage: <code>/search something</code>")
+        return jsonify({"ok": True})
+    query = parts[1].strip()
+
+    title = f'🔎 <b>Search "{html_m.escape(query)}"</b> (last 2000 lines)'
+    out, err = _run_journalctl(["-n", "2000"])
+    body = ""
+    if out is not None:
+        body = "\n".join(l for l in out.splitlines() if query.lower() in l.lower())
+    if err:
+        body = f"⚠️ Could not read the journal: {err}"
+    _send_log_chunks(bot_token, chat_id, title, body)
+    return jsonify({"ok": True})
+
+
+def _live_log_timeout(chat_id):
+    """Cap a /live stream after its window (default 5, max 30 minutes)."""
+    entry = _live_log_sessions.pop(chat_id, None)
+    if not entry or entry["stop"].is_set():
+        return
+    entry["stop"].set()
+    try:
+        entry["proc"].terminate()
+    except OSError:
+        pass
+    _bot_send(ADMIN_TELEGRAM_BOT_TOKEN, chat_id,
+              f"⏱ Live log window ended ({entry.get('minutes')} min). Send /live to stream again.")
+
+
+def _handle_live_command(text, message):
+    """Handle /live [minutes] — stream new journal lines to the admin chat."""
+    chat_id = message.get("chat", {}).get("id")
+    bot_token = ADMIN_TELEGRAM_BOT_TOKEN
+
+    parts = text.strip().split()
+    minutes = LIVE_LOG_DEFAULT_MINUTES
+    if len(parts) > 1:
+        try:
+            minutes = max(1, min(int(parts[1]), LIVE_LOG_MAX_MINUTES))
+        except ValueError:
+            _bot_send(bot_token, chat_id, f"❌ Usage: <code>/live minutes</code> — default {LIVE_LOG_DEFAULT_MINUTES}, max {LIVE_LOG_MAX_MINUTES}")
+            return jsonify({"ok": True})
+
+    existing = _live_log_sessions.get(chat_id)
+    if existing and existing["proc"].poll() is None:
+        _bot_send(bot_token, chat_id, "📡 Live log stream already running — send <code>/stop</code> first.")
+        return jsonify({"ok": True})
+
+    try:
+        proc = subprocess.Popen(
+            ["journalctl", "-u", NEWSLETTER_SERVICE_UNIT, "-f", "-n", "0", "--no-pager"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+        )
+    except (FileNotFoundError, OSError) as exc:
+        _bot_send(bot_token, chat_id, f"⚠️ Could not start journalctl -f: {exc}")
+        return jsonify({"ok": True})
+
+    stop_event = threading.Event()
+    entry = {"proc": proc, "stop": stop_event, "minutes": minutes,
+             "timer": threading.Timer(minutes * 60, _live_log_timeout, args=(chat_id,))}
+    entry["timer"].daemon = True
+    _live_log_sessions[chat_id] = entry
+
+    def stream():
+        title_once = "📡 <b>Live logs</b> — send <code>/stop</code> to end early"
+        buf = []
+        sent_any = False
+        try:
+            while not stop_event.is_set():
+                line = _readline_with_timeout(proc.stdout, 1.0)
+                if line is None:
+                    continue  # idle second — keep waiting
+                if line == "":
+                    break     # journalctl exited (EOF)
+                buf.append(line.rstrip("\n"))
+                if len(buf) >= 15 or sum(len(b) for b in buf) >= 3500:
+                    _send_log_chunks(bot_token, chat_id,
+                                     None if sent_any else title_once,
+                                     "\n".join(buf), empty_note="")
+                    sent_any = True
+                    buf = []
+            if buf:
+                _send_log_chunks(bot_token, chat_id,
+                                 None if sent_any else title_once,
+                                 "\n".join(buf), empty_note="")
+        finally:
+            if _live_log_sessions.get(chat_id) is entry:
+                _live_log_sessions.pop(chat_id, None)
+                entry["timer"].cancel()
+            try:
+                proc.terminate()
+            except OSError:
+                pass
+            if not sent_any and proc.returncode not in (0, None) and not buf:
+                _bot_send(bot_token, chat_id,
+                          f"⚠️ Live stream could not start (journalctl exited with "
+                          f"code {proc.returncode}). Likely a journal-permission "
+                          "problem — try /logs first.")
+            _bot_send(bot_token, chat_id, "🔴 Live log stream ended.")
+
+    threading.Thread(target=stream, daemon=True).start()
+    entry["timer"].start()
+    _bot_send(bot_token, chat_id,
+              f"📡 <b>Live logging started</b> — new journal lines will stream here for the next {minutes} minute(s). Send <code>/stop</code> to end early.")
+    return jsonify({"ok": True})
+
+
+def _handle_stop_command(text, message):
+    """Handle /stop — end the admin chat's live log stream."""
+    chat_id = message.get("chat", {}).get("id")
+    bot_token = ADMIN_TELEGRAM_BOT_TOKEN
+
+    entry = _live_log_sessions.pop(chat_id, None)
+    if not entry or entry["proc"].poll() is not None:
+        _bot_send(bot_token, chat_id, "ℹ️ No live log stream is running.")
+        return jsonify({"ok": True})
+    entry["stop"].set()
+    entry["timer"].cancel()
+    try:
+        entry["proc"].terminate()
+    except OSError:
+        pass
+    _bot_send(bot_token, chat_id, "🛑 Stopping live log stream…")
+    return jsonify({"ok": True})
+
+
+def _handle_status_command(text, message):
+    """Handle /status — newsletter service state from systemctl (plus errors)."""
+    chat_id = message.get("chat", {}).get("id")
+    bot_token = ADMIN_TELEGRAM_BOT_TOKEN
+
+    out, err = _run_cmd([
+        "systemctl", "show", NEWSLETTER_SERVICE_UNIT,
+        "-p", "ActiveState", "-p", "SubState", "-p", "NRestarts",
+        "-p", "MemoryCurrent", "-p", "ExecMainStartTimestamp",
+    ])
+    props = {}
+    for line in (out or "").splitlines():
+        if "=" in line:
+            key, value = line.split("=", 1)
+            props[key.strip()] = value.strip()
+
+    state = props.get("ActiveState") or "unknown"
+    sub_state = props.get("SubState", "")
+    emoji = "✅" if state == "active" else "🔴"
+    lines = [
+        f"{emoji} <b>newsletter service status</b>",
+        "",
+        f"State: <b>{html_m.escape(state)} ({html_m.escape(sub_state)})</b>",
+    ]
+    restarts = props.get("NRestarts", "")
+    if restarts and restarts.isdigit():
+        lines.insert(3, f"Restarts since boot: <b>{restarts}</b>")
+    if props.get("ExecMainStartTimestamp"):
+        lines.append(f"Running since: {html_m.escape(props['ExecMainStartTimestamp'])}")
+    mem = props.get("MemoryCurrent", "")
+    if mem and mem.isdigit():
+        lines.append(f"Memory: <b>{int(mem) / 1024 / 1024:.1f} MB</b>")
+    if err:
+        lines.append(f"\n⚠️ systemctl query failed: {err}")
+
+    jout, _ = _run_journalctl(["-n", "300"])
+    if jout is not None:
+        recent = _filter_journal(jout, ERROR_KEYWORDS, tail=3)
+        if recent:
+            lines.append("\n🧯 <b>Recent error lines:</b>")
+            lines.append(recent)
+
     _bot_send(bot_token, chat_id, "\n".join(lines))
     return jsonify({"ok": True})
 

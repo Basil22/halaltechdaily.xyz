@@ -48,6 +48,7 @@ Halal Tech Daily aggregates tech news from 20+ active sources (RSS, Hacker News 
 - **Double opt-in** — subscription flow with SHA256 token auth
 - **Admin dashboard** — role-based access control, rate-limited public APIs, bcrypt-hashed admin accounts, explicit logout
 - **Telegram admin bot** — `/report` send reports, `/feedbacks`, inline Approve/Reject buttons for flag and community-source reviews
+- **Telegram log viewer** — `/logs`, `/logs errors`, `/search`, `/live` + `/stop`, `/status`: fetch, search, and stream the service's journal logs from the bot
 
 ---
 
@@ -406,7 +407,11 @@ See `docs/telegram-admin-notifications.md` for full setup. The bot:
 
 - Reports pending community sources and flags, with inline **Approve/Reject** buttons (no web login needed)
 - `/report` — newsletter send report (default today, `/report YYYY-MM-DD` for any date)
-- `/feedbacks` — new feedback by default, `/feedbacks all` for everything
+- `/feedbacks` — new feedback by default, `/feedbacks all` for everything (`/feedback` alias works as well)
+- `/logs [N|errors]` — recent journal lines of the newsletter service (`/logs 100`, `/logs errors`)
+- `/search <text>` — search the last 2000 journal lines
+- `/live [minutes]` — stream new journal lines live (default 5 min, max 30); `/stop` ends it
+- `/status` — service state, restarts, memory, last start time + recent error lines
 - Webhook payloads are verified via the `TELEGRAM_WEBHOOK_SECRET` header when configured
 
 Registering commands:
@@ -420,8 +425,15 @@ curl -X POST "https://api.telegram.org/bot<TOKEN>/setMyCommands" \
   -H "Content-Type: application/json" \
   -d '{"commands": [
         {"command":"report","description":"Get newsletter send report (usage: /report [YYYY-MM-DD])"},
-        {"command":"feedbacks","description":"Get user feedback (usage: /feedbacks [all])"}]}'
+        {"command":"feedback","description":"Get user feedback (usage: /feedback or /feedbacks [all])"},
+        {"command":"logs","description":"Show recent app logs (usage: /logs [lines | errors])"},
+        {"command":"search","description":"Search recent app logs (usage: /search text)"},
+        {"command":"live","description":"Stream live app logs (usage: /live [minutes])"},
+        {"command":"stop","description":"Stop a /live log stream"},
+        {"command":"status","description":"Show newsletter service status"}]}'
 ```
+
+See `docs/telegram-log-bot.md` for the one-time journal permission setup.
 
 ---
 

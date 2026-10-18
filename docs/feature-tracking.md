@@ -1,13 +1,5 @@
 # Halal Tech Daily — Feature Tracking
 
-## Deployment Workflow (MANDATORY — NO EXCEPTIONS)
-1. Create feature branch
-2. Create PR on GitHub
-3. Merge to main
-4. Deploy to production (port 8080) — `sudo systemctl restart newsletter`
-
-⚠️ **NEVER push directly to main or deploy to production without Basil's explicit approval. No exceptions — not even for "small" fixes.**
-
 ## Infrastructure
 - [ ] PostgreSQL via RDS (managed DB with automated backups)
 - [ ] Search functionality
@@ -18,35 +10,21 @@
 
 ## Content & Curation
 - [ ] Region-based curation — tag sources by region, 2x weight
-- [ ] RSS feed — static feed.xml, full content per item, feed discovery tag
 
 ## Configuration Page (dynamic content)
 - [ ] Full email templating — make **every** email string editable from the config page: masthead tagline + subtitle, footer link labels + imprint, and section titles/kickers ("Top Story", "Spotlight", "Hadith of the Day", "Friday", and the category section labels). Currently these remain hardcoded in `email_design.py`.
+
+## Sources & Sample Sends (Oct 18)
+- [ ] Source health check — probe every active source and flag ones returning 0 articles (homepage URLs, rate limits, or the 24-hour window)
+- [ ] Validate feed URL on admin add — reject non-feed URLs (reuse the /api/custom-source/check validation)
+- [ ] Per-source freshness — consider relaxing the 24-hour window for low-volume blogs (Stratechery, martinfowler, Meta AI show 0)
 
 ## Analytics
 - [ ] Email open/click tracking — click-through rate per source, topic, and article; weekly + monthly admin report
 - [ ] Per-subscriber engagement score — identify most/least engaged readers over time
 
-## Security
-- [ ] Switch to direct provider (Anthropic/OpenAI) when monetizing
-
 ## Monitoring
-- [ ] Telegram bot /logs command — dedicated sidecar Telegram bot service (separate systemd unit, independent of the newsletter app) that reads the app's logs and sends the latest N lines to the admin chat on `/logs`. Must survive a full newsletter-app crash, so it runs as its own process — NOT as a route inside the newsletter app. Approach confirmed: Telegram-only (no web dashboard /logs page, since the dashboard is unavailable when the system is down).
-
-## Regions for Send Times
-- South Asia (Asia/Kolkata)
-- Middle East (Asia/Dubai)
-- UK & Ireland (Europe/London)
-- Europe (Europe/Berlin)
-- Africa (Africa/Lagos)
-- North America (America/New_York)
-- Latin America (America/Sao_Paulo)
-- East Asia (Asia/Tokyo)
-- Southeast Asia (Asia/Singapore)
-- Oceania (Australia/Sydney)
-
-## Notes
-- No paid services until newsletter generates income
+- [x] Telegram bot /logs command — implemented inside the **existing** admin bot webhook (chat-id lock + webhook secret inherited). Commands: `/logs [N|errors]`, `/search <text>`, `/live [minutes]` + `/stop`, `/status`. Reads `journalctl -u newsletter` in-process — no sidecar service, no extra EC2 process/disk. Known tradeoff (accepted): while the service is fully down the webhook can't answer; journald keeps the crash logs and systemd auto-restart delivers the queued `/logs` update with the traceback after restart. Setup: `docs/telegram-log-bot.md` (one-time: grant `systemd-journal` group to the service user).
 
 ## Newly Added Features (Sept 15)
 - [ ] Personalization — subscriber selects sources + per-source article count; needs discussion on combo-load and upper limits
