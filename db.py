@@ -3,6 +3,7 @@ import os
 import secrets
 import time
 import hashlib
+from datetime import datetime
 from config import DB_PATH, RSS_TRACKING_SALT
 
 
@@ -1267,6 +1268,22 @@ def save_newsletter_to_archive(date_str, html_content, article_count=0):
     conn.close()
 
 
+def archive_date_sort_key(date_str):
+    """Chronological sort key for a stored archive date.
+
+    Archive dates are stored as 'September 30, 2026' (or legacy
+    'Friday, June 05, 2026'), so sorting the text in SQL orders editions
+    alphabetically by month name instead of by actual date. Parse the date
+    so callers get a true newest-first ordering.
+    """
+    for fmt in ("%B %d, %Y", "%A, %B %d, %Y"):
+        try:
+            return datetime.strptime(date_str, fmt)
+        except (ValueError, TypeError):
+            continue
+    return datetime.min
+
+
 def get_archive_newsletters():
     """Get all archived newsletters, newest first. Returns list of dicts."""
     conn = get_db()
@@ -1280,10 +1297,11 @@ def get_archive_newsletters():
         )
     """)
     rows = conn.execute(
-        "SELECT id, date, article_count, created_at FROM newsletter_archive ORDER BY date DESC"
+        "SELECT id, date, article_count, created_at FROM newsletter_archive"
     ).fetchall()
     conn.close()
-    return [dict(r) for r in rows]
+    editions = [dict(r) for r in rows]
+    return sorted(editions, key=lambda r: archive_date_sort_key(r["date"]), reverse=True)
 
 
 def get_archive_dates_matching_keywords(keywords):

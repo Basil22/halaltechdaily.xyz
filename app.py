@@ -30,7 +30,7 @@ from db import (
     review_flagged_item,
     get_pending_community_sources, review_community_source,
     get_archive_newsletters, get_archived_newsletter,
-    get_archive_dates_matching_keywords,
+    get_archive_dates_matching_keywords, archive_date_sort_key,
     get_subscriber_region_counts, REGIONS, get_newsletter_send_report,
     get_all_sources, get_all_active_sources, admin_add_source, disable_source, enable_source,
     delete_source, clear_disabled_sources,
@@ -1061,14 +1061,12 @@ def api_archive_search():
         # Search in the full HTML content
         sql += " AND html_content LIKE ?"
         params.append(f"%{query}%")
-        
-    sql += " ORDER BY date DESC"
     
     rows = conn.execute(sql, params).fetchall()
     conn.close()
     
     results = []
-    for r in rows:
+    for r in sorted(rows, key=lambda r: archive_date_sort_key(r["date"]), reverse=True):
         results.append({
             "date": r["date"],
             "article_count": r["article_count"]
