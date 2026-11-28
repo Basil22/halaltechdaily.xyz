@@ -33,11 +33,13 @@ def build_confirmation_email(token):
     ``/confirm`` validates.
     """
     confirm_url = f"https://{DOMAIN}/confirm?token={token}"
+    opt_out_url = f"https://{DOMAIN}/opt-out/confirmation?token={token}"
     subject = "Confirm your Halal Tech Daily subscription"
     html = (
         f"<p>Click to confirm: "
         f"<a href='{confirm_url}'>halaltechdaily.xyz/confirm</a></p>"
-        f"<p>If you didn't request this, ignore this email.</p>"
+        f"<p>If you didn't request this, ignore this email. You can also "
+        f"<a href='{opt_out_url}'>stop reminders and remove your pending signup</a>.</p>"
     )
     return subject, html
 

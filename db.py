@@ -617,6 +617,28 @@ def delete_subscriber_by_token(token):
     return rowcount
 
 
+def delete_pending_subscriber_by_token(token):
+    """Delete an unconfirmed (pending) subscriber by their secret token.
+
+    Returns True when a pending signup was removed, False when the token is
+    invalid, already used, or belongs to a confirmed subscriber. Confirmed
+    subscribers are never touched here — they must use the unsubscribe flow.
+    """
+    if not token:
+        return False
+    conn = get_db()
+    row = conn.execute(
+        "SELECT id FROM subscribers WHERE token = ? AND confirmed = 0", (token,)
+    ).fetchone()
+    if not row:
+        conn.close()
+        return False
+    conn.execute("DELETE FROM subscribers WHERE id = ?", (row["id"],))
+    conn.commit()
+    conn.close()
+    return True
+
+
 # ── Unsubscribe tracking ─────────────────────────────────────────────
 
 def get_confirmed_subscriber_by_token_full(token):

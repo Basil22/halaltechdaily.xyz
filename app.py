@@ -383,6 +383,20 @@ def subscriber_count():
     return jsonify({"confirmed": get_subscriber_count()})
 
 
+@app.route("/opt-out/confirmation")
+def opt_out_confirmation():
+    """Remove a pending signup and stop confirmation reminders.
+
+    Only unconfirmed rows can be removed here; confirmed subscribers must use
+    the unsubscribe link in an edition. The link is included in every
+    confirmation email so a pending signup can leave without being reminded.
+    """
+    from db import delete_pending_subscriber_by_token
+    token = request.args.get("token", "")
+    removed = delete_pending_subscriber_by_token(token) if token else False
+    return render_template("confirmation_opted_out.html", removed=removed)
+
+
 @app.route("/feedback")
 def feedback_form():
     """Public feedback page — report bugs, broken links, or submit suggestions."""

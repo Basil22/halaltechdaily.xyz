@@ -7,4 +7,10 @@ set -e
 
 REGION="${1:?'Usage: run_newsletter.sh \"Region Name\"'}"
 cd /home/ec2-user/newsletter
-python3 pipeline.py --region "$REGION" --force 2>&1
+
+# Use the Hermes venv interpreter (cron puts it first in PATH); fall back to
+# system python3 so manual runs behave exactly like scheduled runs.
+PY="${NEWSLETTER_PYTHON:-/usr/local/lib/hermes-agent/venv/bin/python3}"
+[ -x "$PY" ] || PY=python3
+
+exec "$PY" pipeline.py --region "$REGION" --force 2>&1
