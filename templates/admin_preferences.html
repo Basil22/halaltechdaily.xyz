@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Preference Insights — Halal Tech Daily</title>
+<script>(function(){try{var t=localStorage.getItem('htd-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();</script>
+<link rel="stylesheet" href="/static/style.css?v=41">
+<script src="/static/theme.js" defer></script>
+</head>
+<body>
+<button type="button" class="theme-toggle" id="theme-toggle" aria-label="Switch to dark mode" aria-pressed="false">
+<svg class="icon-sun" xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+<svg class="icon-moon" xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+</button>
+<div class="container wide">
+    <a href="/admin" class="back">Back to dashboard</a>
+    <h1 style="font-family:var(--serif);">Preference Insights</h1>
+    <p class="subtitle">What confirmed subscribers have selected. Counts include confirmed subscribers only; missing preference rows fall back to each topic or source default.</p>
+
+    <div class="stats">
+        <div class="stat-box">
+            <div class="number">{{ total }}</div>
+            <div class="label">Confirmed Subscribers</div>
+        </div>
+        <div class="stat-box">
+            <div class="number blue">{{ custom_count }}</div>
+            <div class="label">Custom Preferences ({{ custom_percent }}%)</div>
+        </div>
+        <div class="stat-box">
+            <div class="number orange">{{ default_count }}</div>
+            <div class="label">Still on Defaults</div>
+        </div>
+        <div class="stat-box">
+            <div class="number">{{ spotlight_count }}</div>
+            <div class="label">Muslim Tech Spotlight</div>
+        </div>
+        <div class="stat-box">
+            <div class="number">{{ hadith_count }}</div>
+            <div class="label">Daily Hadith</div>
+        </div>
+        <div class="stat-box">
+            <div class="number">{{ friday_count }}</div>
+            <div class="label">Friday Reminder</div>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>Topics</h2>
+        <p class="form-hint">Enabled count out of {{ total }} confirmed subscriber(s). Faith-based topics are opt-in by default.</p>
+        <div class="table-wrapper">
+        <table>
+            <tr>
+                <th>Topic</th>
+                <th>Default</th>
+                <th>Enabled</th>
+                <th>Disabled</th>
+                <th>% Enabled</th>
+            </tr>
+            {% for t in topic_rows %}
+            <tr>
+                <td>
+                    <strong>{{ t.label }}</strong><br>
+                    <span style="color:var(--muted);font-size:12px;">{{ t.description }}</span>
+                </td>
+                <td>{{ 'On' if t.default else 'Off' }}</td>
+                <td>{{ t.enabled }}</td>
+                <td>{{ t.disabled }}</td>
+                <td>{{ t.percent }}%</td>
+            </tr>
+            {% endfor %}
+        </table>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>Sources</h2>
+        <p class="form-hint">Active sources only. Platform sources default on; subscriber-added sources default off until enabled.</p>
+        {% if source_rows %}
+        <div class="table-wrapper">
+        <table>
+            <tr>
+                <th>Source</th>
+                <th>Type</th>
+                <th>Default</th>
+                <th>Enabled</th>
+                <th>Disabled</th>
+                <th>% Enabled</th>
+            </tr>
+            {% for s in source_rows %}
+            <tr>
+                <td><strong>{{ s.name }}</strong></td>
+                <td>{{ s.source_type|upper }}</td>
+                <td>{{ 'On' if s.default else 'Off' }}</td>
+                <td>{{ s.enabled }}</td>
+                <td>{{ s.disabled }}</td>
+                <td>{{ s.percent }}%</td>
+            </tr>
+            {% endfor %}
+        </table>
+        </div>
+        {% else %}
+        <p class="form-hint">No active sources yet.</p>
+        {% endif %}
+    </div>
+
+    <div class="form-row" style="align-items:flex-start;gap:20px;">
+        <div class="card" style="flex:1;min-width:260px;">
+            <h2>By Region</h2>
+            <div class="table-wrapper">
+            <table>
+                <tr><th>Region</th><th>Subscribers</th></tr>
+                {% for r in region_rows %}
+                <tr>
+                    <td>{{ r.name }}</td>
+                    <td>{{ r.count }}</td>
+                </tr>
+                {% endfor %}
+            </table>
+            </div>
+        </div>
+        <div class="card" style="flex:1;min-width:260px;">
+            <h2>By Frequency</h2>
+            <div class="table-wrapper">
+            <table>
+                <tr><th>Frequency</th><th>Subscribers</th></tr>
+                {% for f in frequency_rows %}
+                <tr>
+                    <td>{{ f.label }}</td>
+                    <td>{{ f.count }}</td>
+                </tr>
+                {% endfor %}
+            </table>
+            </div>
+        </div>
+    </div>
+
+    <p class="quick-links">
+        <a href="/admin">Manage individual subscribers</a>
+        <a href="/admin/config">Configuration</a>
+    </p>
+</div>
+</body>
+</html>

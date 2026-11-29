@@ -1,5 +1,6 @@
 import sys
 import hashlib
+import json
 import time
 import secrets
 import subprocess
@@ -9,7 +10,7 @@ import html as html_m
 from datetime import datetime, timedelta
 from email.utils import formatdate
 from functools import wraps
-from flask import Flask, request, jsonify, render_template, Response, redirect
+from flask import Flask, request, jsonify, render_template, Response, redirect, abort
 import requests
 import os
 
@@ -25,13 +26,17 @@ from db import (
     get_subscriber_by_id, was_recently_sent,
     get_default_preference_count,
     set_default_preferences, get_preferences, update_preference,
+    update_preferences_bulk, reset_subscriber_preferences,
+    get_preference_stats, get_custom_sources_for_subscriber,
+    log_admin_action, get_admin_audit_for_subscriber,
     add_custom_source,
     init_flagged_items_table, add_flagged_item, get_flagged_items,
     review_flagged_item,
     get_pending_community_sources, review_community_source,
     get_archive_newsletters, get_archived_newsletter,
     get_archive_dates_matching_keywords, archive_date_sort_key,
-    get_subscriber_region_counts, REGIONS, get_newsletter_send_report,
+    get_subscriber_region_counts, REGIONS, FREQUENCIES, get_newsletter_send_report,
+    update_subscriber_region, update_subscriber_frequency,
     get_all_sources, get_all_active_sources, admin_add_source, disable_source, enable_source,
     delete_source, clear_disabled_sources,
     source_name_to_key,
@@ -112,6 +117,47 @@ def _subscriber_from_token(token):
     ).fetchone()
     conn.close()
     return row
+
+
+def _redact_email(email):
+    """Mask an email address for roles that must not see full subscriber PII."""
+    parts = (email or "").split("@")
+    if len(parts) != 2:
+        return email or ""
+    return f"{parts[0][0]}***@{parts[1]}"
+
+
+# Topic toggles shown on the subscriber preferences page and the admin editor.
+# `default` mirrors set_default_preferences(): faith-based topics are opt-in.
+TOPIC_DEFS = [
+    {"key": "tech", "label": "AI & Agents",
+     "description": "AI models, LLMs, agents, OpenAI, Anthropic", "default": True},
+    {"key": "startups", "label": "Startups & Funding",
+     "description": "Funding rounds, acquisitions, IPOs", "default": True},
+    {"key": "general", "label": "MENA & Asia Tech",
+     "description": "India, UAE, Saudi, Malaysia, Indonesia tech news", "default": True},
+    {"key": "devtools", "label": "Dev Tools & Engineering",
+     "description": "Languages, frameworks, open source, APIs", "default": True},
+    {"key": "security", "label": "Security",
+     "description": "Breaches, vulnerabilities, exploits", "default": True},
+    {"key": "bigtech", "label": "Big Tech",
+     "description": "Apple, Google, Microsoft, Meta, Nvidia", "default": True},
+    {"key": "cloud", "label": "Cloud & Infrastructure",
+     "description": "AWS, Azure, GCP, DevOps", "default": True},
+    {"key": "spotlight", "label": "Muslim Tech Spotlight",
+     "description": "News from the Muslim tech ecosystem", "default": False},
+    {"key": "hadith", "label": "Daily Hadith",
+     "description": "A hadith at the end of each newsletter", "default": False},
+    {"key": "friday", "label": "Friday Reminder",
+     "description": "Sunnah reminders and blessings every Friday", "default": False},
+]
+
+FREQUENCY_OPTIONS = [
+    ("daily", "Daily"),
+    ("every_2_days", "Every 2 days"),
+    ("weekly", "Weekly"),
+    ("monthly", "Monthly"),
+]
 
 
 def _issue_support_token():
@@ -597,15 +643,6 @@ def admin():
         if count > 0:
             region_stats_html += f'<div class="stat-box"><div class="number">{count}</div><div class="label">{html_m.escape(region)}</div></div>'
 
-    def redact_email(email):
-        """Mask an email in the subscriber list. Every role sees masked emails
-        by default; the dashboard's Show Emails toggle reveals the full address
-        for admins by swapping data-email ↔ text (see admin.html)."""
-        parts = email.split('@')
-        if len(parts) != 2:
-            return email
-        return f"{parts[0][0]}***@{parts[1]}"
-
     def pref_status(row):
         """'Custom' once the subscriber has ever saved preferences, else 'Default'."""
         return "Custom" if row.get("preferences_updated_at") else "Default"
@@ -620,7 +657,7 @@ def admin():
         entry = {
             "id": r["id"],
             "email": r["email"],
-            "redacted": redact_email(r["email"]),
+            "redacted": _redact_email(r["email"]),
             "region": r["region"] or "—",
             "frequency": r["frequency"] or "daily",
             "pref_status": pref_status(r),
@@ -685,6 +722,245 @@ def admin():
                  "from": date_from_str, "to": date_to_str},
         presets=presets,
         has_filters=has_filters)
+
+
+@app.route("/admin/preferences")
+@require_role("moderator")
+def admin_preferences():
+    """Aggregate view of what confirmed subscribers have selected."""
+    stats = get_preference_stats()
+    total = stats["confirmed_total"]
+
+    topic_rows = []
+    for t in TOPIC_DEFS:
+        data = stats["topics"].get(t["key"], {"enabled": 0, "total": total})
+        topic_rows.append({
+            **t,
+            "enabled": data["enabled"],
+            "total": data["total"],
+            "disabled": max(data["total"] - data["enabled"], 0),
+            "percent": round((data["enabled"] / data["total"]) * 100)
+                       if data["total"] else 0,
+        })
+    topic_map = {t["key"]: t for t in topic_rows}
+
+    source_rows = []
+    for key, data in stats["sources"].items():
+        source_rows.append({
+            "key": key,
+            "name": data["name"],
+            "source_type": data["source_type"],
+            "default": data["default"],
+            "enabled": data["enabled"],
+            "total": data["total"],
+            "disabled": max(data["total"] - data["enabled"], 0),
+            "percent": round((data["enabled"] / data["total"]) * 100)
+                       if data["total"] else 0,
+        })
+    source_rows.sort(key=lambda r: (-r["enabled"], r["name"].lower()))
+
+    region_rows = [
+        {"name": region, "count": stats["regions"].get(region, 0)}
+        for region in REGIONS
+    ]
+    frequency_rows = [
+        {"key": key, "label": label,
+         "count": stats["frequencies"].get(key, 0)}
+        for key, label in FREQUENCY_OPTIONS
+    ]
+
+    return render_template(
+        "admin_preferences.html",
+        total=total,
+        default_count=stats["default_count"],
+        custom_count=stats["custom_count"],
+        custom_percent=round((stats["custom_count"] / total) * 100) if total else 0,
+        topic_rows=topic_rows,
+        source_rows=source_rows,
+        region_rows=region_rows,
+        frequency_rows=frequency_rows,
+        spotlight_count=topic_map["spotlight"]["enabled"],
+        hadith_count=topic_map["hadith"]["enabled"],
+        friday_count=topic_map["friday"]["enabled"],
+    )
+
+
+@app.route("/admin/subscribers/<int:subscriber_id>")
+@require_role("moderator")
+def admin_subscriber_detail(subscriber_id):
+    """View and edit one subscriber's preferences on their behalf."""
+    from admin_auth import get_current_admin
+
+    user = get_current_admin()
+    role = user["role"] if user else "admin"
+
+    row = get_subscriber_by_id(subscriber_id)
+    if not row:
+        abort(404)
+    sub = dict(row)
+    sub.pop("token", None)  # never expose the subscriber's secret link token
+
+    prefs = get_preferences(subscriber_id)
+    topic_rows = []
+    for t in TOPIC_DEFS:
+        enabled = prefs.get("topic", {}).get(t["key"], t["default"])
+        topic_rows.append({**t, "enabled": bool(enabled)})
+
+    source_toggles = _source_toggle_list(prefs)
+    custom_sources = get_custom_sources_for_subscriber(subscriber_id)
+
+    def fmt(ts):
+        return datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M") if ts else "—"
+
+    for cs in custom_sources:
+        cs["created"] = fmt(cs.get("created_at"))
+        cs["reviewed"] = fmt(cs.get("reviewed_at"))
+
+    audit = get_admin_audit_for_subscriber(subscriber_id, limit=8)
+    for entry in audit:
+        try:
+            details = json.loads(entry.get("details") or "{}")
+        except (ValueError, TypeError):
+            details = {}
+        entry["summary"] = details.get("summary") or ""
+        entry["created"] = fmt(entry.get("created_at"))
+
+    return render_template(
+        "admin_subscriber.html",
+        sub=sub,
+        email_display=sub["email"] if role == "admin" else _redact_email(sub["email"]),
+        email_masked=role != "admin",
+        topic_rows=topic_rows,
+        source_toggles=source_toggles,
+        custom_sources=custom_sources,
+        regions=REGIONS,
+        frequency_options=FREQUENCY_OPTIONS,
+        selected_region=sub.get("region") or "South Asia",
+        selected_frequency=sub.get("frequency") or "daily",
+        created=fmt(sub.get("created_at")),
+        confirmed_at=fmt(sub.get("confirmed_at")),
+        prefs_updated=fmt(sub.get("preferences_updated_at")),
+        audit=audit,
+        message=request.args.get("message"),
+        error=request.args.get("error"),
+    )
+
+
+@app.route("/admin/subscribers/<int:subscriber_id>/preferences", methods=["POST"])
+@require_role("moderator")
+@require_same_origin
+def admin_subscriber_preferences_save(subscriber_id):
+    """Save preference changes made by an admin/moderator on a subscriber's behalf."""
+    from admin_auth import get_current_admin
+
+    user = get_current_admin() or {"id": None, "username": "legacy-env", "role": "admin"}
+
+    if request.form.get("admin_prefs") != "1":
+        return Response("<h1>400 — Bad Request</h1>", 400)
+
+    row = get_subscriber_by_id(subscriber_id)
+    if not row:
+        abort(404)
+    sub = dict(row)
+
+    old_prefs = get_preferences(subscriber_id)
+    old_region = sub.get("region") or "South Asia"
+    old_frequency = sub.get("frequency") or "daily"
+
+    selected_topics = set(request.form.getlist("topic"))
+    selected_sources = set(request.form.getlist("source"))
+    source_toggles = _source_toggle_list(old_prefs)
+    source_labels = {s["key"]: s["name"] for s in source_toggles}
+    topic_labels = {t["key"]: t["label"] for t in TOPIC_DEFS}
+
+    changes = []
+    summary_bits = []
+
+    for t in TOPIC_DEFS:
+        key = t["key"]
+        old = bool(old_prefs.get("topic", {}).get(key, t["default"]))
+        new = key in selected_topics
+        if old != new:
+            changes.append(("topic", key, new))
+            summary_bits.append(
+                f"{'Enabled' if new else 'Disabled'} topic “{topic_labels[key]}”"
+            )
+
+    for s in source_toggles:
+        key = s["key"]
+        old = bool(s["enabled"])
+        new = key in selected_sources
+        if old != new:
+            changes.append(("source", key, new))
+            summary_bits.append(
+                f"{'Enabled' if new else 'Disabled'} source “{source_labels[key]}”"
+            )
+
+    new_region = request.form.get("region", "").strip()
+    if new_region not in REGIONS:
+        new_region = old_region
+    new_frequency = request.form.get("frequency", "").strip()
+    if new_frequency not in FREQUENCIES:
+        new_frequency = old_frequency
+
+    region_changed = new_region != old_region
+    frequency_changed = new_frequency != old_frequency
+    if region_changed:
+        summary_bits.append(f"Region: {old_region} → {new_region}")
+    if frequency_changed:
+        summary_bits.append(
+            f"Frequency: {old_frequency.replace('_', ' ')} → {new_frequency.replace('_', ' ')}"
+        )
+
+    if not summary_bits:
+        return redirect(f"/admin/subscribers/{subscriber_id}?message=No changes to save.")
+
+    update_preferences_bulk(subscriber_id, changes)
+    if region_changed:
+        update_subscriber_region(sub["email"], new_region)
+    if frequency_changed:
+        update_subscriber_frequency(sub["email"], new_frequency)
+    mark_preferences_updated(subscriber_id)
+
+    log_admin_action(
+        user.get("id"), user.get("username") or "unknown",
+        "update_preferences", "subscriber", subscriber_id,
+        {
+            "summary": "; ".join(summary_bits),
+            "changes": [
+                {"type": ptype, "key": key, "new": new}
+                for ptype, key, new in changes
+            ],
+            "region": {"old": old_region, "new": new_region} if region_changed else None,
+            "frequency": {"old": old_frequency, "new": new_frequency} if frequency_changed else None,
+        },
+    )
+
+    return redirect(f"/admin/subscribers/{subscriber_id}?message=Preferences saved.")
+
+
+@app.route("/admin/subscribers/<int:subscriber_id>/reset-preferences", methods=["POST"])
+@require_role("moderator")
+@require_same_origin
+def admin_subscriber_preferences_reset(subscriber_id):
+    """Restore a subscriber's topics/sources to platform defaults."""
+    from admin_auth import get_current_admin
+
+    user = get_current_admin() or {"id": None, "username": "legacy-env", "role": "admin"}
+
+    row = get_subscriber_by_id(subscriber_id)
+    if not row:
+        abort(404)
+
+    reset_subscriber_preferences(subscriber_id)
+    log_admin_action(
+        user.get("id"), user.get("username") or "unknown",
+        "reset_preferences", "subscriber", subscriber_id,
+        {"summary": "Reset topics and sources to platform defaults"},
+    )
+    return redirect(
+        f"/admin/subscribers/{subscriber_id}?message=Preferences reset to defaults."
+    )
 
 
 @app.route("/admin/rss")

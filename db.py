@@ -1,3 +1,4 @@
+import json
 import sqlite3
 import os
 import secrets
@@ -76,6 +77,23 @@ def init_db():
             UNIQUE(subscriber_id, preference_type, preference_key)
         )
     """)
+    # Admin audit trail: records staff actions taken on behalf of subscribers.
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS admin_audit_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            admin_id INTEGER,
+            admin_username TEXT NOT NULL,
+            action TEXT NOT NULL,
+            target_type TEXT NOT NULL,
+            target_id INTEGER,
+            details TEXT,
+            created_at INTEGER NOT NULL
+        )
+    """)
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_admin_audit_target "
+        "ON admin_audit_log(target_type, target_id)"
+    )
     # Migration: add status + reviewed_at to custom_sources if missing
     conn.execute("""
         CREATE TABLE IF NOT EXISTS custom_sources (
@@ -443,6 +461,16 @@ def get_subscriber_region_counts():
     ).fetchall()
     conn.close()
     return {r["region"]: r["c"] for r in rows}
+
+
+def get_subscriber_frequency_counts():
+    """Return dict of {frequency: count} for confirmed subscribers."""
+    conn = get_db()
+    rows = conn.execute(
+        "SELECT frequency, COUNT(*) as c FROM subscribers WHERE confirmed = 1 GROUP BY frequency ORDER BY c DESC"
+    ).fetchall()
+    conn.close()
+    return {(r["frequency"] or "daily"): r["c"] for r in rows}
 
 
 def get_all_subscribers():
@@ -1041,6 +1069,118 @@ def mark_preferences_updated(subscriber_id):
     conn.close()
 
 
+def update_preferences_bulk(subscriber_id, changes):
+    """Apply multiple preference changes in one transaction.
+
+    `changes` is an iterable of (preference_type, preference_key, enabled).
+    Used by the admin preference editor so one save is one DB write.
+    """
+    changes = list(changes)
+    if not changes:
+        return
+    conn = get_db()
+    conn.executemany(
+        "INSERT OR REPLACE INTO subscriber_preferences "
+        "(subscriber_id, preference_type, preference_key, enabled) "
+        "VALUES (?, ?, ?, ?)",
+        [(subscriber_id, ptype, key, 1 if enabled else 0)
+         for ptype, key, enabled in changes],
+    )
+    conn.commit()
+    conn.close()
+
+
+def reset_subscriber_preferences(subscriber_id):
+    """Restore a subscriber's topics/sources to platform defaults.
+
+    Deletes all preference rows, re-seeds defaults, and clears
+    preferences_updated_at so the subscriber returns to the 'Default' bucket.
+    Region and frequency live on the subscribers row and are left untouched.
+    """
+    conn = get_db()
+    conn.execute(
+        "DELETE FROM subscriber_preferences WHERE subscriber_id = ?",
+        (subscriber_id,),
+    )
+    conn.execute(
+        "UPDATE subscribers SET preferences_updated_at = NULL WHERE id = ?",
+        (subscriber_id,),
+    )
+    conn.commit()
+    conn.close()
+    set_default_preferences(subscriber_id)
+
+
+def get_preference_stats():
+    """Aggregate preference counts for confirmed subscribers.
+
+    Returns a dict with confirmed/default/custom totals, per-topic and
+    per-source enabled counts, and region/frequency breakdowns. Missing
+    preference rows fall back to the topic/source default, so sources or
+    topics added after a subscriber confirmed are counted correctly.
+    """
+    conn = get_db()
+    total = conn.execute(
+        "SELECT COUNT(*) FROM subscribers WHERE confirmed = 1"
+    ).fetchone()[0]
+    default_count = conn.execute(
+        "SELECT COUNT(*) FROM subscribers "
+        "WHERE confirmed = 1 AND preferences_updated_at IS NULL"
+    ).fetchone()[0]
+    rows = conn.execute("""
+        SELECT sp.preference_type, sp.preference_key,
+               SUM(CASE WHEN sp.enabled = 1 THEN 1 ELSE 0 END) AS enabled,
+               COUNT(*) AS total
+        FROM subscriber_preferences sp
+        JOIN subscribers s ON s.id = sp.subscriber_id
+        WHERE s.confirmed = 1
+        GROUP BY sp.preference_type, sp.preference_key
+    """).fetchall()
+    conn.close()
+
+    raw = {}
+    for r in rows:
+        raw.setdefault(r["preference_type"], {})[r["preference_key"]] = {
+            "enabled": r["enabled"] or 0,
+            "total": r["total"] or 0,
+        }
+
+    topics = {}
+    for key in DEFAULT_TOPICS:
+        data = raw.get("topic", {}).get(key, {"enabled": 0, "total": 0})
+        missing = max(total - data["total"], 0)
+        default_on = key not in MUSLIM_TOPICS
+        topics[key] = {
+            "enabled": data["enabled"] + (missing if default_on else 0),
+            "total": total,
+            "default": default_on,
+        }
+
+    sources = {}
+    for s in get_all_active_sources():
+        key = source_name_to_key(s["name"])
+        data = raw.get("source", {}).get(key, {"enabled": 0, "total": 0})
+        missing = max(total - data["total"], 0)
+        default_on = s.get("added_by_subscriber_id") is None
+        sources[key] = {
+            "enabled": data["enabled"] + (missing if default_on else 0),
+            "total": total,
+            "name": s["name"],
+            "source_type": s.get("source_type") or "rss",
+            "default": default_on,
+        }
+
+    return {
+        "confirmed_total": total,
+        "default_count": default_count,
+        "custom_count": total - default_count,
+        "topics": topics,
+        "sources": sources,
+        "regions": get_subscriber_region_counts(),
+        "frequencies": get_subscriber_frequency_counts(),
+    }
+
+
 # ── Custom source helpers ───────────────────────────────────────────
 
 def add_custom_source(subscriber_id, source_name, source_url, source_type="rss"):
@@ -1156,6 +1296,19 @@ def get_pending_community_sources():
             d['source_name'] = d['source_url']
         result.append(d)
     return result
+
+
+def get_custom_sources_for_subscriber(subscriber_id):
+    """Return all custom sources submitted by one subscriber, newest first."""
+    conn = get_db()
+    rows = conn.execute("""
+        SELECT id, source_name, source_url, source_type, status, created_at, reviewed_at
+        FROM custom_sources
+        WHERE subscriber_id = ?
+        ORDER BY created_at DESC
+    """, (subscriber_id,)).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
 
 
 def review_community_source(source_id, action):
@@ -1683,6 +1836,49 @@ def get_all_admins():
     conn = get_db()
     rows = conn.execute(
         "SELECT id, username, role, created_at, is_active FROM admin_users ORDER BY id ASC"
+    ).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+# ── Admin audit trail ────────────────────────────────────────────────
+
+def log_admin_action(admin_id, admin_username, action, target_type, target_id,
+                     details=None):
+    """Record an admin/moderator action. `details` is stored as JSON.
+
+    Audit logging must never break the action it is recording, so failures are
+    reported to the server log and swallowed.
+    """
+    conn = None
+    try:
+        conn = get_db()
+        conn.execute(
+            "INSERT INTO admin_audit_log "
+            "(admin_id, admin_username, action, target_type, target_id, details, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (admin_id, admin_username, action, target_type, target_id,
+             json.dumps(details or {}, ensure_ascii=False), int(time.time())),
+        )
+        conn.commit()
+    except Exception as exc:
+        print(f"⚠ Could not write admin audit log: {exc}")
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+def get_admin_audit_for_subscriber(subscriber_id, limit=10):
+    """Recent admin actions targeting one subscriber, newest first."""
+    conn = get_db()
+    rows = conn.execute(
+        "SELECT id, admin_id, admin_username, action, details, created_at "
+        "FROM admin_audit_log "
+        "WHERE target_type = 'subscriber' AND target_id = ? "
+        "ORDER BY id DESC LIMIT ?",
+        (subscriber_id, int(limit)),
     ).fetchall()
     conn.close()
     return [dict(r) for r in rows]
