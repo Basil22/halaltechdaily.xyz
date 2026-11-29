@@ -47,6 +47,7 @@ Halal Tech Daily aggregates tech news from 20+ active sources (RSS, Hacker News 
 - **Emoji-free design** — mobile-responsive light-themed email (editorial serif typography)
 - **Double opt-in** — subscription flow with SHA256 token auth
 - **Admin dashboard** — role-based access control, rate-limited public APIs, bcrypt-hashed admin accounts, explicit logout
+- **Preference insights** — aggregate topic/source/region/frequency stats for confirmed subscribers, plus an admin/moderator editor to view and change any subscriber's preferences on their behalf
 - **Telegram admin bot** — `/report` send reports, `/feedbacks`, inline Approve/Reject buttons for flag and community-source reviews
 - **Telegram log viewer** — `/logs`, `/logs errors`, `/search`, `/live` + `/stop`, `/status`, `/sources check`: fetch, search, and stream the service's journal logs and probe source health from the bot (see `docs/telegram-log-bot.md`)
 
@@ -106,6 +107,8 @@ newsletter/
 │   ├── archive_detail.html     # Single archived edition
 │   ├── sample.html             # Newsletter preview (live, read-only footer)
 │   ├── admin.html              # Admin dashboard — stats + subscriber lists
+│   ├── admin_preferences.html  # Admin — aggregate preference insights
+│   ├── admin_subscriber.html   # Admin — per-subscriber preference editor
 │   ├── admin_users.html        # Admin — account management (admin role only)
 │   ├── admin_flags.html        # Admin — flag review queue
 │   ├── admin_sources.html      # Admin — all sources (toggle active/disabled)
@@ -162,6 +165,10 @@ newsletter/
 | Route | Method | Min Role | Description |
 |-------|--------|----------|-------------|
 | `/admin` | GET | viewer | Dashboard — subscriber stats + confirmed/pending lists |
+| `/admin/preferences` | GET | moderator | Aggregate preference insights (topics, sources, regions, frequency) |
+| `/admin/subscribers/<id>` | GET | moderator | View one subscriber's preferences (admin sees full email; moderator sees masked) |
+| `/admin/subscribers/<id>/preferences` | POST | moderator | Save preference changes on a subscriber's behalf |
+| `/admin/subscribers/<id>/reset-preferences` | POST | moderator | Reset a subscriber's topics/sources to platform defaults |
 | `/admin/sources` | GET | moderator | All sources — toggle active/disabled |
 | `/admin/sources/toggle` | POST | moderator | Enable/disable a source |
 | `/admin/community-sources` | GET | moderator | Community sources — review pending submissions |
@@ -342,6 +349,7 @@ Tables created by `init_db()` in `db.py`:
 | `admin_users` | Admin accounts — bcrypt password hash, role (`viewer`/`moderator`/`admin`), active flag |
 | `subscribers` | Subscribers — email, SHA256 token, region, confirmed status, timestamps |
 | `subscriber_preferences` | Topic/source toggle rows per subscriber (`preference_type`, `preference_key`, `enabled`) |
+| `admin_audit_log` | Admin/moderator actions taken on behalf of subscribers (actor, action, target, JSON details, timestamp) |
 | `custom_sources` | Subscriber-submitted sources with admin approval status |
 | `newsletter_sources` | Unified source pool — name, URL, type (`rss`/`hn`/`api`), fetch limit, status (`active`/`disabled`/`pending`) |
 | `newsletter_archive` | Past editions — date, full HTML, article count |

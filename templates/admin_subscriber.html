@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Subscriber Preferences — Halal Tech Daily</title>
+<script>(function(){try{var t=localStorage.getItem('htd-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();</script>
+<link rel="stylesheet" href="/static/style.css?v=41">
+<script src="/static/theme.js" defer></script>
+</head>
+<body>
+<button type="button" class="theme-toggle" id="theme-toggle" aria-label="Switch to dark mode" aria-pressed="false">
+<svg class="icon-sun" xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+<svg class="icon-moon" xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+</button>
+<div class="container wide">
+    <a href="/admin" class="back">Back to dashboard</a>
+    <h1 style="font-family:var(--serif);">Subscriber Preferences</h1>
+    <p class="subtitle">
+        {{ email_display }}
+        {% if email_masked %}<span class="pill pill-default" style="margin-left:8px;">Masked</span>{% endif %}
+    </p>
+
+    {% if message %}<div class="msg success">{{ message }}</div>{% endif %}
+    {% if error %}<div class="msg error">{{ error }}</div>{% endif %}
+
+    <div class="stats">
+        <div class="stat-box">
+            <div class="number">{{ sub.id }}</div>
+            <div class="label">Subscriber ID</div>
+        </div>
+        <div class="stat-box">
+            <div class="number {{ 'blue' if sub.confirmed else 'orange' }}">{{ 'Confirmed' if sub.confirmed else 'Pending' }}</div>
+            <div class="label">Status</div>
+        </div>
+        <div class="stat-box">
+            <div class="number">{{ sub.region or '—' }}</div>
+            <div class="label">Region</div>
+        </div>
+        <div class="stat-box">
+            <div class="number">{{ (sub.frequency or 'daily').replace('_', ' ') }}</div>
+            <div class="label">Frequency</div>
+        </div>
+    </div>
+
+    <p class="form-hint">
+        Signed up {{ created }}
+        {% if confirmed_at != '—' %} · Confirmed {{ confirmed_at }}{% endif %}
+        · Preferences last updated {{ prefs_updated }}
+    </p>
+
+    <form method="POST" action="/admin/subscribers/{{ sub.id }}/preferences">
+        <input type="hidden" name="admin_prefs" value="1">
+        <div class="card">
+            <h2>Topics</h2>
+            <p class="form-hint">These are the topic toggles the subscriber sees on their preferences page.</p>
+            {% for t in topic_rows %}
+            <div class="toggle-row">
+                <div class="toggle-label">{{ t.label }}<small>{{ t.description }}</small></div>
+                <label class="toggle">
+                    <input type="checkbox" name="topic" value="{{ t.key }}" {% if t.enabled %}checked{% endif %}>
+                    <span class="slider"></span>
+                </label>
+            </div>
+            {% endfor %}
+        </div>
+
+        <div class="card">
+            <h2>Sources</h2>
+            <p class="form-hint">Only active sources are shown. Unchecked sources are excluded from this subscriber's newsletter.</p>
+            {% if source_toggles %}
+            {% for s in source_toggles %}
+            <div class="toggle-row source-row">
+                <div class="toggle-label">{{ s.name }}<small>{{ s.source_type|upper }}</small></div>
+                <label class="toggle">
+                    <input type="checkbox" name="source" value="{{ s.key }}" {% if s.enabled %}checked{% endif %}>
+                    <span class="slider"></span>
+                </label>
+            </div>
+            {% endfor %}
+            {% else %}
+            <p class="form-hint">No active sources yet.</p>
+            {% endif %}
+        </div>
+
+        <div class="card">
+            <h2>Delivery</h2>
+            <div class="form-row">
+                <div class="form-group" style="flex:1;">
+                    <label for="region">Region</label>
+                    <select id="region" name="region">
+                        {% for r in regions %}
+                        <option value="{{ r }}" {% if r == selected_region %}selected{% endif %}>{{ r }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-group" style="flex:1;">
+                    <label for="frequency">Email frequency</label>
+                    <select id="frequency" name="frequency">
+                        {% for key, label in frequency_options %}
+                        <option value="{{ key }}" {% if key == selected_frequency %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:24px;">
+            <button type="submit" class="btn btn-add" style="width:auto;">Save Preferences</button>
+            <a href="/admin" class="btn btn-secondary" style="width:auto;text-decoration:none;">Cancel</a>
+        </div>
+    </form>
+
+    <div class="card">
+        <h2>Reset to Defaults</h2>
+        <p class="form-hint">Deletes this subscriber's topic and source choices and restores platform defaults. Region and frequency are left unchanged. This also moves them back to the “Default” preferences bucket.</p>
+        <form method="POST" action="/admin/subscribers/{{ sub.id }}/reset-preferences" onsubmit="return confirm('Reset this subscriber to default topics and sources?');">
+            <button type="submit" class="btn btn-secondary" style="width:auto;">Reset Topics &amp; Sources</button>
+        </form>
+    </div>
+
+    {% if custom_sources %}
+    <div class="card">
+        <h2>Custom Sources Submitted</h2>
+        <div class="table-wrapper">
+        <table>
+            <tr><th>Source</th><th>URL</th><th>Status</th><th>Submitted</th></tr>
+            {% for cs in custom_sources %}
+            <tr>
+                <td><strong>{{ cs.source_name or cs.source_url }}</strong></td>
+                <td style="word-break:break-all;max-width:320px;">{{ cs.source_url }}</td>
+                <td>
+                    <span class="badge {% if cs.status == 'approved' %}confirmed{% elif cs.status == 'rejected' %}rejected{% else %}pending{% endif %}">
+                        {{ cs.status|capitalize }}
+                    </span>
+                </td>
+                <td>{{ cs.created }}</td>
+            </tr>
+            {% endfor %}
+        </table>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if audit %}
+    <div class="card">
+        <h2>Recent Admin Changes</h2>
+        <div class="table-wrapper">
+        <table>
+            <tr><th>When</th><th>By</th><th>Action</th><th>Details</th></tr>
+            {% for a in audit %}
+            <tr>
+                <td>{{ a.created }}</td>
+                <td>{{ a.admin_username }}</td>
+                <td>{{ a.action.replace('_', ' ') }}</td>
+                <td>{{ a.summary or '—' }}</td>
+            </tr>
+            {% endfor %}
+        </table>
+        </div>
+    </div>
+    {% endif %}
+</div>
+</body>
+</html>

@@ -9,7 +9,7 @@ Role-based access control (RBAC) for the admin panel. Replaces the single shared
 | Role | Access Level | Use Case |
 |------|-------------|----------|
 | **Admin** | Full access — all routes + user management | Owner (Basil). Can create/delete other admin accounts. |
-| **Moderator** | Sources, flags, community approvals | Trusted helper who curates content. Cannot see subscriber emails or manage admins. |
+| **Moderator** | Sources, flags, community approvals, subscriber preference editing | Trusted helper who curates content and can view/edit subscriber preferences. Emails are masked for moderators; only admins see full addresses. Cannot manage admin accounts. |
 | **Viewer** | Dashboard view only | Observer who checks stats. No write actions anywhere. |
 
 ## Route Permissions
@@ -17,6 +17,10 @@ Role-based access control (RBAC) for the admin panel. Replaces the single shared
 | Route | Minimum Role |
 |-------|--------------|
 | `/admin` (dashboard) | Viewer |
+| `/admin/preferences` | Moderator |
+| `/admin/subscribers/<id>` | Moderator |
+| `/admin/subscribers/<id>/preferences` | Moderator |
+| `/admin/subscribers/<id>/reset-preferences` | Moderator |
 | `/admin/sources` | Moderator |
 | `/admin/sources/toggle` | Moderator |
 | `/admin/community-sources` | Moderator |
@@ -42,6 +46,8 @@ Role-based access control (RBAC) for the admin panel. Replaces the single shared
 - `db.py` — `admin_users` table + CRUD functions
 - `app.py` — Route decorators + `/admin/users*` management routes
 - `templates/admin_users.html` — Admin user management page
+- `templates/admin_preferences.html` — Aggregate preference insights
+- `templates/admin_subscriber.html` — Per-subscriber preference editor (admin/moderator)
 
 ## Setup
 

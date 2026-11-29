@@ -128,16 +128,20 @@
             <th>Preferences</th>
             <th>Signed Up</th>
             <th>Confirmed</th>
+            {% if role != 'viewer' %}<th>Manage</th>{% endif %}
         </tr>
         {% for r in confirmed_rows %}
         <tr>
             <td>{{ r.serial }}</td>
-            <td class="email-cell" data-email="{{ r.email }}">{{ r.redacted }}</td>
+            <td class="email-cell" {% if role == 'admin' %}data-email="{{ r.email }}"{% endif %}>{{ r.redacted }}</td>
             <td>{{ r.region }}</td>
             <td>{{ r.frequency.replace('_', ' ') }}</td>
             <td><span class="pill {% if r.pref_status == 'Default' %}pill-default{% else %}pill-custom{% endif %}">{{ r.pref_status }}</span></td>
             <td>{{ r.created }}</td>
             <td>{{ r.confirmed_at }}</td>
+            {% if role != 'viewer' %}
+            <td><a href="/admin/subscribers/{{ r.id }}" class="btn btn-sm btn-secondary">Manage</a></td>
+            {% endif %}
         </tr>
         {% endfor %}
     </table>
@@ -178,13 +182,14 @@
         {% for r in pending_rows %}
         <tr>
             <td>{{ r.serial }}</td>
-            <td class="email-cell" data-email="{{ r.email }}">{{ r.redacted }}</td>
+            <td class="email-cell" {% if role == 'admin' %}data-email="{{ r.email }}"{% endif %}>{{ r.redacted }}</td>
             <td>{{ r.region }}</td>
             <td>{{ r.frequency.replace('_', ' ') }}</td>
             <td><span class="pill {% if r.pref_status == 'Default' %}pill-default{% else %}pill-custom{% endif %}">{{ r.pref_status }}</span></td>
             <td>{{ r.created }}</td>
             {% if role != 'viewer' %}
             <td>
+                <a href="/admin/subscribers/{{ r.id }}" class="btn btn-sm btn-secondary">Manage</a>
                 <button type="button" class="btn btn-sm btn-approve" onclick="resendOne({{ r.id }}, this)">Resend</button>
             </td>
             {% endif %}
@@ -271,6 +276,7 @@
         <a href="/admin/feedback">User Feedbacks</a>
         <a href="/admin/unsubscribed">Unsubscribes</a>
         <a href="/admin/rss">RSS Reads</a>
+        <a href="/admin/preferences">Preference Insights</a>
         <a href="/admin/config">Configuration</a>
         {% if role == 'admin' %}
             <a href="/admin/users">User Management</a>
