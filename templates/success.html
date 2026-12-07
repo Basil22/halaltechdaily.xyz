@@ -6,7 +6,7 @@
 <meta name="description" content="Thank you for subscribing to Halal Tech Daily.">
 <title>Subscribed — Halal Tech Daily</title>
 <script>(function(){try{var t=localStorage.getItem('htd-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();</script>
-<link rel="stylesheet" href="/static/style.css?v=40">
+<link rel="stylesheet" href="/static/style.css?v=42">
 <script src="/static/theme.js" defer></script>
 </head>
 <body>
@@ -19,6 +19,6 @@
     <p>Your first issue drops tomorrow morning.</p>
     <p style="margin-top:18px;"><a href="/preview">Read a sample edition</a></p>
 </div>
-<a class="support-float" href="{{ support_url }}" rel="noopener">Support us</a>
+{% include '_support_button.html' %}
 </body>
 </html>

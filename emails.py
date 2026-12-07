@@ -10,20 +10,90 @@ from config import DOMAIN, RESEND_API_KEY, FROM_EMAIL
 import requests
 
 
-def send_email(to, subject, html):
-    """Send one transactional email through Resend. Returns True on success.
+def send_email_detailed(to, subject, html, *, idempotency_key=None,
+                        before_attempt=None, heartbeat=None, retry_budget=20):
+    """Submit with bounded retries. Return sanitized, serializable diagnostics.
 
-    Shared by the web app (app.py), the resend-confirmations background script,
-    and any other transactional sender. Bulk newsletters still go through
-    pipeline.send_resend_email (which adds retries).
+    before_attempt rechecks consent/cooldown before every HTTP attempt. A stable
+    key protects retries when the first response is lost. No payloads are logged.
     """
-    resp = requests.post(
-        "https://api.resend.com/emails",
-        headers={"Authorization": f"Bearer {RESEND_API_KEY}", "Content-Type": "application/json"},
-        json={"from": f"Halal Tech Daily <{FROM_EMAIL}>", "to": [to], "subject": subject, "html": html},
-    )
-    print(f"Resend response: {resp.status_code} {resp.text}")
-    return resp.ok
+    import time
+    import uuid
+    import re
+    import math
+    key = idempotency_key or str(uuid.uuid4())
+    deadline = time.monotonic() + retry_budget
+    result = {}
+    for attempt in range(3):
+        if before_attempt:
+            skip = before_attempt()
+            if skip:
+                return skip
+        try:
+            resp = requests.post(
+                "https://api.resend.com/emails",
+                headers={"Authorization": f"Bearer {RESEND_API_KEY}",
+                         "Content-Type": "application/json", "Idempotency-Key": key},
+                json={"from": f"Halal Tech Daily <{FROM_EMAIL}>", "to": [to],
+                      "subject": subject, "html": html},
+                timeout=(2, 4),
+            )
+            try:
+                body = resp.json()
+                if not isinstance(body, dict):
+                    body = {}
+            except ValueError:
+                body = {}
+            code = str(body.get("name") or body.get("type") or "provider_error")[:100]
+            if resp.ok:
+                return dict(outcome="accepted", code="accepted", message="Accepted by email provider.",
+                            retryable=False, provider_status=resp.status_code,
+                            provider_message_id=body.get("id"))
+            # Provider messages may echo recipients or credentials. Keep only safe
+            # diagnostic text; the admin report must respect email redaction.
+            message = str(body.get("message") or "Email provider rejected this request.")
+            message = re.sub(r"[\w.+%-]+@[\w.-]+", "[email]", message)
+            message = message.replace(RESEND_API_KEY, "[redacted]") if RESEND_API_KEY else message
+            message = re.sub(r"https?://\S+", "[link]", message)
+            message = re.sub(r"[\x00-\x1f\x7f]", " ", message)[:400]
+            quota = "quota" in code or "quota" in message.lower()
+            account = resp.status_code in (401, 403) or quota
+            retryable = (resp.status_code == 429 or resp.status_code >= 500) and not account
+            try:
+                delay = max(0, float(resp.headers.get("retry-after", 2 ** attempt)))
+                if not math.isfinite(delay):
+                    delay = 2 ** attempt
+            except (ValueError, TypeError):
+                delay = 2 ** attempt
+            result = dict(outcome="failed", code=code, message=message,
+                          retryable=retryable, provider_status=resp.status_code,
+                          pause_job=account or (retryable and delay > 60))
+            if quota:
+                result["message"] += " Resume remaining recipients after the quota resets or your plan changes."
+        except requests.RequestException:
+            delay = 2 ** attempt
+            result = dict(outcome="failed", code="network_error",
+                          message="Could not obtain a response from the email provider; delivery status is unknown.",
+                          retryable=True, provider_status=None, pause_job=False)
+        if not result["retryable"] or result.get("pause_job") or attempt == 2:
+            return result
+        if time.monotonic() + delay + 6 > deadline:
+            result["next_eligible_at"] = int(time.time() + delay) + 1
+            result["message"] += " Please retry after the next eligible time."
+            return result
+        # Keep leases alive even while respecting a long Retry-After.
+        for _ in range(int(delay)):
+            if heartbeat:
+                heartbeat()
+            time.sleep(1)
+        if delay % 1:
+            time.sleep(delay % 1)
+    return result
+
+
+def send_email(to, subject, html):
+    """Compatibility API for existing transactional senders."""
+    return send_email_detailed(to, subject, html)["outcome"] == "accepted"
 
 
 def build_confirmation_email(token):

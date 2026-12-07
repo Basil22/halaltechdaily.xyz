@@ -23,7 +23,7 @@ from db import (
     confirm_subscriber, unsubscribe_subscriber, get_subscriber_count,
     get_subscribers_filtered, get_filtered_subscriber_counts, get_signup_counts_by_month,
     mark_preferences_updated,
-    get_subscriber_by_id, was_recently_sent,
+    get_subscriber_by_id,
     get_default_preference_count,
     set_default_preferences, get_preferences, update_preference,
     update_preferences_bulk, reset_subscriber_preferences,
@@ -47,12 +47,12 @@ from db import (
     clear_unconfirmed_subscribers, update_source_fetch_limit, update_admin_user,
     get_unconfirmed_count,
     get_unsubscribed_subscribers, delete_unsubscribed_subscriber,
-    update_subscriber_token, log_notification,
+    update_subscriber_token,
     log_rss_hit, get_rss_stats,
 )
 from admin_auth import require_role, hash_password
 from prefs_layout import get_layout, get_visible_layout, save_layout
-from emails import build_confirmation_email, send_email
+from emails import send_email
 
 app = Flask(__name__, template_folder="templates")
 app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0  # No caching for development
@@ -93,14 +93,13 @@ def send_confirmation_email(email, token, subscriber_id=None):
     flow (new + existing-unconfirmed) and the admin "resend confirmation" action
     call this. Logging failures must never break a signup, so they are swallowed.
     """
-    subject, html = build_confirmation_email(token)
-    ok = send_email(email, subject, html)
-    try:
-        log_notification(email, "confirmation", subscriber_id=subscriber_id,
-                         subject=subject, status="sent" if ok else "failed")
-    except Exception as exc:
-        print(f"⚠ Could not log confirmation notification: {exc}")
-    return ok
+    from confirmation_service import send_confirmation
+    if subscriber_id is None:
+        row = get_subscriber_by_email(email)
+        subscriber_id = row["id"] if row else None
+    if subscriber_id is None:
+        return False
+    return send_confirmation(subscriber_id, cooldown=0)["outcome"] == "accepted"
 
 
 def _subscriber_from_token(token):
@@ -587,6 +586,7 @@ def sitemap():
     return Response(xml, mimetype="application/xml")
 
 
+@app.route("/admin/subscriber-table")
 @app.route("/admin")
 @require_role("viewer")
 def admin():
@@ -629,11 +629,54 @@ def admin():
                    preferences=pref_filter or None, q=q_filter or None,
                    date_from=date_from, date_to=date_to)
 
-    rows = get_subscribers_filtered(**filters)
+    status = request.args.get("status", "confirmed")
+    if status not in ("confirmed", "pending"):
+        status = "confirmed"
+    def positive_int(value, default):
+        try:
+            return max(1, int(value))
+        except (ValueError, TypeError):
+            return default
+    per_page = positive_int(request.args.get("per_page"), 25)
+    if per_page not in (25, 50, 100):
+        per_page = 25
     counts = get_filtered_subscriber_counts(**filters)
     confirmed_count = counts["confirmed"]
     pending_count = counts["pending"]
     total = counts["total"]
+    matching = counts[status]
+    pages = max(1, (matching + per_page - 1) // per_page)
+    page = min(positive_int(request.args.get("page"), 1), pages)
+    offset = (page - 1) * per_page
+    rows = get_subscribers_filtered(**filters, status=status, limit=per_page, offset=offset)
+    # Fetch the latest confirmation outcome only for the visible page.
+    recent_notifications = {}
+    if rows:
+        conn = get_db()
+        try:
+            ids = [row["id"] for row in rows]
+            placeholders = ",".join("?" for _ in ids)
+            recent_notifications = {row["subscriber_id"]: dict(row) for row in conn.execute(
+                "SELECT subscriber_id, status, error_message, created_at FROM notifications "
+                "WHERE id IN (SELECT MAX(id) FROM notifications WHERE kind='confirmation' "
+                f"AND subscriber_id IN ({placeholders}) GROUP BY subscriber_id)", ids)}
+        finally:
+            conn.close()
+
+    def subscriber_url(**changes):
+        params = request.args.to_dict()
+        params.pop("page", None)
+        params.update(status=status, per_page=per_page)
+        params.update(changes)
+        return "/admin?" + urlencode(params)
+
+    pagination = dict(status=status, page=page, pages=pages, per_page=per_page,
+        matching=matching, first=offset + 1 if matching else 0, last=min(offset + per_page, matching),
+        tabs={name: subscriber_url(status=name, page=1) for name in ("confirmed", "pending")},
+        links=[{"number": n, "url": subscriber_url(page=n)} for n in
+               sorted({1, pages, *range(max(1, page - 2), min(pages, page + 2) + 1)})],
+        previous=subscriber_url(page=page-1) if page > 1 else None,
+        next=subscriber_url(page=page+1) if page < pages else None)
 
     # Region breakdown (always overall, not affected by the current filters)
     region_counts = get_subscriber_region_counts()
@@ -650,8 +693,8 @@ def admin():
     # Subscriber rows as structured dicts (template loops over these).
     confirmed_rows = []
     pending_rows = []
-    confirmed_serial = 0
-    pending_serial = 0
+    confirmed_serial = offset
+    pending_serial = offset
     for r in rows:
         created = datetime.fromtimestamp(r["created_at"]).strftime("%Y-%m-%d %H:%M") if r["created_at"] else "-"
         entry = {
@@ -662,6 +705,7 @@ def admin():
             "frequency": r["frequency"] or "daily",
             "pref_status": pref_status(r),
             "created": created,
+            "last_confirmation": recent_notifications.get(r["id"]),
         }
         if r["confirmed"] == 1:
             confirmed_serial += 1
@@ -673,12 +717,18 @@ def admin():
             entry["serial"] = pending_serial
             pending_rows.append(entry)
 
+    if request.path == "/admin/subscriber-table":
+        return jsonify(html=render_template("_admin_subscribers.html", role=role,
+            confirmed=confirmed_count, pending=pending_count, confirmed_rows=confirmed_rows,
+            pending_rows=pending_rows, pagination=pagination),
+            confirmed=confirmed_count, pending=pending_count, total=total)
+
     # Monthly signups (always overall)
     monthly_signups = get_signup_counts_by_month(12)
 
     # Quick date-range presets that keep the other filters intact.
     def _preset(extra):
-        params = {}
+        params = {"status": status, "per_page": per_page}
         if region_filter:
             params["region"] = region_filter
         if freq_filter:
@@ -711,6 +761,7 @@ def admin():
         role=role,
         confirmed=confirmed_count, pending=pending_count, total=total,
         confirmed_rows=confirmed_rows, pending_rows=pending_rows,
+        pagination=pagination,
         region_stats=region_stats_html,
         monthly_signups=monthly_signups,
         active_sources=active_sources,
@@ -2215,67 +2266,64 @@ RESEND_ROW_THROTTLE_SECONDS = 60
 @require_same_origin
 def api_admin_resend_confirmation():
     """Resend the confirmation email to a single pending subscriber."""
-    data = request.json or {}
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify(error="A JSON object is required."), 400
     try:
         subscriber_id = int(data.get("subscriber_id"))
     except (TypeError, ValueError):
         return jsonify({"error": "A valid subscriber_id is required."}), 400
 
-    row = get_subscriber_by_id(subscriber_id)
-    if not row:
-        return jsonify({"error": "Subscriber not found."}), 404
-    if row["confirmed"]:
-        return jsonify({"error": "This subscriber is already confirmed."}), 400
-    if was_recently_sent(row["email"], "confirmation", RESEND_ROW_THROTTLE_SECONDS):
-        return jsonify({"error": "A confirmation was just sent. Please wait a moment."}), 429
-
-    if not send_confirmation_email(row["email"], row["token"], row["id"]):
-        return jsonify({"error": "The email provider rejected the send. Please try again."}), 502
-    return jsonify({"message": "Confirmation email sent."})
+    from confirmation_service import send_confirmation
+    result = send_confirmation(subscriber_id, RESEND_ROW_THROTTLE_SECONDS)
+    return jsonify(result), (502 if result["outcome"] == "failed" else 200)
 
 
 @app.route("/api/admin/resend-all-pending", methods=["POST"])
 @require_role("moderator")
 @require_same_origin
 def api_admin_resend_all_pending():
-    """Kick off a background job that resends confirmations to all pending subs."""
-    import json as _json
-    import subprocess as _subprocess
-
-    raw = get_setting("resend_all") or "{}"
+    from confirmation_service import create_job, finish_job
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify(error="A JSON object is required."), 400
+    mode = data.get("mode", "all")
+    if mode not in ("all", "failed", "remaining"):
+        return jsonify(error="Unknown resend mode."), 400
+    if mode != "all" and not isinstance(data.get("job_id"), str):
+        return jsonify(error="A resend job ID is required."), 400
     try:
-        current = _json.loads(raw)
-    except Exception:
-        current = {}
-    if current.get("status") == "running":
-        return jsonify({"message": "A resend job is already running.", "status": "running"}), 202
-
-    total = get_unconfirmed_count()
-    set_setting("resend_all", _json.dumps({
-        "status": "running",
-        "message": "Starting...",
-        "started_at": int(time.time()),
-        "finished_at": None,
-        "total": total, "sent": 0, "skipped": 0, "failed": 0,
-    }))
-    script_path = os.path.join(os.path.dirname(__file__), "resend_confirmations.py")
-    _subprocess.Popen([sys.executable, script_path])
-    return jsonify({
-        "message": f"Resending to {total} pending subscriber(s) in the background.",
-        "status": "running",
-    }), 202
+        job_id, created = create_job(mode, data.get("job_id"))
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 404
+    if created:
+        try:
+            script_path = os.path.join(os.path.dirname(__file__), "resend_confirmations.py")
+            subprocess.Popen([sys.executable, script_path, job_id], cwd=os.path.dirname(script_path))
+        except OSError:
+            finish_job(job_id, "interrupted", "Could not start the resend worker. Resume remaining recipients to try again.")
+            return jsonify(error="Could not start the resend worker.", job_id=job_id), 503
+    return jsonify(message="Resend job started." if created else "A resend job is already running.",
+                   job_id=job_id, status="running"), 202
 
 
 @app.route("/api/admin/resend-status")
 @require_role("viewer")
 def api_admin_resend_status():
-    """Current bulk-resend status (polled by the dashboard)."""
-    import json as _json
-    raw = get_setting("resend_all") or "{}"
+    from confirmation_service import job_report
+    from admin_auth import get_current_admin
+    user = get_current_admin()
     try:
-        return jsonify(_json.loads(raw))
-    except Exception:
-        return jsonify({"status": "idle", "message": ""})
+        page = int(request.args.get("page", 1))
+    except (ValueError, TypeError):
+        page = 1
+    report = job_report(request.args.get("job_id"), page)
+    for item in report["items"]:
+        if item["email"] and (not user or user["role"] != "admin"):
+            item["email"] = _redact_email(item["email"])
+    # Compatibility for consumers using the old aggregate key.
+    report["sent"] = report.get("accepted", 0)
+    return jsonify(report)
 
 
 @app.route("/api/admin/we-miss-you/send", methods=["POST"])

@@ -6,7 +6,7 @@
 <meta name="description" content="Confirmation reminders stopped — Halal Tech Daily.">
 <title>Reminders stopped — Halal Tech Daily</title>
 <script>(function(){try{var t=localStorage.getItem('htd-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();</script>
-<link rel="stylesheet" href="/static/style.css?v=40">
+<link rel="stylesheet" href="/static/style.css?v=42">
 <script src="/static/theme.js" defer></script>
 </head>
 <body>
@@ -25,6 +25,6 @@
     {% endif %}
     <p style="margin-top:16px;"><a href="/">Back to Halal Tech Daily</a></p>
 </div>
-<a class="support-float" href="{{ support_url }}" rel="noopener">Support us</a>
+{% include '_support_button.html' %}
 </body>
 </html>

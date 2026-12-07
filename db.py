@@ -261,6 +261,35 @@ def init_db():
     except Exception:
         pass
 
+    # Durable confirmation resend jobs; safe to apply repeatedly on startup.
+    conn.executescript("""
+        CREATE TABLE IF NOT EXISTS confirmation_jobs (
+            id TEXT PRIMARY KEY, status TEXT NOT NULL, message TEXT NOT NULL,
+            started_at INTEGER NOT NULL, heartbeat_at INTEGER NOT NULL,
+            finished_at INTEGER
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS one_confirmation_job
+            ON confirmation_jobs(status) WHERE status = 'running';
+        CREATE TABLE IF NOT EXISTS confirmation_job_items (
+            job_id TEXT NOT NULL, subscriber_id INTEGER NOT NULL,
+            state TEXT NOT NULL DEFAULT 'unattempted', result TEXT,
+            PRIMARY KEY(job_id, subscriber_id)
+        );
+        CREATE TABLE IF NOT EXISTS confirmation_leases (
+            subscriber_id INTEGER PRIMARY KEY, owner TEXT NOT NULL,
+            expires_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS subscriber_status_page ON subscribers(confirmed, id);
+        CREATE INDEX IF NOT EXISTS confirmation_notification_history ON notifications(subscriber_id, kind, id);
+        CREATE INDEX IF NOT EXISTS confirmation_notification_cooldown ON notifications(email, kind, status, created_at);
+    """)
+    conn.execute("BEGIN IMMEDIATE")
+    notification_columns = {row[1] for row in conn.execute("PRAGMA table_info(notifications)")}
+    for name, kind in (("job_id", "TEXT"), ("provider_code", "TEXT"),
+                       ("provider_status", "INTEGER"), ("provider_message_id", "TEXT"),
+                       ("retryable", "INTEGER")):
+        if name not in notification_columns:
+            conn.execute(f"ALTER TABLE notifications ADD COLUMN {name} {kind}")
     conn.commit()
     conn.close()
     migrate_newsletter_sources_schema()
@@ -516,10 +545,13 @@ def _subscriber_filter_clause(region=None, date_from=None, date_to=None,
 
 def get_subscribers_filtered(region=None, date_from=None, date_to=None,
                              frequency=None, preferences=None, q=None,
-                             limit=None, offset=None):
+                             limit=None, offset=None, status=None):
     """Return subscriber rows matching the filters, newest first (list of dicts)."""
     where, params = _subscriber_filter_clause(region, date_from, date_to,
                                               frequency, preferences, q)
+    if status in ("confirmed", "pending"):
+        where += (" AND " if where else "WHERE ") + "confirmed = ?"
+        params.append(1 if status == "confirmed" else 0)
     sql = (
         "SELECT id, email, region, frequency, confirmed, created_at, "
         "confirmed_at, preferences_updated_at FROM subscribers "

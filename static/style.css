@@ -785,9 +785,9 @@ code { background: var(--surface-alt); padding: 2px 6px; border-radius: 4px; fon
     position: fixed;
     bottom: 20px;
     left: 20px;
-    background: var(--surface);
-    color: var(--ink);
-    border: 1px solid var(--line);
+    background: var(--accent);
+    color: var(--btn-text);
+    border: 1px solid var(--accent);
     padding: 9px 18px;
     border-radius: 999px;
     text-decoration: none;
@@ -807,12 +807,12 @@ code { background: var(--surface-alt); padding: 2px 6px; border-radius: 4px; fon
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    background: var(--accent);
+    background: currentColor;
 }
 .support-float:hover {
-    background: var(--surface-alt);
+    background: var(--accent-deep);
     border-color: var(--accent);
-    color: var(--accent-deep);
+    color: var(--btn-text);
     transform: translateY(-1px);
 }
 
@@ -976,3 +976,14 @@ code { background: var(--surface-alt); padding: 2px 6px; border-radius: 4px; fon
 .pill-default { background: var(--gold-bg); color: var(--gold-deep); border: 1px solid var(--gold); }
 .pill-custom { background: var(--accent-bg); color: var(--accent-deep); border: 1px solid var(--accent-line); }
 
+
+/* Compact subscriber management. */
+.subscriber-tabs { display:flex; gap:12px; flex-wrap:wrap; margin:24px 0 12px; }
+.subscriber-tabs a, .pagination a { padding:6px 10px; border:1px solid var(--line); border-radius:6px; text-decoration:none; }
+.subscriber-tabs a[aria-current], .pagination a[aria-current] { background:var(--accent); color:var(--btn-text); border-color:var(--accent); }
+.page-size-form { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.page-size-form select { width:auto; }
+.resend-feedback { display:block; max-width:320px; font-size:12px; margin-top:6px; }
+.admin-breakdown { margin:20px 0; }
+.admin-breakdown summary { cursor:pointer; font-weight:600; }
+[hidden] { display:none !important; }
