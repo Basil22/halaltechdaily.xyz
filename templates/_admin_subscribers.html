@@ -1,0 +1,59 @@
+<nav class="subscriber-tabs" aria-label="Subscriber status">
+    <a href="{{ pagination.tabs.confirmed }}" {% if pagination.status == 'confirmed' %}aria-current="page"{% endif %}>Confirmed ({{ confirmed }})</a>
+    <a href="{{ pagination.tabs.pending }}" {% if pagination.status == 'pending' %}aria-current="page"{% endif %}>Pending ({{ pending }})</a>
+</nav>
+<div class="table-tools">
+    <form method="GET" action="/admin" class="page-size-form">
+        {% for key in ('region', 'frequency', 'preferences', 'q', 'from', 'to') %}
+        {% if request.args.get(key) %}<input type="hidden" name="{{ key }}" value="{{ request.args.get(key) }}">{% endif %}
+        {% endfor %}
+        <input type="hidden" name="status" value="{{ pagination.status }}">
+        <label>Rows per page <select name="per_page">
+            {% for size in (25, 50, 100) %}<option value="{{ size }}" {% if pagination.per_page == size %}selected{% endif %}>{{ size }}</option>{% endfor %}
+        </select></label>
+        <button type="submit" class="btn btn-secondary btn-sm">Apply</button>
+    </form>
+    {% if role == 'admin' %}<button type="button" class="btn btn-secondary btn-sm" id="email-toggle">Show emails</button>{% endif %}
+</div>
+{% if pagination.status == 'pending' and role != 'viewer' %}
+<div class="table-tools">
+    <p class="form-hint">Resends cover all pending subscribers, regardless of filters or page. Addresses successfully contacted in the last 24 hours are skipped.</p>
+    <button type="button" class="btn btn-secondary btn-sm" id="resend-all-btn">Resend to all pending subscribers</button>
+</div>
+{% endif %}
+<p>Showing {{ pagination.first }}–{{ pagination.last }} of {{ pagination.matching }}</p>
+<div class="table-wrapper">
+<table>
+    <thead><tr><th>#</th><th>Email</th><th>Region</th><th>Frequency</th><th>Preferences</th><th>Signed up</th>
+        {% if pagination.status == 'confirmed' %}<th>Confirmed</th>{% endif %}
+        {% if role != 'viewer' %}<th>Actions</th>{% endif %}
+    </tr></thead>
+    <tbody>
+    {% for r in confirmed_rows + pending_rows %}
+    <tr>
+        <td>{{ r.serial }}</td>
+        <td class="email-cell" data-masked="{{ r.redacted }}" {% if role == 'admin' %}data-email="{{ r.email }}"{% endif %}>{{ r.redacted }}</td>
+        <td>{{ r.region }}</td><td>{{ r.frequency.replace('_', ' ') }}</td>
+        <td><span class="pill {% if r.pref_status == 'Default' %}pill-default{% else %}pill-custom{% endif %}">{{ r.pref_status }}</span></td>
+        <td>{{ r.created }}</td>
+        {% if pagination.status == 'confirmed' %}<td>{{ r.confirmed_at }}</td>{% endif %}
+        {% if role != 'viewer' %}
+        <td><a href="/admin/subscribers/{{ r.id }}" class="btn btn-sm btn-secondary">Manage</a>
+            {% if pagination.status == 'pending' %}<button type="button" class="btn btn-sm btn-approve resend-one" data-id="{{ r.id }}">Resend</button>
+            <span class="resend-feedback" data-feedback="{{ r.id }}" role="status">{% if r.last_confirmation %}Last attempt: {{ 'Accepted by email provider' if r.last_confirmation.status == 'sent' else r.last_confirmation.error_message or r.last_confirmation.status }}{% endif %}</span>{% endif %}
+        </td>
+        {% endif %}
+    </tr>
+    {% else %}<tr><td colspan="8">No {{ pagination.status }} subscribers match these filters.</td></tr>{% endfor %}
+    </tbody>
+</table>
+</div>
+<nav class="table-tools pagination" aria-label="Subscriber pages">
+    {% if pagination.previous %}<a href="{{ pagination.previous }}">Previous</a>{% endif %}
+    {% for link in pagination.links %}
+    {% if not loop.first and link.number > pagination.links[loop.index0 - 1].number + 1 %}<span>…</span>{% endif %}
+    <a href="{{ link.url }}" {% if link.number == pagination.page %}aria-current="page"{% endif %}>{{ link.number }}</a>
+    {% endfor %}
+    {% if pagination.next %}<a href="{{ pagination.next }}">Next</a>{% endif %}
+    <span>Page {{ pagination.page }} of {{ pagination.pages }}</span>
+</nav>

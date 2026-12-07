@@ -482,6 +482,57 @@ See `docs/telegram-log-bot.md` for the one-time journal permission setup.
 
 ---
 
+## Subscriber management and confirmation resends
+
+The public floating support button uses the green accent and **Keep it free**.
+Admin subscriber lists use Confirmed/Pending tabs with 25 rows per page (50 and
+100 are optional). Search, filters and pagination run in SQLite. The visible
+list and counts refresh every 15 seconds while the page is visible and on focus.
+
+- `/admin`: accepts `status=confirmed|pending`, `page`, and `per_page=25|50|100`, alongside existing filters.
+- `/admin/subscriber-table`: authenticated JSON containing the rendered current table and filtered counts.
+- `POST /api/admin/resend-confirmation`: accepts `subscriber_id`; returns an `outcome`, `code`, explanation, and next eligible time when relevant. Already-confirmed/removed recipients are skipped normally.
+- `POST /api/admin/resend-all-pending`: starts a global job (filters do not limit recipients). Optional `mode=failed|remaining` plus `job_id` retries failed recipients or resumes unattempted recipients from that job.
+- `GET /api/admin/resend-status`: accepts optional `job_id` and result `page`; returns progress, paginated recipient reasons, and recent job history. Older results remain available by job ID.
+
+Sends have bounded timeouts, up to three transient attempts, and one provider
+idempotency key per attempted message. Bulk jobs retain request keys when resuming
+within the provider's 24-hour window. Account-wide failures and quotas pause a
+job; remaining recipients are not attempted. Existing cooldowns remain 24 hours
+for bulk and 60 seconds for manual sends. Both paths recheck subscriber status
+before every provider attempt and share a database lease against concurrent sends.
+An email accepted by the provider is not proof of inbox delivery.
+
+Jobs, recipient results, and worker heartbeats persist in SQLite. An unresponsive
+worker is marked interrupted after three minutes. **Resend history** lets an
+operator revisit a paused job after retrying failures, then resume its remaining
+recipients. Notification errors are sanitized and existing role restrictions and
+email masking apply to the new reports. Historical sends without saved error
+details cannot have their failure reasons reconstructed.
+
+### Validation and rollout
+
+Run from the project directory (no additional test dependencies):
+
+```bash
+python3 -m unittest discover -s tests -v
+node tests/test_admin_subscribers.cjs
+node --check static/admin_subscribers.js
+```
+
+Tests use a temporary SQLite database, synthetic subscribers, and mocked provider
+responses. They do not send email to subscribers.
+
+Before deploying, let any old resend worker finish and back up the active database
+using SQLite's backup API. Stage the change against a separate database first.
+`init_db()` applies additive, repeatable schema changes: three confirmation job/
+lease tables, notification diagnostic columns, and lookup indexes. Existing
+subscribers, confirmation tokens, and preferences are retained. After restarting
+the app, verify both themes and mobile/desktop layouts, and smoke-test sends using
+controlled test addresses before starting a subscriber-wide job.
+
+---
+
 ## Future Improvements
 
 See **[docs/feature-tracking.md](docs/feature-tracking.md)** for the full consolidated feature checklist and the mandatory staging workflow.
