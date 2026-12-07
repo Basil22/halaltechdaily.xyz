@@ -80,6 +80,30 @@ class SubscriberManagementTests(unittest.TestCase):
         self.assertIn('Showing 0–0 of 0', self.get('/admin').get_data(as_text=True))
         self.assertEqual(self.get('/api/admin/resend-status').json['status'], 'idle')
 
+    def test_empty_dashboard_shows_help_instead_of_empty_subscriber_controls(self):
+        html = self.get('/admin').get_data(as_text=True)
+        panel = html.split('<section id="subscriber-panel"', 1)[1].split('</section>', 1)[0]
+        self.assertIn('No confirmed subscribers yet.', panel)
+        self.assertNotIn('<table>', panel)
+        self.assertNotIn('name="per_page"', panel)
+        self.assertNotIn('aria-label="Subscriber pages"', panel)
+        self.assertIn('<option value="">Loading resend history…</option>', html)
+        self.assertGreater(html.index('<h2>Quick Links'), html.index('id="resend-report"'))
+
+    def test_filtered_empty_state_and_accessible_page_controls(self):
+        self.seed(29)
+        panel = self.get('/admin/subscriber-table?status=pending&q=nomatch').json['html']
+        self.assertIn('No pending subscribers match these filters.', panel)
+        self.assertIn('Clear filters', panel)
+        self.assertIn('status=pending&amp;per_page=25', panel)
+        self.assertNotIn('<table>', panel)
+        populated = self.get('/admin/subscriber-table?status=pending').json['html']
+        self.assertIn('aria-label="Subscriber pages"', populated)
+        self.assertIn('aria-current="page" aria-label="Page 1"', populated)
+        self.assertIn('disabled>Previous</button>', populated)
+        single_page = self.get('/admin/subscriber-table?status=pending&per_page=50').json['html']
+        self.assertNotIn('aria-label="Subscriber pages"', single_page)
+
     @patch('emails.requests.post')
     def test_already_confirmed_and_cooldowns(self, post):
         sub_id = self.seed()[0]

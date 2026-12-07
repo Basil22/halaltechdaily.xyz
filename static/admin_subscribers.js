@@ -14,6 +14,8 @@
     let starting = false;
     let lastReportStatus = null;
     let reportVersion = 0;
+    let historySignature = null;
+    let hasHistory = false;
     const readableTime = value => value ? ` Next eligible: ${new Date(value * 1000).toLocaleString()}.` : '';
 
     function restorePanel() {
@@ -29,20 +31,28 @@
         if (bulk) bulk.disabled = running || starting;
     }
 
+    function editingPageSize() {
+        const select = document.getElementById('subscriber-page-size');
+        return select && (document.activeElement === select || select.value !== select.dataset.appliedSize);
+    }
+
     async function refreshSubscribers() {
-        if (refreshing || sending || document.hidden) return;
+        if (refreshing || sending || document.hidden || editingPageSize()) return;
         refreshing = true;
         try {
             const res = await fetch('/admin/subscriber-table' + location.search, {cache: 'no-store'});
             if (!res.ok) return;
             const body = await res.json();
             // Do not replace a row while its send request is in flight.
-            if (sending) return;
+            if (sending || editingPageSize()) return;
+            const active = document.activeElement;
+            const focusId = active && panel.contains(active) ? active.id : null;
             panel.innerHTML = body.html;
             for (const key of ['confirmed', 'pending', 'total']) {
                 document.getElementById(key + '-count').textContent = body[key];
             }
             restorePanel();
+            if (focusId) document.getElementById(focusId)?.focus({preventScroll: true});
         } catch (_) { /* Keep the last usable table on temporary network failure. */ }
         finally { refreshing = false; }
     }
@@ -60,15 +70,28 @@
             if (version !== reportVersion) return;
             job = body.id || null;
             const history = document.getElementById('resend-job');
-            history.replaceChildren();
-            for (const entry of body.jobs) {
-                const option = document.createElement('option');
-                option.value = entry.id;
-                option.textContent = `${new Date(entry.started_at * 1000).toLocaleString()} — ${entry.status} (${entry.id.slice(0, 8)})`;
-                option.selected = entry.id === job;
-                history.append(option);
+            hasHistory = body.jobs.length > 0;
+            const signature = JSON.stringify(body.jobs.map(entry => [entry.id, entry.status, entry.started_at]));
+            // Keep an open native picker intact, and avoid replacing its options
+            // on every poll when the history has not changed.
+            if (signature !== historySignature && document.activeElement !== history) {
+                history.replaceChildren();
+                if (!hasHistory) {
+                    const option = document.createElement('option');
+                    option.value = '';
+                    option.textContent = 'No resend history yet';
+                    history.append(option);
+                }
+                for (const entry of body.jobs) {
+                    const option = document.createElement('option');
+                    option.value = entry.id;
+                    option.textContent = `${new Date(entry.started_at * 1000).toLocaleString()} — ${entry.status}`;
+                    history.append(option);
+                }
+                historySignature = signature;
             }
-            history.disabled = !body.jobs.length || starting;
+            if (history.value !== (job || '')) history.value = job || '';
+            history.disabled = !hasHistory || starting;
             running = body.status === 'running';
             reportPage = body.page;
             reportPages = body.pages;
@@ -88,6 +111,14 @@
                 }
                 tbody.append(row);
             }
+            const hasItems = body.items.length > 0;
+            const empty = document.getElementById('resend-empty');
+            empty.hidden = hasItems;
+            empty.textContent = !hasHistory
+                ? 'No confirmation resends yet. Results will appear here after a resend job starts.'
+                : 'This resend job has no recipients to display.';
+            document.getElementById('resend-details').hidden = !hasItems;
+            document.getElementById('report-pagination').hidden = !hasItems || reportPages <= 1;
             document.getElementById('report-page').textContent = `Results page ${reportPage} of ${reportPages}`;
             document.getElementById('report-prev').disabled = reportPage <= 1;
             document.getElementById('report-next').disabled = reportPage >= reportPages;
@@ -98,7 +129,19 @@
             restorePanel();
             if (lastReportStatus === 'running' && !running) refreshSubscribers();
             lastReportStatus = body.status;
-        } catch (err) { status.textContent = err.message || 'Could not refresh resend results.'; }
+        } catch (_) {
+            if (version !== reportVersion) return;
+            status.textContent = 'Could not refresh resend results. Please try again.';
+            if (historySignature === null) {
+                const history = document.getElementById('resend-job');
+                const placeholder = document.createElement('option');
+                placeholder.value = '';
+                placeholder.textContent = 'Resend history unavailable';
+                history.replaceChildren();
+                history.append(placeholder);
+                history.disabled = true;
+            }
+        }
         finally {
             reportLoading = false;
             if (version !== reportVersion) loadReport();
@@ -127,7 +170,7 @@
         } catch (err) { status.textContent = err.message || 'Could not start resend job.'; }
         finally {
             starting = false; restorePanel();
-            document.getElementById('resend-job').disabled = !document.getElementById('resend-job').options.length;
+            document.getElementById('resend-job').disabled = !hasHistory;
             for (const id of ['retry-failed', 'resume-remaining']) {
                 const button = document.getElementById(id);
                 if (button) button.disabled = false;
@@ -171,6 +214,7 @@
     document.getElementById('resend-job').addEventListener('change', event => {
         job = event.target.value; reportPage = 1; lastReportStatus = null; reportVersion++; loadReport();
     });
+    document.getElementById('resend-job').addEventListener('blur', loadReport);
     window.addEventListener('focus', () => { refreshSubscribers(); loadReport(); });
     document.addEventListener('visibilitychange', () => { if (!document.hidden) { refreshSubscribers(); loadReport(); } });
     setInterval(refreshSubscribers, 15000);

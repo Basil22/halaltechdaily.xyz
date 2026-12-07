@@ -13,13 +13,16 @@ class Element {
     replaceChildren() { this.children = []; }
     get options() { return this.children; }
     closest() { return this; }
+    contains(node) { return Boolean(node?.inPanel); }
+    focus() { this.wasFocused = true; }
     matches(selector) { return selector === '.resend-one' && this.id === 'manual'; }
 }
 
-function setup() {
+function setup({failInitial = false} = {}) {
     const ids = ['subscriber-panel', 'resend-status', 'resend-job', 'resend-results', 'report-page',
         'report-prev', 'report-next', 'retry-failed', 'resume-remaining', 'resend-all-btn',
-        'email-toggle', 'confirmed-count', 'pending-count', 'total-count'];
+        'email-toggle', 'confirmed-count', 'pending-count', 'total-count',
+        'resend-empty', 'resend-details', 'report-pagination'];
     const elements = Object.fromEntries(ids.map(id => [id, new Element(id)]));
     const inline = new Element(); inline.dataset.feedback = '7';
     const panel = elements['subscriber-panel'];
@@ -31,13 +34,14 @@ function setup() {
         skipped:0, failed:1, unattempted:2, page:1, pages:1,
         jobs:[{id:'job-one', status:'paused', started_at:100}],
         items:[{subscriber_id:7,email:'user@example.test',state:'failed',message:'Daily quota exceeded.'}]};
-    const state = {report, manual:{outcome:'skipped',code:'already_confirmed',message:'Already confirmed; subscriber list refreshed.'}};
+    const state = {report, fail:failInitial, manual:{outcome:'skipped',code:'already_confirmed',message:'Already confirmed; subscriber list refreshed.'}};
     const context = {
         document:{hidden:false, getElementById:id => elements[id], createElement:() => new Element(), addEventListener() {}},
         window:{addEventListener() {}}, location:{search:'?status=pending&page=2'},
         setInterval:fn => timers.push(fn), URLSearchParams, Date,
         fetch:async (url, options) => {
             requests.push({url, options});
+            if (state.fail) throw new Error('Network unavailable');
             const data = url.startsWith('/api/admin/resend-status') ? state.report
                 : url === '/api/admin/resend-confirmation' ? state.manual
                 : url === '/api/admin/resend-all-pending' ? {job_id:'job-two'}
@@ -46,7 +50,7 @@ function setup() {
         }
     };
     vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../static/admin_subscribers.js'), 'utf8'), context);
-    return {elements, inline, state, requests, timers};
+    return {elements, inline, state, requests, timers, document:context.document};
 }
 const settle = async () => { await new Promise(resolve => setImmediate(resolve)); };
 
@@ -82,4 +86,70 @@ test('bulk retry starts a new job without losing access to history', async () =>
     timers[1](); await settle();
     assert.equal(elements['resend-all-btn'].disabled, false);
     assert.equal(elements['retry-failed'].hidden, true);
+});
+
+
+test('empty resend history has a disabled placeholder and no empty result table', async () => {
+    const {elements, state} = setup(); await settle();
+    state.report = {status:'idle', message:'No resend job yet.', jobs:[], items:[], page:1, pages:1};
+    await elements['subscriber-panel'].listeners.click({target:elements['email-toggle']}); await settle();
+    assert.equal(elements['resend-job'].disabled, true);
+    assert.equal(elements['resend-job'].options[0].textContent, 'No resend history yet');
+    assert.equal(elements['resend-details'].hidden, true);
+    assert.equal(elements['report-pagination'].hidden, true);
+    assert.equal(elements['resend-empty'].hidden, false);
+    assert.match(elements['resend-empty'].textContent, /No confirmation resends yet/);
+    assert.equal(elements['retry-failed'].hidden, true);
+});
+
+test('a job with no recipients explains why there is no results table', async () => {
+    const {elements, state} = setup(); await settle();
+    state.report = {...state.report, status:'done', total:0, accepted:0, failed:0, unattempted:0, items:[]};
+    await elements['subscriber-panel'].listeners.click({target:elements['email-toggle']}); await settle();
+    assert.equal(elements['resend-job'].disabled, false);
+    assert.equal(elements['resend-details'].hidden, true);
+    assert.equal(elements['report-pagination'].hidden, true);
+    assert.match(elements['resend-empty'].textContent, /no recipients/);
+});
+
+test('refresh keeps existing history options and does not disturb an open picker', async () => {
+    const {elements, state, document} = setup(); await settle();
+    const history = elements['resend-job'];
+    const originalOption = history.options[0];
+    await elements['subscriber-panel'].listeners.click({target:elements['email-toggle']}); await settle();
+    assert.equal(history.options[0], originalOption);
+    document.activeElement = history;
+    state.report = {...state.report, jobs:[{id:'job-one', status:'done', started_at:100}]};
+    await elements['subscriber-panel'].listeners.click({target:elements['email-toggle']}); await settle();
+    assert.equal(history.options[0], originalOption);
+    assert.equal(history.value, 'job-one');
+});
+
+test('automatic refresh preserves an unapplied page-size choice and keyboard focus', async () => {
+    const {elements, requests, timers, document} = setup(); await settle();
+    const size = new Element('subscriber-page-size');
+    size.dataset.appliedSize = '25'; size.value = '50';
+    elements[size.id] = size;
+    timers[0](); await settle();
+    assert.equal(requests.filter(r => r.url.startsWith('/admin/subscriber-table')).length, 0);
+    assert.equal(size.value, '50');
+    size.value = '25'; document.activeElement = size;
+    timers[0](); await settle();
+    assert.equal(requests.filter(r => r.url.startsWith('/admin/subscriber-table')).length, 0);
+    const next = new Element('subscriber-page-next'); next.inPanel = true;
+    elements[next.id] = next; document.activeElement = next;
+    timers[0](); await settle();
+    assert.equal(elements['subscriber-panel'].innerHTML, 'fresh subscriber table');
+    assert.equal(next.wasFocused, true);
+});
+
+test('a history loading failure shows a readable placeholder and can recover', async () => {
+    const {elements, state} = setup({failInitial:true}); await settle();
+    assert.equal(elements['resend-job'].options[0].textContent, 'Resend history unavailable');
+    assert.equal(elements['resend-job'].disabled, true);
+    assert.match(elements['resend-status'].textContent, /Could not refresh resend results/);
+    state.fail = false;
+    await elements['resend-job'].listeners.blur(); await settle();
+    assert.equal(elements['resend-job'].disabled, false);
+    assert.match(elements['resend-status'].textContent, /Quota exhausted/);
 });

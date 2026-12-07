@@ -6,16 +6,17 @@
 <title>Admin — Halal Tech Daily</title>
 <script>(function(){try{var t=localStorage.getItem('htd-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();</script>
 <link rel="stylesheet" href="/static/style.css?v=42">
+<link rel="stylesheet" href="/static/admin.css?v=1">
 <script src="/static/theme.js" defer></script>
 </head>
-<body>
+<body class="admin-dashboard">
 <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Switch to dark mode" aria-pressed="false">
 <svg class="icon-sun" xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
 <svg class="icon-moon" xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
 </button>
 <div class="container wide">
     <a href="/admin/logout" class="logout">Logout</a>
-    <h1 style="font-family:var(--serif);">Admin Dashboard</h1>
+    <h1>Admin Dashboard</h1>
     <p class="subtitle">Halal Tech Daily — Subscriber Management</p>
 
     <div class="stats">
@@ -44,7 +45,7 @@
     <p class="form-hint" style="margin-top:8px;">Totals above reflect the active filters.</p>
     {% endif %}
 
-    <h2 style="margin-top:24px;">Filter Subscribers</h2>
+    <h2>Filter Subscribers</h2>
     <form method="GET" action="/admin" class="filter-form">
         <input type="hidden" name="status" value="{{ pagination.status }}">
         <input type="hidden" name="per_page" value="{{ pagination.per_page }}">
@@ -88,13 +89,64 @@
                 <input type="text" id="f-q" name="q" value="{{ filters.q }}" placeholder="search email">
             </div>
         </div>
-        <div class="filters">
+        <div class="filters admin-filter-actions">
             <button type="submit" class="btn btn-sm">Apply filters</button>
-            {% if has_filters %}<a href="/admin">Clear</a>{% endif %}
-            {% for p in presets %}<a href="{{ p.url }}">{{ p.label }}</a>{% endfor %}
+            {% if has_filters %}<a href="/admin?status={{ pagination.status }}&amp;per_page={{ pagination.per_page }}" class="btn btn-secondary btn-sm">Clear</a>{% endif %}
+            {% for p in presets %}<a href="{{ p.url }}" class="btn btn-secondary btn-sm">{{ p.label }}</a>{% endfor %}
         </div>
     </form>
 
+    <details class="card admin-section admin-breakdown"><summary>Signup and region statistics</summary>
+    {% set month_total = monthly_signups | sum(attribute='count') %}
+    <h2>Monthly Signups <span class="count">(last 12 months, {{ month_total }})</span></h2>
+    <div class="stats">
+        {% for m in monthly_signups %}
+        <div class="stat-box">
+            <div class="number">{{ m.count }}</div>
+            <div class="label">{{ m.month }}</div>
+        </div>
+        {% endfor %}
+    </div>
+
+    {% if region_stats %}
+    <h2>By Region <span class="count">(all time)</span></h2>
+    <div class="stats">
+        {{ region_stats|safe }}
+    </div>
+    {% endif %}
+
+    </details>
+    <section id="subscriber-panel" class="card admin-section" aria-live="polite">
+        {% include '_admin_subscribers.html' %}
+    </section>
+    <section id="resend-report" class="card admin-section" aria-live="polite">
+        <h2>Confirmation resend results</h2>
+        <div class="form-group admin-history-field">
+            <label for="resend-job">Resend history</label>
+            <select id="resend-job" disabled><option value="">Loading resend history…</option></select>
+        </div>
+        <p id="resend-status" class="form-hint">Loading latest resend results…</p>
+        <div class="admin-toolbar admin-recovery-actions">
+            {% if role != 'viewer' %}
+            <button type="button" class="btn btn-secondary btn-sm" id="retry-failed" hidden>Retry failed</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="resume-remaining" hidden>Resume remaining</button>
+            {% endif %}
+        </div>
+        <div id="resend-empty" class="admin-empty-state" hidden></div>
+        <details id="resend-details" class="admin-result-details" hidden><summary>Review recipient results</summary>
+        <div class="table-wrapper admin-results-table"><table>
+            <thead><tr><th>Subscriber</th><th>Outcome</th><th>Reason / next action</th></tr></thead>
+            <tbody id="resend-results"></tbody>
+        </table></div>
+        <nav id="report-pagination" class="admin-pagination" aria-label="Resend result pages" hidden>
+            <div class="pagination-controls">
+                <button type="button" class="btn btn-secondary btn-sm" id="report-prev">Previous</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="report-next">Next</button>
+            </div>
+            <span id="report-page" class="form-hint"></span>
+        </nav>
+        </details>
+    </section>
     {% if role != 'viewer' %}
     <h2>Quick Links</h2>
     <p class="quick-links">
@@ -111,53 +163,7 @@
         {% endif %}
     </p>
     {% endif %}
-    <details class="admin-breakdown"><summary>Signup and region statistics</summary>
-    {% set month_total = monthly_signups | sum(attribute='count') %}
-    <h2 style="margin-top:20px;">Monthly Signups <span class="count">(last 12 months, {{ month_total }})</span></h2>
-    <div class="stats" style="flex-wrap:wrap;">
-        {% for m in monthly_signups %}
-        <div class="stat-box">
-            <div class="number">{{ m.count }}</div>
-            <div class="label">{{ m.month }}</div>
-        </div>
-        {% endfor %}
-    </div>
-
-    {% if region_stats %}
-    <h2 style="margin-top:20px;">By Region <span class="count">(all time)</span></h2>
-    <div class="stats" style="flex-wrap:wrap;">
-        {{ region_stats|safe }}
-    </div>
-    {% endif %}
-
-    </details>
-    <div id="subscriber-panel" aria-live="polite">
-        {% include '_admin_subscribers.html' %}
-    </div>
-    <section id="resend-report" aria-live="polite">
-        <h2>Confirmation resend results</h2>
-        <label for="resend-job">Resend history</label>
-        <select id="resend-job" aria-label="Choose a resend job"></select>
-        <p id="resend-status">Loading latest resend results…</p>
-        <div class="table-tools">
-            {% if role != 'viewer' %}
-            <button type="button" class="btn btn-secondary btn-sm" id="retry-failed" hidden>Retry failed</button>
-            <button type="button" class="btn btn-secondary btn-sm" id="resume-remaining" hidden>Resume remaining</button>
-            {% endif %}
-        </div>
-        <details id="resend-details"><summary>Review recipient results</summary>
-        <div class="table-wrapper"><table>
-            <thead><tr><th>Subscriber</th><th>Outcome</th><th>Reason / next action</th></tr></thead>
-            <tbody id="resend-results"></tbody>
-        </table></div>
-        <div class="table-tools">
-            <button type="button" class="btn btn-secondary btn-sm" id="report-prev">Previous results</button>
-            <span id="report-page"></span>
-            <button type="button" class="btn btn-secondary btn-sm" id="report-next">Next results</button>
-        </div>
-        </details>
-    </section>
-    <script src="/static/admin_subscribers.js?v=1" defer></script>
+    <script src="/static/admin_subscribers.js?v=2" defer></script>
 
 </div>
 </body>
