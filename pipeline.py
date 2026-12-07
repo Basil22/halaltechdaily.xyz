@@ -7,12 +7,13 @@ Filters for halal-friendly content, summarizes, formats HTML email, sends via Re
 """
 
 import requests
+import sys
 import time
 import re
 import html
 import os
 import secrets
-from collections import defaultdict, deque
+from collections import defaultdict
 from datetime import datetime, timezone, timedelta
 from urllib.parse import urlsplit, parse_qs
 
@@ -193,36 +194,44 @@ def get_daily_hadith():
     return {"text": h["content"], "source": h.get("author") or "Hadith"}
 
 
-def fetch_hn(limit=20):
+def fetch_hn(limit=20, raw=False, with_meta=False):
+    meta = {"kind": "ok", "total_items": 0, "error": None, "item_errors": 0}
     try:
         resp = requests.get("https://hacker-news.firebaseio.com/v0/topstories.json", timeout=10)
-        if resp.status_code == 429:
-            return []
+        if resp.status_code >= 400:
+            meta["kind"] = f"http_{resp.status_code}"
+            return ([], meta) if with_meta else []
         ids = resp.json()[:limit]
+        meta["total_items"] = len(ids)
         stories = []
         for sid in ids:
             try:
                 item = requests.get(
                     f"https://hacker-news.firebaseio.com/v0/item/{sid}.json", timeout=5
                 ).json()
-                if item and item.get("title") and item.get("url"):
-                    if is_halal_friendly(item["title"]):
+                if item and (raw or (item.get("title") and item.get("url"))):
+                    if raw or is_halal_friendly(item["title"]):
                         score = item.get("score", 0)
                         comments = item.get("descendants", 0)
                         stories.append({
-                            "title": item["title"],
-                            "url": item["url"],
+                            "title": item.get("title", ""),
+                            "url": item.get("url", ""),
                             "summary": f"{score} upvotes · {comments} comments on Hacker News",
                             "score": score,
                             "source": "Hacker News",
                         })
             except Exception:
+                meta["item_errors"] += 1
                 continue
             time.sleep(0.1)
-        return stories
+        if meta["item_errors"]:
+            meta["kind"] = "partial_item_failure"
+        if not stories:
+            meta["kind"] = "empty_feed" if not ids else "item_fetch_failed_or_filtered"
+        return (stories, meta) if with_meta else stories
     except Exception as e:
-        print(f"HN fetch error: {e}")
-        return []
+        meta.update(kind="exception", error=type(e).__name__)
+        return ([], meta) if with_meta else []
 
 
 def _url_is_safe(url):
@@ -280,7 +289,7 @@ def _safe_get(url, timeout=15, headers=None, max_hops=5):
 
 
 def _fetch_feed(url, source_name, limit=10, max_age_hours=24, timeout=15,
-                print_notes=True):
+                print_notes=True, raw=False):
     """Fetch and classify one feed. Returns (articles, meta).
 
     meta records why a feed produced nothing (used by the Telegram
@@ -335,6 +344,7 @@ def _fetch_feed(url, source_name, limit=10, max_age_hours=24, timeout=15,
         articles = []
         old_count = filtered_count = 0
         for entry in feed.entries[:limit]:
+            exclusions = []
             # Skip articles older than the age window (default 24 hours)
             published = entry.get("published_parsed") or entry.get("updated_parsed")
             if published:
@@ -343,7 +353,9 @@ def _fetch_feed(url, source_name, limit=10, max_age_hours=24, timeout=15,
                     pub_ts = _time.mktime(published)  # type: ignore[arg-type]
                     if pub_ts < _time.time() - max_age_hours * 3600:
                         old_count += 1
-                        continue
+                        exclusions.append("age")
+                        if not raw:
+                            continue
                 except (TypeError, ValueError, OverflowError):
                     pass  # keep article if date is unparseable
             title = html.unescape(entry.get("title", "").strip())
@@ -351,7 +363,11 @@ def _fetch_feed(url, source_name, limit=10, max_age_hours=24, timeout=15,
             summary_raw = entry.get("summary", "") or entry.get("description", "")
             summary = re.sub(r'<[^>]+>', '', summary_raw).strip()[:200]
             summary = html.unescape(summary)
-            if title and link and is_halal_friendly(title, summary):
+            if not is_halal_friendly(title, summary):
+                exclusions.append("content")
+            if raw:
+                articles.append({"title": title, "url": link, "summary": summary, "source": source_name, "_exclusions": exclusions})
+            elif title and link and is_halal_friendly(title, summary):
                 articles.append({"title": title, "url": link, "summary": summary, "source": source_name})
             elif title and link:
                 filtered_count += 1
@@ -378,8 +394,8 @@ def _fetch_feed(url, source_name, limit=10, max_age_hours=24, timeout=15,
         return [], meta
     except Exception as e:
         meta["kind"] = "exception"
-        meta["error"] = str(e)
-        note(f"RSS fetch error ({source_name}): {e}")
+        meta["error"] = type(e).__name__
+        note(f"RSS fetch error ({source_name}): {type(e).__name__}")
         return [], meta
 
 
@@ -412,6 +428,15 @@ def probe_source(src):
                                  print_notes=False)
     meta.update({"name": name, "url": url, "count": len(articles)})
     return meta
+
+
+def prepare_articles(sources, run_kind="newsletter"):
+    from article_filter import prepare_articles as prepare
+    return prepare(sources, get_setting, get_approved_flags,
+                   lambda src: fetch_hn(src.get("fetch_limit") or 10, raw=True, with_meta=True)
+                   if src["source_type"] == "hn" else
+                   _fetch_feed(src["url"], src["name"], limit=src.get("fetch_limit") or 10,
+                               print_notes=False, raw=True), run_kind=run_kind)
 
 
 def summarize_article(article):
@@ -752,7 +777,6 @@ def run_pipeline(region_filter=None):
     max_articles = _int_setting("max_articles", 30)
 
     # ── Fetch articles from all active sources (DB-driven) ─────────────────
-    all_articles = []
     db_sources = get_all_active_sources()
     source_key_map = get_source_key_map()
     # Preference keys for subscriber-submitted sources — off for a subscriber
@@ -767,72 +791,7 @@ def run_pipeline(region_filter=None):
         print("No active sources found in DB. Skipping.")
         return
 
-    for src in db_sources:
-        name = src["name"]
-        stype = src["source_type"]
-        limit = src["fetch_limit"]
-        print(f"  → {name}...")
-        try:
-            if stype == "hn":
-                articles = fetch_hn(limit=limit)
-            else:
-                articles = fetch_rss(src["url"], name, limit)
-            all_articles.extend(articles)
-            print(f"    Got {len(articles)} articles")
-        except Exception as e:
-            print(f"    ✗ Error: {e}")
-
-    seen = set()
-    unique = []
-    for a in all_articles:
-        url = a["url"].rstrip("/")
-        if url not in seen:
-            seen.add(url)
-            unique.append(a)
-
-    source_queues = defaultdict(deque)
-    for a in unique:
-        source_queues[a.get("source", "Unknown")].append(a)
-
-    ordered = []
-    src_names = [s["name"] for s in db_sources]
-    per_source = {name: 0 for name in src_names}
-    while len(ordered) < 40:
-        added = False
-        for src in src_names:
-            if per_source[src] >= 6:
-                continue
-            if source_queues[src] and len(ordered) < 40:
-                ordered.append(source_queues[src].popleft())
-                per_source[src] += 1
-                added = True
-        if not added:
-            break
-
-    top_articles = ordered[:40]
-    print(f"\n📊 Selected {len(top_articles)} articles from {len(unique)} unique")
-
-    # Filter out articles from flagged sources and with flagged topic keywords
-    approved_flags = get_approved_flags()
-    blocked_sources = [s.lower() for s in approved_flags["source"]]
-    blocked_keywords = approved_flags["topic"]  # already lowercase from db
-
-    if blocked_sources or blocked_keywords:
-        filtered = []
-        for a in top_articles:
-            src = a.get("source", "").lower()
-            # Check source blocklist
-            if any(bs in src or src in bs for bs in blocked_sources):
-                print(f"    🚫 Blocked source: {a['source']} — {a['title'][:60]}")
-                continue
-            # Check topic keyword blocklist
-            title_summary = (a["title"] + " " + a.get("summary", "")).lower()
-            if any(kw in title_summary for kw in blocked_keywords):
-                print(f"    🚫 Blocked keyword: {a['title'][:60]}")
-                continue
-            filtered.append(a)
-        top_articles = filtered
-        print(f"📊 After flag filter: {len(top_articles)} articles remain")
+    top_articles = prepare_articles(db_sources, run_kind="newsletter")
 
     if not top_articles:
         print("No articles found. Skipping.")
@@ -869,7 +828,7 @@ def run_pipeline(region_filter=None):
     # Always refresh the on-disk preview so /preview never serves stale content.
     # preview_mode=True opens every link in a new tab and keeps the edition neutral.
     try:
-        _preview_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "preview.html")
+        _preview_path = os.environ.get("PREVIEW_PATH", os.path.join(os.path.dirname(os.path.abspath(__file__)), "preview.html"))
         preview_html = build_email(_sections, date_str, get_daily_hadith(), preview_mode=True,
                                    hero=_hero, spotlight=None,
                                    whats_new=get_whats_new(), friday=None)
@@ -904,7 +863,7 @@ def run_pipeline(region_filter=None):
 
     # Filter out regions already sent today (prevents duplicate sends)
     import json as _json
-    sent_today_path = "/home/ec2-user/newsletter/.sent_today.json"
+    sent_today_path = os.environ.get("SEND_STATE_PATH", "/home/ec2-user/newsletter/.sent_today.json")
     try:
         with open(sent_today_path) as f:
             sent_today = _json.load(f)

@@ -1884,6 +1884,9 @@ def admin_users_delete(admin_id):
 @require_role("moderator")
 def admin_config():
     """Admin configuration page."""
+    from article_filter import status as classifier_status
+    from admin_auth import get_current_admin
+    classifier_admin = (get_current_admin() or {"role": "admin"})["role"] == "admin"
     settings = {
         "app_version": get_setting("app_version") or APP_VERSION,
         "min_articles": get_setting("min_articles") or "20",
@@ -1913,7 +1916,9 @@ def admin_config():
     active_sources = [s for s in sources if s["status"] == "active"]
     
     return render_template("admin_config.html", 
-                           settings=settings, 
+                           settings=settings,
+                           classifier_status=classifier_status(get_setting("gemini_mode") or "off"),
+                           classifier_admin=classifier_admin,
                            hadiths=hadiths, 
                            sources=active_sources,
                            banner_colors=BANNER_COLORS,
@@ -2032,15 +2037,39 @@ def admin_unsubscribed_delete():
     return redirect("/admin/unsubscribed?message=Unsubscribe record deleted.")
 
 
+@app.route("/api/admin/classifier/status")
+@require_role("moderator")
+def api_classifier_status():
+    from article_filter import status
+    return jsonify(status(get_setting("gemini_mode") or "off"))
+
+
+@app.route("/api/admin/classifier/report.csv")
+@require_role("moderator")
+def api_classifier_report():
+    from article_filter import latest_report, report_csv
+    report = latest_report()
+    if not report:
+        return jsonify({"message": "No classifier report available."}), 404
+    return Response(report_csv(report), mimetype="text/csv", headers={
+        "Content-Disposition": 'attachment; filename="classifier-' + report['run_id'] + '.csv"',
+        "Cache-Control": "no-store"})
+
+
 @app.route("/api/admin/settings", methods=["POST"])
 @require_role("admin")
 @require_same_origin
 def api_admin_settings():
     data = request.json or {}
+    from article_filter import MODES
+    if not isinstance(data, dict):
+        return jsonify({"message": "Expected a settings object."}), 400
+    if "gemini_mode" in data and data["gemini_mode"] not in MODES:
+        return jsonify({"message": "Gemini mode must be off, review, or filter."}), 400
     # Each config card posts only its own fields, so update just the keys present
     # (avoids one form resetting the other's settings to defaults).
     known_keys = (
-        "app_version",
+        "gemini_mode", "app_version",
         "min_articles", "max_articles",
         "banner_active", "banner_title", "banner_message", "banner_link",
         "banner_link_text", "banner_expiry", "banner_color",

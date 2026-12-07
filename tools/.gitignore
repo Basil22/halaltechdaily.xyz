@@ -1,0 +1,3 @@
+# Local-only classifier artifacts. Never commit decisions, reports, or keys.
+.classifier/
+.env.local

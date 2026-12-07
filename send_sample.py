@@ -17,7 +17,7 @@ else:
     load_dotenv()
 
 from pipeline import (  # noqa: E402  (import must follow load_dotenv)
-    IST, CATEGORY_ORDER, fetch_hn, fetch_rss, categorize,
+    IST, CATEGORY_ORDER, categorize,
     get_daily_hadith, get_whats_new, get_friday, get_user_notification,
     get_approved_flags, build_sections_structure, build_spotlight_structure, build_email,
 )
@@ -74,7 +74,7 @@ def build_edition(recipient):
     counts and approved flags all come from the database exactly as configured
     on the admin pages, so a sample shows what an actual issue would contain.
     """
-    from collections import defaultdict, deque
+    from collections import defaultdict
     from datetime import datetime
 
     now = datetime.now(IST)
@@ -85,65 +85,8 @@ def build_edition(recipient):
     if not db_sources:
         raise ValueError("No active sources found. Add or enable sources first.")
 
-    all_articles = []
-    for src in db_sources:
-        name = src["name"]
-        try:
-            if src["source_type"] == "hn":
-                articles = fetch_hn(limit=src["fetch_limit"])
-            else:
-                articles = fetch_rss(src["url"], name, src["fetch_limit"])
-            all_articles.extend(articles)
-            print(f"  {name}: {len(articles)} articles")
-        except Exception as e:
-            print(f"  {name}: ERROR {e}")
-
-    # Dedup by URL (mirror run_pipeline)
-    seen = set()
-    unique = []
-    for a in all_articles:
-        url = a["url"].rstrip("/")
-        if url not in seen:
-            seen.add(url)
-            unique.append(a)
-
-    # Round-robin across sources, honoring min/max article settings
-    source_queues = defaultdict(deque)
-    for a in unique:
-        source_queues[a.get("source", "Unknown")].append(a)
-
-    ordered = []
-    src_names = [s["name"] for s in db_sources]
-    per_source = {name: 0 for name in src_names}
-    while len(ordered) < 40:
-        added = False
-        for name in src_names:
-            if per_source[name] >= 6 or len(ordered) >= 40:
-                continue
-            if source_queues[name]:
-                ordered.append(source_queues[name].popleft())
-                per_source[name] += 1
-                added = True
-        if not added:
-            break
-
-    top_articles = ordered[:40]
-
-    # Honor approved flags (blocked sources / topic keywords)
-    approved_flags = get_approved_flags()
-    blocked_sources = [s.lower() for s in approved_flags["source"]]
-    blocked_keywords = approved_flags["topic"]
-    if blocked_sources or blocked_keywords:
-        filtered = []
-        for a in top_articles:
-            src = a.get("source", "").lower()
-            if any(bs in src or src in bs for bs in blocked_sources):
-                continue
-            title_summary = (a["title"] + " " + a.get("summary", "")).lower()
-            if any(kw in title_summary for kw in blocked_keywords):
-                continue
-            filtered.append(a)
-        top_articles = filtered
+    from pipeline import prepare_articles
+    top_articles = prepare_articles(db_sources, run_kind="sample")
 
     if not top_articles:
         raise ValueError("No articles could be fetched. No sample sent.")
@@ -211,7 +154,7 @@ def main(recipient=None):
     to_list = [recipient or "basilrasheed24@gmail.com"]
     date_str, html, preview_html = build_edition(to_list[0])
 
-    out_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "preview.html")
+    out_path = os.environ.get("PREVIEW_PATH", os.path.join(os.path.dirname(os.path.abspath(__file__)), "preview.html"))
     with open(out_path, "w", encoding="utf-8") as f:
         f.write(preview_html)
     print(f"Preview saved to {out_path} ({len(preview_html)} bytes, read-only)")

@@ -34,6 +34,31 @@
     </div>
 
     <div class="card">
+        <h2>Article technology filter</h2>
+        <p class="form-hint">Off keeps current newsletter behavior. Review records decisions. Filter removes only confidently non-tech articles. Uncertain or unavailable decisions keep articles.</p>
+        <p>API key: {{ 'configured' if classifier_status.key_configured else 'missing' }}.
+           Free access: {{ 'verified' if classifier_status.free_access_verified else 'unverified' }}.
+           Last successful response: <span id="classifier-success">{{ classifier_status.last_success or 'none' }}</span>.</p>
+        <form id="classifier-form">
+            <label for="gemini-mode">Mode</label>
+            <select id="gemini-mode" {% if not classifier_admin %}disabled{% endif %}>
+                {% for mode in ['off', 'review', 'filter'] %}
+                <option value="{{ mode }}" {% if classifier_status.mode == mode %}selected{% endif %}>{{ mode|title }}</option>
+                {% endfor %}
+            </select>
+            {% if classifier_admin %}<button type="submit" class="btn btn-add">Save filter mode</button>{% endif %}
+        </form>
+        {% set run = classifier_status.latest_run %}
+        {% if run %}
+        <p>Latest run: {{ run.health }}. {{ run.selected_count }} selected; {{ (run.coverage * 100)|round(1) }}% classification coverage.</p>
+        <table><thead><tr><th>Source</th><th>Fetch status</th><th>Articles</th><th>Classified</th><th>Unavailable</th><th>Rejected</th><th>Selected</th></tr></thead><tbody>
+        {% for source in run.sources %}<tr><td>{{ source.source }}</td><td>{{ source.fetch_status }}</td><td>{{ source.article_count }}</td><td>{{ source.classified_count }}</td><td>{{ source.unavailable_count }}</td><td>{{ source.gemini_rejections }}</td><td>{{ source.selected_count }}</td></tr>{% endfor %}
+        </tbody></table>
+        <a href="/api/admin/classifier/report.csv">Download article decisions (CSV)</a>
+        {% else %}<p>No completed classification run yet.</p>{% endif %}
+    </div>
+
+    <div class="card">
         <h2>App Configuration</h2>
         <p class="form-hint">Version number shown in the landing page footer, plus the article count bounds for each issue. Subscribers whose preferences yield fewer than the minimum get topped up from their enabled topics (sources ignored); those above the maximum are trimmed.</p>
         <form id="version-form">
@@ -800,6 +825,19 @@
         if (data && data.status === 'running') startPreviewPolling();
     })();
 
+</script>
+<script>
+const classifierSuccess = document.getElementById('classifier-success');
+if (Number(classifierSuccess.textContent)) classifierSuccess.textContent = new Date(Number(classifierSuccess.textContent) * 1000).toLocaleString();
+document.getElementById('classifier-form').addEventListener('submit', async function(event) {
+    event.preventDefault();
+    try {
+        const response = await fetch('/api/admin/settings', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({gemini_mode:document.getElementById('gemini-mode').value})});
+        const result = await response.json();
+        if (response.ok) window.location.reload();
+        else showToast(result.message || 'Could not save mode', true);
+    } catch(error) { showToast('Could not save mode', true); }
+});
 </script>
 </body>
 </html>
