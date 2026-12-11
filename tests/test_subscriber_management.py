@@ -31,7 +31,7 @@ class SubscriberManagementTests(unittest.TestCase):
     def setUp(self):
         conn = db.get_db()
         for table in ('confirmation_jobs', 'confirmation_job_items', 'confirmation_leases',
-                      'notifications', 'subscribers', 'admin_users'):
+                      'notifications', 'subscribers', 'admin_users', 'feedback'):
             conn.execute('DELETE FROM ' + table)
         conn.execute("INSERT INTO admin_users (username,password_hash,role,created_at) VALUES ('tester','unused','admin',1)")
         conn.commit()
@@ -58,6 +58,28 @@ class SubscriberManagementTests(unittest.TestCase):
 
     def post(self, path, body=None):
         return self.client.post(path, json=body or {}, headers=self.headers)
+
+    def test_feedback_review_actions_persist_and_update_queue(self):
+        for status, label in (('read', 'Mark Read'), ('resolved', 'Resolve'), ('rejected', 'Reject')):
+            with self.subTest(status=status):
+                feedback_id = db.save_feedback(None, 'bug', 'Feedback action regression')
+                page = self.get('/admin/feedback').get_data(as_text=True)
+                self.assertIn(f'action="/admin/feedback/{feedback_id}/review"', page)
+                self.assertIn(f'>{label}</button>', page)
+
+                result = self.client.post(f'/admin/feedback/{feedback_id}/review',
+                                          data={'status': status}, headers=self.headers)
+                self.assertEqual(result.status_code, 302)
+                self.assertEqual(result.location, '/admin/feedback')
+                rows = db.get_all_feedback(status=status)
+                row = next((row for row in rows if row['id'] == feedback_id), None)
+                self.assertIsNotNone(row)
+                self.assertIsNotNone(row['reviewed_at'])
+                self.assertEqual(db.get_feedback_counts()[status], 1)
+                self.assertNotIn(f'/admin/feedback/{feedback_id}/review',
+                                 self.get(result.location).get_data(as_text=True))
+                self.assertIn(f'/admin/feedback/{feedback_id}/review',
+                              self.get(f'/admin/feedback?status={status}').get_data(as_text=True))
 
     def test_pagination_status_filters_and_boundaries(self):
         self.seed(501)

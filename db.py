@@ -1995,6 +1995,7 @@ def update_feedback_status(feedback_id: int, status: str) -> bool:
         (status, int(time.time()), feedback_id),
     )
     affected = cur.rowcount
+    conn.commit()
     conn.close()
     return affected > 0
 
