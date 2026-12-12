@@ -4,3 +4,4 @@ python-dotenv
 bcrypt
 feedparser
 gunicorn
+boto3>=1.40,<2

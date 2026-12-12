@@ -1650,8 +1650,9 @@ def get_regions_for_current_hour():
 # ── Newsletter Send Tracking ──────────────────────────────────────────
 
 def init_newsletter_sends_table():
-    """Create the newsletter_sends table if it doesn't exist."""
+    """Create send tracking and add provider diagnostics to existing databases."""
     conn = get_db()
+    conn.execute('BEGIN IMMEDIATE')
     conn.execute("""
         CREATE TABLE IF NOT EXISTS newsletter_sends (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1664,19 +1665,64 @@ def init_newsletter_sends_table():
             FOREIGN KEY (subscriber_id) REFERENCES subscribers(id) ON DELETE CASCADE
         )
     """)
+    columns = {row[1] for row in conn.execute('PRAGMA table_info(newsletter_sends)')}
+    for column in ('provider', 'provider_message_id', 'provider_code'):
+        if column not in columns:
+            conn.execute(f'ALTER TABLE newsletter_sends ADD COLUMN {column} TEXT')
+    conn.execute('CREATE INDEX IF NOT EXISTS newsletter_recipient_edition ON newsletter_sends(subscriber_id, date)')
     conn.commit()
     conn.close()
 
 
-def log_newsletter_send(subscriber_id, region, date_str, status='sent', error_message=None):
-    """Log a newsletter send attempt for a subscriber."""
+def log_newsletter_send(subscriber_id, region, date_str, status='sent', error_message=None,
+                        provider=None, provider_message_id=None, provider_code=None):
+    """Log an attempt, preserving compatibility with existing callers."""
     conn = get_db()
     conn.execute(
-        "INSERT INTO newsletter_sends (subscriber_id, region, date, sent_at, status, error_message) VALUES (?, ?, ?, ?, ?, ?)",
-        (subscriber_id, region, date_str, int(__import__("time").time()), status, error_message)
+        "INSERT INTO newsletter_sends (subscriber_id, region, date, sent_at, status, error_message, "
+        "provider, provider_message_id, provider_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (subscriber_id, region, date_str, int(time.time()), status, error_message,
+         provider, provider_message_id, provider_code),
     )
     conn.commit()
     conn.close()
+
+
+def claim_newsletter_send(subscriber_id, region, date_str, provider):
+    """Reserve one edition before HTTP; uncertain submissions require review."""
+    conn = get_db()
+    try:
+        conn.execute('BEGIN IMMEDIATE')
+        prior = conn.execute(
+            "SELECT 1 FROM newsletter_sends WHERE subscriber_id=? AND date=? AND "
+            "(status='sent' OR provider_code IN ('submitting', 'delivery_unknown'))",
+            (subscriber_id, date_str)).fetchone()
+        if prior:
+            return None
+        cur = conn.execute(
+            "INSERT INTO newsletter_sends (subscriber_id, region, date, sent_at, status, "
+            "error_message, provider, provider_code) VALUES (?, ?, ?, ?, 'failed', ?, ?, 'submitting')",
+            (subscriber_id, region, date_str, int(time.time()),
+             'Submission started; if interrupted, review delivery before resending.', provider))
+        conn.commit()
+        return cur.lastrowid
+    finally:
+        conn.close()
+
+
+def finish_newsletter_send(attempt_id, result):
+    conn = get_db()
+    try:
+        conn.execute(
+            "UPDATE newsletter_sends SET status=?, error_message=?, provider_code=?, "
+            "provider_message_id=? WHERE id=?",
+            ('sent' if result['outcome'] == 'accepted' else 'failed',
+             None if result['outcome'] == 'accepted' else result['message'],
+             result['code'], result.get('provider_message_id'), attempt_id))
+        conn.commit()
+    finally:
+        conn.close()
+
 
 
 def get_last_send(subscriber_id):

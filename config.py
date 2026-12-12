@@ -4,6 +4,11 @@ from dotenv import load_dotenv
 load_dotenv()
 
 RESEND_API_KEY = os.environ["RESEND_API_KEY"]
+
+# Scheduled editions only; confirmations and samples always use Resend.
+NEWSLETTER_EMAIL_PROVIDER = os.environ.get("NEWSLETTER_EMAIL_PROVIDER", "resend").strip().lower()
+SES_REGION = os.environ.get("SES_REGION", "us-east-1")
+SES_CONFIGURATION_SET = os.environ.get("SES_CONFIGURATION_SET", "")
 FROM_EMAIL = os.environ["FROM_EMAIL"]
 DOMAIN = os.environ["DOMAIN"]
 ADMIN_USER = os.environ["ADMIN_USER"]

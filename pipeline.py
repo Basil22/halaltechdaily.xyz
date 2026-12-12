@@ -3,7 +3,7 @@
 Halal Tech Daily — Content Aggregation & Newsletter Sender
 Fetches from HN, TechCrunch, Ars Technica, Lobste.rs, Inc42, The Verge, Wired,
 Rest of World, Muslim Tech Wire, Fintechnews Middle East.
-Filters for halal-friendly content, summarizes, formats HTML email, sends via Resend.
+Filters for halal-friendly content, summarizes, formats HTML email, sends through the configured newsletter provider.
 """
 
 import requests
@@ -16,11 +16,12 @@ from collections import defaultdict, deque
 from datetime import datetime, timezone, timedelta
 from urllib.parse import urlsplit, parse_qs
 
-from config import RESEND_API_KEY, FROM_EMAIL, SUPPORT_URL
+from config import RESEND_API_KEY, FROM_EMAIL, SUPPORT_URL, NEWSLETTER_EMAIL_PROVIDER
+from newsletter_delivery import send_newsletter
 from db import (get_db, get_subscriber_token,
                 get_approved_flags, save_newsletter_to_archive,
                 get_subscribers_by_region, get_regions_for_current_hour,
-                log_newsletter_send, init_newsletter_sends_table,
+                claim_newsletter_send, finish_newsletter_send, init_newsletter_sends_table,
                 get_all_active_sources, get_source_key_map, source_name_to_key,
                 get_setting, get_hadiths, get_last_send,
                 update_subscriber_token)
@@ -732,6 +733,28 @@ def send_resend_email(to, subject, html, retries=3):
     return False
 
 
+def deliver_newsletter(subscriber_id, region, date_key, to, subject, html, unsub_url):
+    """Persist a per-recipient attempt before provider submission."""
+    attempt_id = claim_newsletter_send(subscriber_id, region, date_key, NEWSLETTER_EMAIL_PROVIDER)
+    if attempt_id is None:
+        print(f"    Skipping subscriber #{subscriber_id} - edition accepted or submission needs review.")
+        return False
+    delivery = send_newsletter(
+        to, subject, html, resend_sender=send_resend_email,
+        headers={
+            "List-Unsubscribe": f"<{unsub_url}>",
+            "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+            "Precedence": "bulk",
+            "X-Entity-Ref-ID": f"htd-{date_key.replace('-', '')}",
+        })
+    finish_newsletter_send(attempt_id, delivery)
+    if delivery["outcome"] != "accepted":
+        print(f"    Newsletter send failed: {delivery['code']} - {delivery['message']}")
+    if delivery["stop"]:
+        raise RuntimeError(f"Newsletter run stopped: {delivery['message']}")
+    return delivery["outcome"] == "accepted"
+
+
 def run_pipeline(region_filter=None):
     now = datetime.now(IST)
     date_str = now.strftime("%A, %B %d, %Y")
@@ -1002,12 +1025,9 @@ def run_pipeline(region_filter=None):
                                whats_new=sub_whats_new, friday=sub_friday,
                                user_notification=sub_user_notification)
 
-            if send_resend_email(sub["email"], subject, html):
+            if deliver_newsletter(sub["id"], region, date_key, sub["email"], subject, html, unsub_url):
                 sent += 1
-                log_newsletter_send(sub["id"], region, date_key, status="sent")
-            else:
-                log_newsletter_send(sub["id"], region, date_key, status="failed", error_message="Resend API failed")
-            time.sleep(0.6)
+            time.sleep(1.0 if NEWSLETTER_EMAIL_PROVIDER == "ses" else 0.6)
 
     _summary = f"✅ Done! Sent to {sent}/{total_targeted} subscribers across {len(regions_to_send)} region(s)."
     if skipped_freq:
