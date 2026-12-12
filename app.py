@@ -46,7 +46,7 @@ from db import (
     get_setting, set_setting, get_hadiths, add_hadith, edit_hadith, delete_hadith,
     clear_unconfirmed_subscribers, update_source_fetch_limit, update_admin_user,
     get_unconfirmed_count,
-    get_unsubscribed_subscribers, delete_unsubscribed_subscriber,
+    get_unsubscribed_subscribers, delete_unsubscribed_subscriber, get_reengage_status,
     update_subscriber_token,
     log_rss_hit, get_rss_stats,
 )
@@ -76,7 +76,7 @@ def add_cache_headers(response):
         response.cache_control.max_age = 300
         response.cache_control.must_revalidate = False
     # API responses: no cache (dynamic data)
-    elif request.path.startswith("/api/"):
+    elif request.path.startswith("/api/") or request.path == "/opt-out/reengage":
         response.cache_control.no_store = True
         response.cache_control.no_cache = True
     # Admin pages: no cache (sensitive data)
@@ -2005,6 +2005,7 @@ def admin_unsubscribed():
     def fmt(ts):
         return datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M") if ts else "—"
 
+    eligibility = {r["email"].strip().lower(): get_reengage_status(r["email"]) for r in records}
     rows = []
     for r in records:
         if not matches(r):
@@ -2018,7 +2019,7 @@ def admin_unsubscribed():
             "reason": (r.get("reason") or "").strip(),
             "emails_received": r.get("emails_received") or 0,
             "unsubscribed": fmt(r.get("unsubscribed_at")),
-            "opted_out": bool(r.get("do_not_contact")),
+            "reengage_status": eligibility[r["email"].strip().lower()],
         })
 
     regions = sorted({(r.get("region") or "") for r in records if r.get("region")})
@@ -2033,6 +2034,7 @@ def admin_unsubscribed():
         total=len(records),
         shown=len(rows),
         opted_out=opted_out,
+        eligible_count=sum(s == "eligible" for s in eligibility.values()),
         last30=last30,
         regions=regions,
         q=q_filter,
@@ -2332,22 +2334,53 @@ def api_admin_resend_status():
 def api_admin_we_miss_you_send():
     import json as _json
     import subprocess as _subprocess
-    raw = get_setting("we_miss_you_send") or "{}"
+    data = request.get_json(silent=True)
+    if data is None:
+        if request.get_data():
+            return jsonify({"error": "Expected a valid JSON object."}), 400
+        data = {}
+    if not isinstance(data, dict):
+        return jsonify({"error": "Expected a JSON object."}), 400
+    record_id = data.get("record_id")
+    if "record_id" in data:
+        if type(record_id) is not int or record_id <= 0:
+            return jsonify({"error": "Invalid unsubscribe record ID."}), 400
+        record = next((r for r in get_unsubscribed_subscribers() if r["id"] == record_id), None)
+        if not record:
+            return jsonify({"error": "Unsubscribe record not found."}), 404
+        if get_reengage_status(record["email"]) != "eligible":
+            return jsonify({"error": "This address is not eligible for re-engagement."}), 409
+    # Claim the shared worker slot atomically so bulk and row actions cannot overlap.
+    conn = get_db()
     try:
-        cur = _json.loads(raw)
-    except Exception:
-        cur = {}
-    if cur.get("status") == "running":
-        return jsonify({"message": "A send is already running.", "status": "running"}), 202
-    set_setting("we_miss_you_send", _json.dumps({
-        "status": "running",
-        "message": "Starting...",
-        "started_at": int(time.time()),
-        "finished_at": None,
-        "total": 0, "sent": 0, "skipped": 0, "failed": 0,
-    }))
+        with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT value FROM site_settings WHERE key = 'we_miss_you_send'").fetchone()
+            try:
+                cur = _json.loads(row["value"]) if row else {}
+            except (ValueError, TypeError):
+                cur = {}
+            if isinstance(cur, dict) and cur.get("status") == "running":
+                return jsonify({"message": "A send is already running.", "status": "running"}), 202
+            conn.execute("INSERT OR REPLACE INTO site_settings (key, value) VALUES (?, ?)", (
+                "we_miss_you_send", _json.dumps({
+                    "status": "running", "message": "Starting...",
+                    "started_at": int(time.time()), "finished_at": None,
+                    "total": 0, "sent": 0, "skipped": 0, "failed": 0,
+                }),
+            ))
+    finally:
+        conn.close()
     script_path = os.path.join(os.path.dirname(__file__), "send_we_miss_you.py")
-    _subprocess.Popen([sys.executable, script_path])
+    args = [sys.executable, script_path]
+    if record_id is not None:
+        args.extend(["--record-id", str(record_id)])
+    try:
+        _subprocess.Popen(args)
+    except Exception:
+        set_setting("we_miss_you_send", _json.dumps({"status": "error", "message": "Unable to start sending."}))
+        app.logger.exception("Unable to start re-engagement worker")
+        return jsonify({"error": "Unable to start sending."}), 500
     return jsonify({"message": "We-miss-you send started in the background.", "status": "running"}), 202
 
 
@@ -3339,18 +3372,25 @@ def _bot_send(bot_token, chat_id, text):
 @app.route("/opt-out/reengage")
 def opt_out_reengage():
     """Separate opt-out for 'we miss you' re-engagement emails."""
+    from db import get_confirmed_subscriber_by_token_full, set_reengage_opt_out
     token = request.args.get("token", "")
+    # Older links did not encode plus signs; query parsing turns those into spaces.
+    email = request.args.get("email", "").strip().replace(" ", "+").lower()
     try:
-        from db import get_confirmed_subscriber_by_token_full, set_reengage_opt_out
-        sub = get_confirmed_subscriber_by_token_full(token) if token else None
-        if sub:
-            set_reengage_opt_out(sub["email"])
-        else:
-            # If token not tied to active subscriber, still try by email in snapshot?
-            pass
+        if token:
+            sub = get_confirmed_subscriber_by_token_full(token)
+            email = sub["email"] if sub else ""
+        elif email:
+            # Email-only links were sent to unsubscribe history addresses.
+            records = get_unsubscribed_subscribers()
+            if not any(r["email"].strip().lower() == email for r in records):
+                email = ""
+        if not email or not set_reengage_opt_out(email):
+            return render_template("reengage_opted_out.html", state="invalid"), 400
     except Exception:
-        pass
-    return render_template("success.html")
+        app.logger.exception("Unable to save re-engagement opt-out")
+        return render_template("reengage_opted_out.html", state="error"), 503
+    return render_template("reengage_opted_out.html", state="stopped")
 
 
 if __name__ == "__main__":

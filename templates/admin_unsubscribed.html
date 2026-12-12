@@ -28,7 +28,7 @@
             <div class="label">Last 30 Days</div>
         </div>
         <div class="stat-box">
-            <div class="number">{{ total - opted_out }}</div>
+            <div class="number">{{ eligible_count }}</div>
             <div class="label">Re-engage Eligible</div>
         </div>
     </div>
@@ -37,7 +37,9 @@
         <h2>We Miss You (Re-engagement)</h2>
         <p class="form-hint">Send a re-engagement email to unsubscribed addresses that didn't opt out of re-engagement and haven't re-subscribed. Each re-engagement email includes its own separate opt-out link.</p>
         <div style="margin-top:12px;">
-            <button type="button" class="btn btn-add" onclick="sendWeMissYou()">Send We-Miss-You Emails</button>
+            {% if role == 'admin' %}
+            <button type="button" class="btn btn-add reengage-send" onclick="sendWeMissYou()" {% if not eligible_count %}disabled{% endif %}>Send We-Miss-You Emails</button>
+            {% endif %}
             <span id="we-miss-status" style="display:block;font-size:13px;color:var(--muted);margin-top:10px;"></span>
         </div>
     </div>
@@ -92,9 +94,10 @@
             <td style="max-width:260px;">{{ r.reason or '—' }}</td>
             <td>{{ r.emails_received }}</td>
             <td>{{ r.unsubscribed }}</td>
-            <td><span class="pill {% if r.opted_out %}pill-default{% else %}pill-custom{% endif %}">{% if r.opted_out %}Opted out{% else %}Eligible{% endif %}</span></td>
+            <td><span class="pill {% if r.reengage_status == 'eligible' %}pill-custom{% else %}pill-default{% endif %}">{% if r.reengage_status == 'opted_out' %}Opted out{% elif r.reengage_status == 'resubscribed' %}Re-subscribed{% else %}Eligible{% endif %}</span></td>
             {% if role == 'admin' %}
             <td>
+                <button type="button" class="btn btn-add btn-sm reengage-send" onclick="sendWeMissYou({{ r.id }})" {% if r.reengage_status != 'eligible' %}disabled{% endif %}>Send We Miss You</button>
                 <form method="POST" action="/admin/unsubscribed/delete" style="display:inline;"
                       onsubmit="return confirm('Permanently delete this unsubscribe record? This cannot be undone.');">
                     <input type="hidden" name="id" value="{{ r.id }}">
@@ -131,6 +134,12 @@
 
     // We-miss-you polling
     let weMissPoll = null;
+    function setSending(sending) {
+        document.querySelectorAll('.reengage-send').forEach(button => {
+            if (!button.hasAttribute('data-ineligible')) button.setAttribute('data-ineligible', button.disabled ? '1' : '0');
+            button.disabled = sending || button.getAttribute('data-ineligible') === '1';
+        });
+    }
     function startWeMissPolling() {
         if (weMissPoll) return;
         const st = document.getElementById('we-miss-status');
@@ -141,30 +150,33 @@
                 if (st) st.textContent = s.message || '';
                 if (s.status && s.status !== 'running') {
                     clearInterval(weMissPoll); weMissPoll = null;
+                    setSending(false);
                     if (s.status === 'done') showToast(s.message || 'We-miss-you send complete.');
                 }
             } catch (e) {}
         }, 1500);
     }
-    async function sendWeMissYou() {
-        if (!confirm('Send re-engagement emails to every eligible unsubscribed address?')) return;
+    async function sendWeMissYou(recordId) {
+        if (!confirm(recordId ? 'Send a re-engagement email to this address?' : 'Send re-engagement emails to every eligible unsubscribed address?')) return;
+        setSending(true);
         try {
             const res = await fetch('/api/admin/we-miss-you/send', {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
-                body: '{}'
+                body: JSON.stringify(recordId ? {record_id: recordId} : {})
             });
             const data = await res.json().catch(() => ({}));
-            if (!res.ok) { showToast(data.error || 'Failed to start.', true); return; }
+            if (!res.ok) { setSending(false); showToast(data.error || 'Failed to start.', true); return; }
             showToast(data.message || 'Started.');
             const st = document.getElementById('we-miss-status');
             if (st) st.textContent = data.message || 'Starting...';
             if (data.status === 'running') startWeMissPolling();
-        } catch (e) { showToast('Failed to start.', true); }
+        } catch (e) { setSending(false); showToast('Failed to start.', true); }
     }
     fetch('/api/admin/we-miss-you/status').then(r => r.json()).then(s => {
         const st = document.getElementById('we-miss-status');
         if (s && s.status === 'running') {
+            setSending(true);
             if (st) st.textContent = s.message || 'Sending...';
             startWeMissPolling();
         }
