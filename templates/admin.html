@@ -6,7 +6,7 @@
 <title>Admin — Halal Tech Daily</title>
 <script>(function(){try{var t=localStorage.getItem('htd-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();</script>
 <link rel="stylesheet" href="/static/style.css?v=42">
-<link rel="stylesheet" href="/static/admin.css?v=1">
+<link rel="stylesheet" href="/static/admin.css?v=2">
 <script src="/static/theme.js" defer></script>
 </head>
 <body class="admin-dashboard">
@@ -121,6 +121,17 @@
     </section>
     <section id="resend-report" class="card admin-section" aria-live="polite">
         <h2>Confirmation resend results</h2>
+        <div id="resend-progress" class="admin-resend-progress" hidden>
+            <label id="resend-done" for="resend-progress-bar">Done 0 of 0</label>
+            <progress id="resend-progress-bar" max="1" value="0"></progress>
+            <dl class="admin-resend-counts">
+                <div><dt>Sent</dt><dd id="resend-sent">0</dd></div>
+                <div><dt>Failed</dt><dd id="resend-failed">0</dd></div>
+                <div><dt>Skipped</dt><dd id="resend-skipped">0</dd></div>
+                <div><dt>Remaining</dt><dd id="resend-remaining">0</dd></div>
+            </dl>
+            <p class="form-hint">Sent means accepted by the email provider. Done includes sent, failed, and skipped recipients.</p>
+        </div>
         <div class="form-group admin-history-field">
             <label for="resend-job">Resend history</label>
             <select id="resend-job" disabled><option value="">Loading resend history…</option></select>
@@ -163,7 +174,7 @@
         {% endif %}
     </p>
     {% endif %}
-    <script src="/static/admin_subscribers.js?v=2" defer></script>
+    <script src="/static/admin_subscribers.js?v=3" defer></script>
 
 </div>
 </body>

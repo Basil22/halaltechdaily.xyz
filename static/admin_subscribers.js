@@ -16,6 +16,7 @@
     let reportVersion = 0;
     let historySignature = null;
     let hasHistory = false;
+    let retryReport = true;
     const readableTime = value => value ? ` Next eligible: ${new Date(value * 1000).toLocaleString()}.` : '';
 
     function restorePanel() {
@@ -58,7 +59,7 @@
     }
 
     async function loadReport() {
-        if (reportLoading || document.hidden) return;
+        if (reportLoading || starting || document.hidden) return;
         reportLoading = true;
         const version = reportVersion;
         try {
@@ -68,6 +69,7 @@
             if (!res.ok) throw new Error('Could not refresh resend results.');
             const body = await res.json();
             if (version !== reportVersion) return;
+            retryReport = false;
             job = body.id || null;
             const history = document.getElementById('resend-job');
             hasHistory = body.jobs.length > 0;
@@ -97,6 +99,19 @@
             reportPages = body.pages;
             status.textContent = body.message + (body.total !== undefined
                 ? ` Accepted by provider: ${body.accepted}; skipped: ${body.skipped}; failed: ${body.failed}; not attempted: ${body.unattempted}.` : '');
+            const progress = document.getElementById('resend-progress');
+            progress.hidden = body.total === undefined;
+            if (!progress.hidden) {
+                const done = body.accepted + body.failed + body.skipped;
+                document.getElementById('resend-done').textContent = `Done ${done} of ${body.total}`;
+                const bar = document.getElementById('resend-progress-bar');
+                bar.max = Math.max(1, body.total);
+                bar.value = done;
+                for (const [name, value] of Object.entries({sent: body.accepted, failed: body.failed,
+                    skipped: body.skipped, remaining: body.unattempted})) {
+                    document.getElementById('resend-' + name).textContent = value;
+                }
+            }
             const tbody = document.getElementById('resend-results');
             tbody.replaceChildren();
             for (const item of body.items) {
@@ -131,7 +146,8 @@
             lastReportStatus = body.status;
         } catch (_) {
             if (version !== reportVersion) return;
-            status.textContent = 'Could not refresh resend results. Please try again.';
+            retryReport = true;
+            status.textContent = 'Could not refresh resend results. Retrying automatically; any counts shown are from the last update.';
             if (historySignature === null) {
                 const history = document.getElementById('resend-job');
                 const placeholder = document.createElement('option');
@@ -151,6 +167,10 @@
     async function startJob(mode) {
         if (starting || running) return;
         starting = true;
+        reportVersion++;
+        status.textContent = 'Starting resend job…';
+        document.getElementById('resend-progress').hidden = true;
+        document.getElementById('resend-report').scrollIntoView({block: 'nearest'});
         restorePanel();
         for (const id of ['retry-failed', 'resume-remaining']) {
             const button = document.getElementById(id);
@@ -166,7 +186,6 @@
             if (!res.ok) throw new Error(body.error || 'Could not start resend job.');
             reportPage = 1;
             running = true;
-            await loadReport();
         } catch (err) { status.textContent = err.message || 'Could not start resend job.'; }
         finally {
             starting = false; restorePanel();
@@ -175,6 +194,7 @@
                 const button = document.getElementById(id);
                 if (button) button.disabled = false;
             }
+            if (running) loadReport();
         }
     }
 
@@ -218,6 +238,6 @@
     window.addEventListener('focus', () => { refreshSubscribers(); loadReport(); });
     document.addEventListener('visibilitychange', () => { if (!document.hidden) { refreshSubscribers(); loadReport(); } });
     setInterval(refreshSubscribers, 15000);
-    setInterval(() => { if (running) loadReport(); }, 2000);
+    setInterval(() => { if (!starting && (running || retryReport)) loadReport(); }, 2000);
     loadReport();
 })();

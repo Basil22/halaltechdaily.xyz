@@ -15,6 +15,7 @@ class Element {
     closest() { return this; }
     contains(node) { return Boolean(node?.inPanel); }
     focus() { this.wasFocused = true; }
+    scrollIntoView() { this.wasScrolled = true; }
     matches(selector) { return selector === '.resend-one' && this.id === 'manual'; }
 }
 
@@ -22,7 +23,9 @@ function setup({failInitial = false} = {}) {
     const ids = ['subscriber-panel', 'resend-status', 'resend-job', 'resend-results', 'report-page',
         'report-prev', 'report-next', 'retry-failed', 'resume-remaining', 'resend-all-btn',
         'email-toggle', 'confirmed-count', 'pending-count', 'total-count',
-        'resend-empty', 'resend-details', 'report-pagination'];
+        'resend-empty', 'resend-details', 'report-pagination', 'resend-report',
+        'resend-progress', 'resend-done', 'resend-progress-bar', 'resend-sent',
+        'resend-failed', 'resend-skipped', 'resend-remaining'];
     const elements = Object.fromEntries(ids.map(id => [id, new Element(id)]));
     const inline = new Element(); inline.dataset.feedback = '7';
     const panel = elements['subscriber-panel'];
@@ -42,6 +45,8 @@ function setup({failInitial = false} = {}) {
         fetch:async (url, options) => {
             requests.push({url, options});
             if (state.fail) throw new Error('Network unavailable');
+            if (url.startsWith('/api/admin/resend-status') && state.reportRequest) return state.reportRequest;
+            if (url === '/api/admin/resend-all-pending' && state.startRequest) return state.startRequest;
             const data = url.startsWith('/api/admin/resend-status') ? state.report
                 : url === '/api/admin/resend-confirmation' ? state.manual
                 : url === '/api/admin/resend-all-pending' ? {job_id:'job-two'}
@@ -152,4 +157,84 @@ test('a history loading failure shows a readable placeholder and can recover', a
     await elements['resend-job'].listeners.blur(); await settle();
     assert.equal(elements['resend-job'].disabled, false);
     assert.match(elements['resend-status'].textContent, /Quota exhausted/);
+});
+
+test('live progress counts all processed outcomes and retains final totals', async () => {
+    const {elements, state, timers} = setup(); await settle();
+    state.report = {...state.report, status:'running', total:10, accepted:3, failed:1, skipped:2, unattempted:4};
+    await elements['resend-job'].listeners.blur(); await settle();
+    assert.equal(elements['resend-progress'].hidden, false);
+    assert.equal(elements['resend-done'].textContent, 'Done 6 of 10');
+    assert.equal(elements['resend-progress-bar'].value, 6);
+    assert.equal(elements['resend-progress-bar'].max, 10);
+    for (const [name, count] of Object.entries({sent:3, failed:1, skipped:2, remaining:4})) {
+        assert.equal(elements['resend-' + name].textContent, count);
+    }
+    state.report = {...state.report, status:'done', accepted:7, unattempted:0};
+    timers[1](); await settle();
+    assert.equal(elements['resend-done'].textContent, 'Done 10 of 10');
+    assert.equal(elements['resend-progress-bar'].value, 10);
+    assert.equal(elements['resend-all-btn'].disabled, false);
+});
+
+test('initial status failure retries automatically without refocusing the page', async () => {
+    const {elements, state, timers} = setup({failInitial:true}); await settle();
+    state.fail = false;
+    timers[1](); await settle();
+    assert.equal(elements['resend-done'].textContent, 'Done 1 of 3');
+    assert.match(elements['resend-status'].textContent, /Quota exhausted/);
+});
+
+test('poll failure retains counts and automatically recovers a paused report', async () => {
+    const {elements, state, timers} = setup(); await settle();
+    state.fail = true;
+    await elements['resend-job'].listeners.blur(); await settle();
+    assert.equal(elements['resend-done'].textContent, 'Done 1 of 3');
+    assert.match(elements['resend-status'].textContent, /Retrying automatically/);
+    state.fail = false;
+    state.report = {...state.report, status:'interrupted', accepted:1, unattempted:1};
+    timers[1](); await settle();
+    assert.equal(elements['resend-done'].textContent, 'Done 2 of 3');
+    assert.equal(elements['resume-remaining'].hidden, false);
+});
+
+test('empty history hides progress and an empty job shows zero counts', async () => {
+    const {elements, state} = setup(); await settle();
+    state.report = {status:'idle', message:'No resend job yet.', jobs:[], items:[], page:1, pages:1};
+    await elements['resend-job'].listeners.blur(); await settle();
+    assert.equal(elements['resend-progress'].hidden, true);
+    state.report = {...state.report, id:'empty', status:'done', total:0, accepted:0, failed:0, skipped:0, unattempted:0};
+    await elements['resend-job'].listeners.blur(); await settle();
+    assert.equal(elements['resend-done'].textContent, 'Done 0 of 0');
+    assert.equal(elements['resend-progress-bar'].value, 0);
+    assert.equal(elements['resend-progress-bar'].max, 1);
+});
+
+test('bulk start immediately shows feedback and brings the report into view', async () => {
+    const {elements, state} = setup(); await settle();
+    let resolveStart;
+    state.startRequest = new Promise(resolve => { resolveStart = resolve; });
+    elements['subscriber-panel'].listeners.click({target:elements['resend-all-btn']});
+    assert.equal(elements['resend-status'].textContent, 'Starting resend job…');
+    assert.equal(elements['resend-progress'].hidden, true);
+    assert.equal(elements['resend-report'].wasScrolled, true);
+    assert.equal(elements['resend-all-btn'].disabled, true);
+    state.report = {...state.report, id:'job-two', status:'running'};
+    resolveStart({ok:true, json:async () => ({job_id:'job-two'})}); await settle();
+    assert.equal(elements['resend-progress'].hidden, false);
+    assert.equal(elements['resend-all-btn'].disabled, true);
+});
+
+test('a delayed report cannot overwrite counts after switching history jobs', async () => {
+    const {elements, state} = setup(); await settle();
+    let resolveReport;
+    state.reportRequest = new Promise(resolve => { resolveReport = resolve; });
+    elements['resend-job'].listeners.blur();
+    elements['resend-job'].listeners.change({target:{value:'job-two'}});
+    delete state.reportRequest;
+    state.report = {...state.report, id:'job-two', total:8, accepted:5, failed:0, skipped:1, unattempted:2};
+    resolveReport({ok:true, json:async () => ({...state.report, id:'job-one', accepted:0})});
+    await settle();
+    assert.equal(elements['resend-job'].value, 'job-two');
+    assert.equal(elements['resend-done'].textContent, 'Done 6 of 8');
 });

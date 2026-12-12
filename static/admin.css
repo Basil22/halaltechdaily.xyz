@@ -104,7 +104,16 @@
 .admin-dashboard #resend-empty { margin-top: 18px; }
 .admin-dashboard .quick-links { gap: 12px 22px; margin-bottom: 8px; }
 
+.admin-dashboard .admin-resend-progress { margin: 20px 0; }
+.admin-dashboard .admin-resend-progress label { display: block; font-size: 20px; font-weight: 600; }
+.admin-dashboard .admin-resend-progress progress { display: block; width: 100%; height: 18px; margin: 12px 0; accent-color: var(--accent); }
+.admin-dashboard .admin-resend-counts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 16px 0; }
+.admin-dashboard .admin-resend-counts div { padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.admin-dashboard .admin-resend-counts dt { color: var(--muted); font-size: 13px; }
+.admin-dashboard .admin-resend-counts dd { margin: 6px 0 0; font-size: 24px; font-weight: 600; overflow-wrap: anywhere; }
+
 @media (max-width: 600px) {
+    .admin-dashboard .admin-resend-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .admin-dashboard .container { padding-bottom: 32px; }
     .admin-dashboard .admin-section { padding: 18px; }
     .admin-dashboard .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
