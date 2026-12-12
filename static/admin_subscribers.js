@@ -5,6 +5,8 @@
     const feedback = new Map();
     let showEmails = false;
     let refreshing = false;
+    let navigating = false;
+    let subscriberVersion = 0;
     let sending = false;
     let job = null;
     let reportPage = 1;
@@ -16,6 +18,7 @@
     let reportVersion = 0;
     let historySignature = null;
     let hasHistory = false;
+    let retryReport = true;
     const readableTime = value => value ? ` Next eligible: ${new Date(value * 1000).toLocaleString()}.` : '';
 
     function restorePanel() {
@@ -36,29 +39,57 @@
         return select && (document.activeElement === select || select.value !== select.dataset.appliedSize);
     }
 
-    async function refreshSubscribers() {
-        if (refreshing || sending || document.hidden || editingPageSize()) return;
-        refreshing = true;
+    async function refreshSubscribers(search = null, historyMode = 'push') {
+        const navigation = search !== null;
+        if (!navigation && (refreshing || navigating || sending || document.hidden || editingPageSize())) return;
+        const version = ++subscriberVersion;
+        const notice = document.getElementById('subscriber-navigation-status');
+        if (navigation) {
+            navigating = true;
+            panel.setAttribute('aria-busy', 'true');
+            if (notice) notice.textContent = 'Loading subscribers…';
+        } else refreshing = true;
         try {
-            const res = await fetch('/admin/subscriber-table' + location.search, {cache: 'no-store'});
-            if (!res.ok) return;
+            const query = navigation ? search : location.search;
+            const res = await fetch('/admin/subscriber-table' + query, {cache: 'no-store'});
+            if (!res.ok) throw new Error('Could not load subscribers.');
             const body = await res.json();
-            // Do not replace a row while its send request is in flight.
-            if (sending || editingPageSize()) return;
+            // Navigation supersedes older requests; polling preserves in-flight row actions and edits.
+            if (version !== subscriberVersion || (!navigation && (sending || editingPageSize()))) return;
             const active = document.activeElement;
             const focusId = active && panel.contains(active) ? active.id : null;
             panel.innerHTML = body.html;
             for (const key of ['confirmed', 'pending', 'total']) {
                 document.getElementById(key + '-count').textContent = body[key];
             }
+            if (navigation) {
+                if (historyMode === 'push') history.pushState(null, '', '/admin' + query);
+                const filters = document.getElementById('subscriber-filter-form');
+                const params = new URLSearchParams(query);
+                for (const key of ['status', 'per_page']) {
+                    const input = filters?.querySelector(`[name="${key}"]`);
+                    if (input) input.value = params.get(key) || (key === 'status' ? 'confirmed' : '25');
+                }
+            }
+            if (notice) notice.textContent = '';
             restorePanel();
-            if (focusId) document.getElementById(focusId)?.focus({preventScroll: true});
-        } catch (_) { /* Keep the last usable table on temporary network failure. */ }
-        finally { refreshing = false; }
+            if (focusId) (document.getElementById(focusId) || panel).focus({preventScroll: true});
+        } catch (_) {
+            // Leave the existing table and URL usable when explicit navigation fails.
+            if (navigation && version === subscriberVersion && notice) {
+                notice.textContent = 'Could not load subscribers. Please try again.';
+            }
+        } finally {
+            if (navigation && version === subscriberVersion) {
+                navigating = false;
+                panel.setAttribute('aria-busy', 'false');
+            }
+            if (!navigation) refreshing = false;
+        }
     }
 
     async function loadReport() {
-        if (reportLoading || document.hidden) return;
+        if (reportLoading || starting || document.hidden) return;
         reportLoading = true;
         const version = reportVersion;
         try {
@@ -68,6 +99,7 @@
             if (!res.ok) throw new Error('Could not refresh resend results.');
             const body = await res.json();
             if (version !== reportVersion) return;
+            retryReport = false;
             job = body.id || null;
             const history = document.getElementById('resend-job');
             hasHistory = body.jobs.length > 0;
@@ -97,6 +129,19 @@
             reportPages = body.pages;
             status.textContent = body.message + (body.total !== undefined
                 ? ` Accepted by provider: ${body.accepted}; skipped: ${body.skipped}; failed: ${body.failed}; not attempted: ${body.unattempted}.` : '');
+            const progress = document.getElementById('resend-progress');
+            progress.hidden = body.total === undefined;
+            if (!progress.hidden) {
+                const done = body.accepted + body.failed + body.skipped;
+                document.getElementById('resend-done').textContent = `Done ${done} of ${body.total}`;
+                const bar = document.getElementById('resend-progress-bar');
+                bar.max = Math.max(1, body.total);
+                bar.value = done;
+                for (const [name, value] of Object.entries({sent: body.accepted, failed: body.failed,
+                    skipped: body.skipped, remaining: body.unattempted})) {
+                    document.getElementById('resend-' + name).textContent = value;
+                }
+            }
             const tbody = document.getElementById('resend-results');
             tbody.replaceChildren();
             for (const item of body.items) {
@@ -131,7 +176,8 @@
             lastReportStatus = body.status;
         } catch (_) {
             if (version !== reportVersion) return;
-            status.textContent = 'Could not refresh resend results. Please try again.';
+            retryReport = true;
+            status.textContent = 'Could not refresh resend results. Retrying automatically; any counts shown are from the last update.';
             if (historySignature === null) {
                 const history = document.getElementById('resend-job');
                 const placeholder = document.createElement('option');
@@ -151,6 +197,10 @@
     async function startJob(mode) {
         if (starting || running) return;
         starting = true;
+        reportVersion++;
+        status.textContent = 'Starting resend job…';
+        document.getElementById('resend-progress').hidden = true;
+        document.getElementById('resend-report').scrollIntoView({block: 'nearest'});
         restorePanel();
         for (const id of ['retry-failed', 'resume-remaining']) {
             const button = document.getElementById(id);
@@ -166,7 +216,6 @@
             if (!res.ok) throw new Error(body.error || 'Could not start resend job.');
             reportPage = 1;
             running = true;
-            await loadReport();
         } catch (err) { status.textContent = err.message || 'Could not start resend job.'; }
         finally {
             starting = false; restorePanel();
@@ -175,10 +224,18 @@
                 const button = document.getElementById(id);
                 if (button) button.disabled = false;
             }
+            if (running) loadReport();
         }
     }
 
     panel.addEventListener('click', async event => {
+        const link = event.target.closest('a[data-subscriber-navigation]');
+        if (link) {
+            if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || (event.button !== undefined && event.button !== 0)) return;
+            event.preventDefault();
+            await refreshSubscribers(new URL(link.href, location.href).search);
+            return;
+        }
         const button = event.target.closest('button');
         if (!button) return;
         if (button.id === 'email-toggle') {
@@ -207,6 +264,14 @@
             if (refresh) refreshSubscribers();
         }
     });
+    panel.addEventListener('submit', event => {
+        if (!event.target.matches('.page-size-form')) return;
+        event.preventDefault();
+        const params = new URLSearchParams(new FormData(event.target));
+        params.delete('page');
+        refreshSubscribers('?' + params.toString());
+    });
+    window.addEventListener('popstate', () => refreshSubscribers(location.search, 'none'));
     document.getElementById('retry-failed')?.addEventListener('click', () => startJob('failed'));
     document.getElementById('resume-remaining')?.addEventListener('click', () => startJob('remaining'));
     document.getElementById('report-prev').addEventListener('click', () => { reportPage = Math.max(1, reportPage - 1); loadReport(); });
@@ -218,6 +283,6 @@
     window.addEventListener('focus', () => { refreshSubscribers(); loadReport(); });
     document.addEventListener('visibilitychange', () => { if (!document.hidden) { refreshSubscribers(); loadReport(); } });
     setInterval(refreshSubscribers, 15000);
-    setInterval(() => { if (running) loadReport(); }, 2000);
+    setInterval(() => { if (!starting && (running || retryReport)) loadReport(); }, 2000);
     loadReport();
 })();

@@ -729,7 +729,7 @@ def unsubscribe_subscriber(token, reason=None):
     conn = get_db()
     try:
         row = conn.execute(
-            "SELECT id, email, name, region, frequency, created_at, confirmed_at "
+            "SELECT id, email, name, region, frequency, created_at, confirmed_at, do_not_contact "
             "FROM subscribers WHERE token = ? AND confirmed = 1",
             (token,),
         ).fetchone()
@@ -748,10 +748,10 @@ def unsubscribe_subscriber(token, reason=None):
         conn.execute(
             "INSERT INTO unsubscribed_subscribers "
             "(email, name, region, frequency, created_at, confirmed_at, "
-            " unsubscribed_at, reason, emails_received) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " unsubscribed_at, reason, emails_received, do_not_contact) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (row["email"], row["name"], row["region"], row["frequency"],
-             row["created_at"], row["confirmed_at"], now, reason, emails_received),
+             row["created_at"], row["confirmed_at"], now, reason, emails_received, row["do_not_contact"]),
         )
         conn.execute("DELETE FROM subscribers WHERE id = ?", (row["id"],))
         conn.commit()
@@ -799,56 +799,50 @@ def is_email_unsubscribed(email):
     return row is not None
 
 
-def is_email_reengage_opted_out(email):
-    """True if email cannot receive 'we miss you' emails (separate opt-out)."""
+def get_reengage_status(email):
+    """Shared address-level eligibility for admin controls and delivery."""
+    email = (email or "").strip().lower()
     if not email:
-        return False
-    email_l = email.lower().strip() if email else ""
+        return "not_found"
     conn = get_db()
-    row = conn.execute(
-        "SELECT do_not_contact FROM unsubscribed_subscribers WHERE email = ? ORDER BY id DESC LIMIT 1",
-        (email_l,),
-    ).fetchone()
-    conn.close()
-    if row and row["do_not_contact"]:
-        return True
-    conn = get_db()
-    s = conn.execute(
-        "SELECT do_not_contact FROM subscribers WHERE email = ?",
-        (email_l,),
-    ).fetchone()
-    conn.close()
-    return bool(s and s["do_not_contact"])
+    try:
+        history = conn.execute(
+            "SELECT COUNT(*) AS total, MAX(do_not_contact) AS opted_out "
+            "FROM unsubscribed_subscribers WHERE lower(trim(email)) = ?", (email,)
+        ).fetchone()
+        subscriber = conn.execute(
+            "SELECT do_not_contact FROM subscribers WHERE lower(trim(email)) = ?", (email,)
+        ).fetchone()
+        if history["opted_out"] or (subscriber and subscriber["do_not_contact"]):
+            return "opted_out"
+        if subscriber:
+            return "resubscribed"
+        return "eligible" if history["total"] else "not_found"
+    finally:
+        conn.close()
+
+
+def is_email_reengage_opted_out(email):
+    return get_reengage_status(email) == "opted_out"
 
 
 def set_reengage_opt_out(email, opt_out=True):
-    """Set the re-engagement opt-out flag for a subscriber/unsubscribed record.
-    Opt-out is separate from normal unsubscribe.
-    """
+    """Atomically update all matching records without removing any data."""
+    email = (email or "").strip().lower()
     if not email:
         return False
-    email_l = email.lower().strip() if email else ""
-    affected = 0
     conn = get_db()
     try:
-        cur = conn.execute(
-            "UPDATE unsubscribed_subscribers SET do_not_contact = ? WHERE email = ?",
-            (1 if opt_out else 0, email_l),
-        )
-        affected += cur.rowcount
-    except Exception:
-        pass
-    try:
-        cur = conn.execute(
-            "UPDATE subscribers SET do_not_contact = ? WHERE email = ?",
-            (1 if opt_out else 0, email_l),
-        )
-        affected += cur.rowcount
-    except Exception:
-        pass
-    conn.commit()
-    conn.close()
-    return affected > 0
+        with conn:
+            affected = 0
+            for table in ("unsubscribed_subscribers", "subscribers"):
+                affected += conn.execute(
+                    f"UPDATE {table} SET do_not_contact = ? WHERE lower(trim(email)) = ?",
+                    (int(bool(opt_out)), email),
+                ).rowcount
+        return affected > 0
+    finally:
+        conn.close()
 
 
 def delete_unsubscribed_subscriber(unsubscribed_id):
@@ -1650,8 +1644,9 @@ def get_regions_for_current_hour():
 # ── Newsletter Send Tracking ──────────────────────────────────────────
 
 def init_newsletter_sends_table():
-    """Create the newsletter_sends table if it doesn't exist."""
+    """Create send tracking and add provider diagnostics to existing databases."""
     conn = get_db()
+    conn.execute('BEGIN IMMEDIATE')
     conn.execute("""
         CREATE TABLE IF NOT EXISTS newsletter_sends (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1664,19 +1659,64 @@ def init_newsletter_sends_table():
             FOREIGN KEY (subscriber_id) REFERENCES subscribers(id) ON DELETE CASCADE
         )
     """)
+    columns = {row[1] for row in conn.execute('PRAGMA table_info(newsletter_sends)')}
+    for column in ('provider', 'provider_message_id', 'provider_code'):
+        if column not in columns:
+            conn.execute(f'ALTER TABLE newsletter_sends ADD COLUMN {column} TEXT')
+    conn.execute('CREATE INDEX IF NOT EXISTS newsletter_recipient_edition ON newsletter_sends(subscriber_id, date)')
     conn.commit()
     conn.close()
 
 
-def log_newsletter_send(subscriber_id, region, date_str, status='sent', error_message=None):
-    """Log a newsletter send attempt for a subscriber."""
+def log_newsletter_send(subscriber_id, region, date_str, status='sent', error_message=None,
+                        provider=None, provider_message_id=None, provider_code=None):
+    """Log an attempt, preserving compatibility with existing callers."""
     conn = get_db()
     conn.execute(
-        "INSERT INTO newsletter_sends (subscriber_id, region, date, sent_at, status, error_message) VALUES (?, ?, ?, ?, ?, ?)",
-        (subscriber_id, region, date_str, int(__import__("time").time()), status, error_message)
+        "INSERT INTO newsletter_sends (subscriber_id, region, date, sent_at, status, error_message, "
+        "provider, provider_message_id, provider_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (subscriber_id, region, date_str, int(time.time()), status, error_message,
+         provider, provider_message_id, provider_code),
     )
     conn.commit()
     conn.close()
+
+
+def claim_newsletter_send(subscriber_id, region, date_str, provider):
+    """Reserve one edition before HTTP; uncertain submissions require review."""
+    conn = get_db()
+    try:
+        conn.execute('BEGIN IMMEDIATE')
+        prior = conn.execute(
+            "SELECT 1 FROM newsletter_sends WHERE subscriber_id=? AND date=? AND "
+            "(status='sent' OR provider_code IN ('submitting', 'delivery_unknown'))",
+            (subscriber_id, date_str)).fetchone()
+        if prior:
+            return None
+        cur = conn.execute(
+            "INSERT INTO newsletter_sends (subscriber_id, region, date, sent_at, status, "
+            "error_message, provider, provider_code) VALUES (?, ?, ?, ?, 'failed', ?, ?, 'submitting')",
+            (subscriber_id, region, date_str, int(time.time()),
+             'Submission started; if interrupted, review delivery before resending.', provider))
+        conn.commit()
+        return cur.lastrowid
+    finally:
+        conn.close()
+
+
+def finish_newsletter_send(attempt_id, result):
+    conn = get_db()
+    try:
+        conn.execute(
+            "UPDATE newsletter_sends SET status=?, error_message=?, provider_code=?, "
+            "provider_message_id=? WHERE id=?",
+            ('sent' if result['outcome'] == 'accepted' else 'failed',
+             None if result['outcome'] == 'accepted' else result['message'],
+             result['code'], result.get('provider_message_id'), attempt_id))
+        conn.commit()
+    finally:
+        conn.close()
+
 
 
 def get_last_send(subscriber_id):

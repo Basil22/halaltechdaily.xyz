@@ -1,12 +1,7 @@
 #!/usr/bin/env python3
-"""Send 'we miss you' re-engagement emails.
-
-Targets: inactive confirmed subscribers (heuristic) or unsubscribed history?
-But plan says 'subscribers who haven’t engaged for X days'. Keep simple: confirmed
-subscribers with no recent emails in last 90 days? Or use unsubscribed snapshots
-that aren't opted out and not re-subscribed. We'll start with unsubscribed
-snapshots that have email not in subscribers (re-subscribed) and not opted out.
-"""
+"""Send re-engagement emails to eligible unsubscribe addresses only."""
+import argparse
+from urllib.parse import urlencode
 import json
 import os
 import sys
@@ -17,8 +12,7 @@ from emails import build_we_miss_you_email, send_email
 try:
     from db import (
         get_unsubscribed_subscribers,
-        is_email_reengage_opted_out,
-        get_subscriber_by_email,
+        get_reengage_status,
         log_notification,
         get_setting,
         set_setting,
@@ -28,8 +22,7 @@ except Exception:
     db.init_db()
     from db import (
         get_unsubscribed_subscribers,
-        is_email_reengage_opted_out,
-        get_subscriber_by_email,
+        get_reengage_status,
         log_notification,
         get_setting,
         set_setting,
@@ -54,7 +47,7 @@ def _set_status(status, msg="", total=0, sent=0, skipped=0, failed=0):
         "failed": failed if failed is not None else cur.get("failed", 0),
     }
     if status == "running":
-        payload["started_at"] = int(time.time())
+        payload["started_at"] = cur.get("started_at") or int(time.time())
     elif status in ("done", "error"):
         payload["finished_at"] = int(time.time())
         if payload["started_at"] is None:
@@ -64,10 +57,11 @@ def _set_status(status, msg="", total=0, sent=0, skipped=0, failed=0):
     except Exception:
         pass
 
-def run():
-    # Simple: all unsubscribed snapshots (newest) that aren't opted out and
-    # whose email is NOT currently a confirmed subscriber (re-subscribed)
+def run(record_id=None):
+    # Share the same eligibility rules for individual and bulk delivery.
     rows = get_unsubscribed_subscribers(limit=None)
+    if record_id is not None:
+        rows = [r for r in rows if r["id"] == record_id]
     recips = []
     seen = set()
     for r in rows:
@@ -75,20 +69,22 @@ def run():
         if not email or email in seen:
             continue
         seen.add(email)
-        if is_email_reengage_opted_out(email):
-            continue
-        # Exclude if currently confirmed subscriber exists (they re-subscribed)
-        if get_subscriber_by_email(email):
+        if get_reengage_status(email) != "eligible":
             continue
         recips.append(r)
+    recips = recips[:200]  # Per-run safety cap.
     total = len(recips)
     _set_status("running", f"Sending to {total}...", total=total, sent=0, skipped=0, failed=0)
     sent = skipped = failed = 0
     from config import DOMAIN
-    for r in recips[:200]:  # safety cap
-        email = r["email"].lower()
-        opt_out = f"https://{DOMAIN}/opt-out/reengage?email={email}"
+    for r in recips:
+        email = r["email"].strip().lower()
+        opt_out = f"https://{DOMAIN}/opt-out/reengage?{urlencode({'email': email})}"
         subject, html = build_we_miss_you_email(None, reengage_opt_out_url=opt_out)
+        if get_reengage_status(email) != "eligible":
+            skipped += 1
+            _set_status("running", f"{sent+skipped+failed}/{total}", total=total, sent=sent, skipped=skipped, failed=failed)
+            continue
         try:
             ok = send_email(email, subject, html)
         except Exception:
@@ -104,7 +100,9 @@ def run():
 
 if __name__ == "__main__":
     try:
-        run()
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--record-id", type=int)
+        run(record_id=parser.parse_args().record_id)
     except Exception as e:
         _set_status("error", str(e))
         sys.exit(1)

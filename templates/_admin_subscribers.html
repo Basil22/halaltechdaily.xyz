@@ -1,7 +1,7 @@
 <h2>Subscribers</h2>
 <nav class="subscriber-status-nav" aria-label="Subscriber status">
-    <a class="btn btn-sm{% if pagination.status != 'confirmed' %} btn-secondary{% endif %}" id="subscriber-tab-confirmed" href="{{ pagination.tabs.confirmed }}" {% if pagination.status == 'confirmed' %}aria-current="page"{% endif %}>Confirmed ({{ confirmed }})</a>
-    <a class="btn btn-sm{% if pagination.status != 'pending' %} btn-secondary{% endif %}" id="subscriber-tab-pending" href="{{ pagination.tabs.pending }}" {% if pagination.status == 'pending' %}aria-current="page"{% endif %}>Pending ({{ pending }})</a>
+    <a class="btn btn-sm{% if pagination.status != 'confirmed' %} btn-secondary{% endif %}" id="subscriber-tab-confirmed" data-subscriber-navigation href="{{ pagination.tabs.confirmed }}" {% if pagination.status == 'confirmed' %}aria-current="page"{% endif %}>Confirmed ({{ confirmed }})</a>
+    <a class="btn btn-sm{% if pagination.status != 'pending' %} btn-secondary{% endif %}" id="subscriber-tab-pending" data-subscriber-navigation href="{{ pagination.tabs.pending }}" {% if pagination.status == 'pending' %}aria-current="page"{% endif %}>Pending ({{ pending }})</a>
 </nav>
 {% if pagination.matching %}
 <div class="admin-toolbar">
@@ -58,12 +58,12 @@
 {% if pagination.pages > 1 %}
 <nav class="admin-pagination" aria-label="Subscriber pages">
     <div class="pagination-controls">
-        {% if pagination.previous %}<a class="btn btn-secondary btn-sm" id="subscriber-page-previous" href="{{ pagination.previous }}">Previous</a>{% else %}<button type="button" class="btn btn-secondary btn-sm" disabled>Previous</button>{% endif %}
+        {% if pagination.previous %}<a class="btn btn-secondary btn-sm" id="subscriber-page-previous" data-subscriber-navigation href="{{ pagination.previous }}">Previous</a>{% else %}<button type="button" class="btn btn-secondary btn-sm" disabled>Previous</button>{% endif %}
         {% for link in pagination.links %}
         {% if not loop.first and link.number > pagination.links[loop.index0 - 1].number + 1 %}<span class="pagination-gap" aria-hidden="true">…</span>{% endif %}
-        <a class="btn btn-sm{% if link.number != pagination.page %} btn-secondary{% endif %}" id="subscriber-page-{{ link.number }}" href="{{ link.url }}" {% if link.number == pagination.page %}aria-current="page"{% endif %} aria-label="Page {{ link.number }}">{{ link.number }}</a>
+        <a class="btn btn-sm{% if link.number != pagination.page %} btn-secondary{% endif %}" id="subscriber-page-{{ link.number }}" data-subscriber-navigation href="{{ link.url }}" {% if link.number == pagination.page %}aria-current="page"{% endif %} aria-label="Page {{ link.number }}">{{ link.number }}</a>
         {% endfor %}
-        {% if pagination.next %}<a class="btn btn-secondary btn-sm" id="subscriber-page-next" href="{{ pagination.next }}">Next</a>{% else %}<button type="button" class="btn btn-secondary btn-sm" disabled>Next</button>{% endif %}
+        {% if pagination.next %}<a class="btn btn-secondary btn-sm" id="subscriber-page-next" data-subscriber-navigation href="{{ pagination.next }}">Next</a>{% else %}<button type="button" class="btn btn-secondary btn-sm" disabled>Next</button>{% endif %}
     </div>
     <span class="form-hint">Page {{ pagination.page }} of {{ pagination.pages }}</span>
 </nav>

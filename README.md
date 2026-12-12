@@ -62,7 +62,7 @@ Halal Tech Daily aggregates tech news from 20+ active sources (RSS, Hacker News 
 | **WSGI Server** | Gunicorn (2 workers) |
 | **Reverse Proxy** | Nginx |
 | **Database** | SQLite (`subscribers.db`) |
-| **Email Service** | Resend API |
+| **Email Service** | Resend API; optional Amazon SES for scheduled newsletters |
 | **SSL** | Let's Encrypt (Certbot) |
 | **RSS Parsing** | feedparser |
 | **Auth** | bcrypt (admin accounts), SHA256 subscriber tokens |
@@ -214,7 +214,7 @@ Fetch → Filter → Deduplicate → Round-Robin → Flag Filter → Categorize 
 5. **Flag Filter** — Drops articles from community-flagged sources or matching flagged topic keywords.
 6. **Categorize** — AI & Agents, Startups & Funding, MENA & Asia Tech, Dev Tools & Engineering, Security, Big Tech, Cloud & Infrastructure, General Tech.
 7. **Build Email** — Light-themed editorial HTML via `email_design.py`: What's New banner, spotlight, per-category sections, daily hadith (+ Friday block), personalized footer.
-8. **Send** — Via Resend to all confirmed subscribers in the target region, with their topic/source prefs applied.
+8. **Send** — Via the configured newsletter provider (Resend by default, or SES) to confirmed subscribers in the target region, with their topic/source prefs applied.
 
 Regions are sent independently: the cron invokes one `run_newsletter.sh "Region"` per region at its 8:30 AM window. A `.sent_today.json` marker and the `newsletter_sends` table prevent duplicate sends.
 
@@ -317,6 +317,18 @@ SUPPORT_URL=https://ko-fi.com/halaltechnews
 ```
 
 An `.env.example` template is committed; never commit `.env` itself.
+
+### SES for scheduled newsletters
+
+Set `NEWSLETTER_EMAIL_PROVIDER=ses`, `SES_REGION=us-east-1`, and
+`SES_CONFIGURATION_SET=halaltechdaily-newsletters` only after the approved cutover.
+The default remains Resend. Signup confirmations, confirmation resends, reminders,
+and samples always stay on Resend; keep `RESEND_API_KEY`.
+
+See [SES newsletter setup](docs/ses-newsletters.md) for EC2 IAM permissions,
+suppression/feedback configuration, read-only preflight, testing, and rollback.
+Newsletter attempts retain provider message IDs and prevent replay of accepted
+or uncertain submissions. Automatic provider fallback is not enabled.
 
 ### Haram Keywords
 
