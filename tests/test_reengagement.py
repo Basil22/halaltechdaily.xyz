@@ -19,11 +19,13 @@ class ReengagementTests(unittest.TestCase):
         conn.execute("INSERT INTO admin_users (username,password_hash,role,created_at) VALUES ('tester','unused','admin',1)")
         conn.commit()
         conn.close()
-        self.client = web.app.test_client()
-        self.headers = {'Authorization': 'Basic dGVzdGVyOnRlc3QtcGFzc3dvcmQ=', 'Origin': 'http://localhost'}
         auth = patch('admin_auth.verify_password', return_value=True)
         auth.start()
         self.addCleanup(auth.stop)
+        self.client = web.app.test_client()
+        self.headers = {'Authorization': 'Basic dGVzdGVyOnRlc3QtcGFzc3dvcmQ=', 'Origin': 'http://localhost'}
+        self.client.get('/admin', headers=self.headers)
+        self.headers['X-CSRF-Token'] = self.client.get_cookie('csrf_token').value
         mail = patch.object(sender, 'send_email', return_value=True)
         self.mail = mail.start()
         self.addCleanup(mail.stop)

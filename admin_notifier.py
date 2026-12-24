@@ -21,6 +21,7 @@ import argparse
 import json
 import os
 import sys
+import time
 import requests
 
 # ── Config ──────────────────────────────────────────────────────────
@@ -143,6 +144,97 @@ def build_flag_messages(flags):
     return messages
 
 
+# ── Security Alerts ────────────────────────────────────────────────
+
+def _security_cursor():
+    conn = get_db()
+    row = conn.execute(
+        "SELECT value FROM site_settings WHERE key = 'admin_notifier_security_cursor'"
+    ).fetchone()
+    conn.close()
+    if not row or not row[0]:
+        return None
+    try:
+        return json.loads(row[0])
+    except (TypeError, ValueError):
+        return None
+
+
+def _save_security_cursor(cursor):
+    conn = get_db()
+    conn.execute(
+        "INSERT INTO site_settings (key, value) VALUES (?, ?) "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        ("admin_notifier_security_cursor", json.dumps(cursor, sort_keys=True)),
+    )
+    conn.commit()
+    conn.close()
+
+
+def send_security_alerts():
+    """Alert on new login failures and recorded SES failures/bounces.
+
+    The first run establishes a cursor without alerting on historical rows.
+    Cursors advance only after a successful Telegram send.
+    """
+    conn = get_db()
+    max_audit = conn.execute("SELECT COALESCE(MAX(id), 0) FROM admin_audit_log").fetchone()[0]
+    max_send = conn.execute("SELECT COALESCE(MAX(id), 0) FROM newsletter_sends").fetchone()[0]
+    max_notification = conn.execute("SELECT COALESCE(MAX(id), 0) FROM notifications").fetchone()[0]
+    cursor = _security_cursor()
+    current = {"audit": max_audit, "send": max_send, "notification": max_notification}
+    if cursor is None:
+        conn.close()
+        _save_security_cursor(current)
+        print("Security alert cursor initialized; no historical alerts sent.")
+        return True
+
+    failed_logins = conn.execute(
+        "SELECT admin_username, details FROM admin_audit_log "
+        "WHERE id > ? AND action = 'login_failed' ORDER BY id",
+        (int(cursor.get("audit", 0)),),
+    ).fetchall()
+    failed_sends = conn.execute(
+        "SELECT status, provider_code, error_message FROM newsletter_sends "
+        "WHERE id > ? AND status IN ('failed', 'bounced') ORDER BY id",
+        (int(cursor.get("send", 0)),),
+    ).fetchall()
+    provider_events = conn.execute(
+        "SELECT provider_code, status, error_message FROM notifications "
+        "WHERE id > ? AND (lower(COALESCE(provider_code, '')) IN ('bounce', 'bounced', 'complaint') "
+        "OR lower(COALESCE(status, '')) IN ('bounce', 'bounced', 'complaint')) ORDER BY id",
+        (int(cursor.get("notification", 0)),),
+    ).fetchall()
+    conn.close()
+
+    lines = []
+    if failed_logins:
+        usernames = sorted({row[0] for row in failed_logins if row[0]})
+        lines.extend([
+            "🚨 <b>Admin login failures</b>",
+            f"Attempts: <b>{len(failed_logins)}</b>",
+            f"Usernames: <code>{', '.join(usernames[:10]) or 'unknown'}</code>",
+        ])
+    if failed_sends or provider_events:
+        lines.extend([
+            "⚠️ <b>Email delivery alerts</b>",
+            f"Failed/bounced newsletter sends: <b>{len(failed_sends)}</b>",
+            f"Bounce/complaint provider events: <b>{len(provider_events)}</b>",
+        ])
+
+    if not lines:
+        _save_security_cursor(current)
+        print("No new security events.")
+        return True
+
+    lines.append("\nReview the server audit log and SES event details.")
+    if not send_telegram_message("\n".join(lines)):
+        return False
+    _save_security_cursor(current)
+    print("Security alert sent successfully.")
+    return True
+
+
 # ── Send Report ─────────────────────────────────────────────────────
 
 def build_send_report(date_str=None):
@@ -202,7 +294,13 @@ def main():
     parser.add_argument("--force", action="store_true", help="Send even if no pending items")
     parser.add_argument("--check", action="store_true", help="Only print counts, don't send")
     parser.add_argument("--send-report", action="store_true", help="Send daily newsletter send report")
+    parser.add_argument("--security-alerts", action="store_true", help="Send new security and delivery alerts")
     args = parser.parse_args()
+
+    if args.security_alerts:
+        if not send_security_alerts():
+            sys.exit(1)
+        return
 
     if args.send_report:
         report_text = build_send_report()

@@ -3,6 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="csrf-token" content="{{ csrf_token }}">
+<script src="/static/admin_csrf.js"></script>
 <title>Subscriber Preferences — Halal Tech Daily</title>
 <script>(function(){try{var t=localStorage.getItem('htd-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();</script>
 <link rel="stylesheet" href="/static/style.css?v=42">
@@ -50,6 +52,7 @@
     </p>
 
     <form method="POST" action="/admin/subscribers/{{ sub.id }}/preferences">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <input type="hidden" name="admin_prefs" value="1">
         <div class="card">
             <h2>Topics</h2>
@@ -115,6 +118,7 @@
         <h2>Reset to Defaults</h2>
         <p class="form-hint">Deletes this subscriber's topic and source choices and restores platform defaults. Region and frequency are left unchanged. This also moves them back to the “Default” preferences bucket.</p>
         <form method="POST" action="/admin/subscribers/{{ sub.id }}/reset-preferences" onsubmit="return confirm('Reset this subscriber to default topics and sources?');">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <button type="submit" class="btn btn-secondary" style="width:auto;">Reset Topics &amp; Sources</button>
         </form>
     </div>

@@ -1,5 +1,6 @@
 import sys
 import hashlib
+import hmac
 import json
 import time
 import secrets
@@ -10,7 +11,7 @@ import html as html_m
 from datetime import datetime, timedelta
 from email.utils import formatdate
 from functools import wraps
-from flask import Flask, request, jsonify, render_template, Response, redirect, abort
+from flask import Flask, request, jsonify, render_template, Response, redirect, abort, g
 import requests
 import os
 
@@ -64,12 +65,41 @@ init_flagged_items_table()
 def inject_support_url():
     """Expose the donation config to public templates (config-page editable,
     falling back to the SUPPORT_URL environment variable)."""
-    return {"support_url": get_setting("support_url") or SUPPORT_URL}
+    return {
+        "support_url": get_setting("support_url") or SUPPORT_URL,
+        "csrf_token": _get_csrf_token(),
+    }
 
 
 @app.after_request
 def add_cache_headers(response):
     """Add performance-oriented cache headers."""
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), geolocation=(), microphone=()")
+    response.headers.setdefault(
+        "Content-Security-Policy",
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; "
+        "connect-src 'self'; font-src 'self' data:; frame-ancestors 'none'; "
+        "base-uri 'self'; form-action 'self'",
+    )
+    if request.is_secure or request.headers.get("X-Forwarded-Proto", "").lower() == "https":
+        response.headers.setdefault(
+            "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+        )
+
+    admin = getattr(g, "current_admin", None)
+    if (admin and request.path.startswith("/admin")
+            and request.method in {"POST", "PUT", "PATCH", "DELETE"}
+            and response.status_code < 400):
+        log_admin_action(
+            admin.get("id"), admin.get("username") or "unknown",
+            "admin_request", "route", request.path,
+            {"method": request.method, "status": response.status_code},
+        )
+
     # Static-ish pages: cache for 5 minutes in browser, no revalidation needed
     if request.path in ("/", "/unsubscribe", "/preview"):
         response.cache_control.public = True
@@ -83,6 +113,9 @@ def add_cache_headers(response):
     elif request.path.startswith("/admin"):
         response.cache_control.no_store = True
         response.cache_control.no_cache = True
+        if not request.cookies.get("csrf_token"):
+            response.set_cookie("csrf_token", _get_csrf_token(), max_age=28800,
+                               httponly=False, samesite="Lax", secure=request.is_secure)
     return response
 
 
@@ -234,11 +267,32 @@ def _request_is_same_origin():
     return origin_host in (DOMAIN.lower(), req_host)
 
 
+def _get_csrf_token():
+    token = getattr(g, "csrf_token", None) or request.cookies.get("csrf_token")
+    if not token:
+        token = secrets.token_urlsafe(32)
+    g.csrf_token = token
+    return token
+
+
+def _request_has_csrf_token():
+    expected = request.cookies.get("csrf_token")
+    submitted = request.headers.get("X-CSRF-Token") or request.form.get("csrf_token")
+    if not submitted and request.is_json:
+        payload = request.get_json(silent=True)
+        if isinstance(payload, dict):
+            submitted = payload.get("csrf_token")
+    return bool(expected and submitted and hmac.compare_digest(expected, submitted))
+
+
 def require_same_origin(f):
-    """Decorator: apply Origin-based CSRF check to state-changing routes."""
+    """Decorator: apply Origin and CSRF-token checks to state-changing routes."""
     @wraps(f)
     def wrapper(*args, **kwargs):
         if not _request_is_same_origin():
+            return Response("<h1>403 — Forbidden</h1>", 403)
+        if (request.path.startswith("/admin") or request.path.startswith("/api/admin/")) \
+                and not _request_has_csrf_token():
             return Response("<h1>403 — Forbidden</h1>", 403)
         return f(*args, **kwargs)
     return wrapper
@@ -2313,15 +2367,13 @@ def api_admin_resend_all_pending():
 @require_role("viewer")
 def api_admin_resend_status():
     from confirmation_service import job_report
-    from admin_auth import get_current_admin
-    user = get_current_admin()
     try:
         page = int(request.args.get("page", 1))
     except (ValueError, TypeError):
         page = 1
     report = job_report(request.args.get("job_id"), page)
     for item in report["items"]:
-        if item["email"] and (not user or user["role"] != "admin"):
+        if item["email"]:
             item["email"] = _redact_email(item["email"])
     # Compatibility for consumers using the old aggregate key.
     report["sent"] = report.get("accepted", 0)

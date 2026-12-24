@@ -3,6 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="csrf-token" content="{{ csrf_token }}">
+<script src="/static/admin_csrf.js"></script>
 <title>Add Source — Admin — Halal Tech Daily</title>
 <script>(function(){try{var t=localStorage.getItem('htd-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();</script>
 <link rel="stylesheet" href="/static/style.css?v=42">
@@ -26,6 +28,7 @@
     <div class="add-form">
         <h2 style="font-size:15px;margin:0 0 16px;padding:0;border:none;">Add New Source (Admin)</h2>
         <form method="POST" action="/admin/community-sources/add">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <div class="form-row">
                 <div class="form-group" style="flex:1;margin-bottom:0;">
                     <label>Source Name</label>
