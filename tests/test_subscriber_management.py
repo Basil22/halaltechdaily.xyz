@@ -41,6 +41,8 @@ class SubscriberManagementTests(unittest.TestCase):
         self.addCleanup(self.auth.stop)
         self.client = web.app.test_client()
         self.headers = {'Authorization': 'Basic dGVzdGVyOnRlc3QtcGFzc3dvcmQ=', 'Origin': 'http://localhost'}
+        self.client.get('/admin', headers=self.headers)
+        self.headers['X-CSRF-Token'] = self.client.get_cookie('csrf_token').value
 
     def seed(self, count=1, confirmed=0):
         conn = db.get_db()
@@ -125,6 +127,23 @@ class SubscriberManagementTests(unittest.TestCase):
         self.assertIn('disabled>Previous</button>', populated)
         single_page = self.get('/admin/subscriber-table?status=pending&per_page=50').json['html']
         self.assertNotIn('aria-label="Subscriber pages"', single_page)
+
+    def test_admin_subscriber_html_does_not_contain_full_email_addresses(self):
+        self.seed(1)
+        html = self.get('/admin/subscriber-table?status=pending').json['html']
+        self.assertIn('0***@example.test', html)
+        self.assertNotIn('data-email=', html)
+        self.assertNotIn('0-0@example.test', html)
+        self.assertNotIn('Show emails', html)
+
+    def test_admin_resend_status_masks_email_addresses(self):
+        sub_id = self.seed(1)[0]
+        job_id, _ = service.create_job()
+        with patch('emails.requests.post', return_value=response()):
+            service.run_job(job_id)
+        result = self.get('/api/admin/resend-status').json
+        item = next(item for item in result['items'] if item['subscriber_id'] == sub_id)
+        self.assertEqual(item['email'], '0***@example.test')
 
     @patch('emails.requests.post')
     def test_already_confirmed_and_cooldowns(self, post):
@@ -286,6 +305,17 @@ class SubscriberManagementTests(unittest.TestCase):
         self.assertEqual(self.client.post('/api/admin/resend-confirmation', json=['invalid'], headers=self.headers).status_code, 400)
         headers = dict(self.headers, Origin='https://other.example.test')
         self.assertEqual(self.client.post('/api/admin/resend-all-pending', json={}, headers=headers).status_code, 403)
+
+    def test_admin_state_changes_require_csrf_token(self):
+        self.client.get('/admin', headers=self.headers)
+        token = self.client.get_cookie('csrf_token')
+        self.assertIsNotNone(token)
+        no_csrf = {key: value for key, value in self.headers.items() if key != 'X-CSRF-Token'}
+        self.assertEqual(self.client.post('/api/admin/resend-all-pending', json={}, headers=no_csrf).status_code, 403)
+        invalid = dict(self.headers, **{'X-CSRF-Token': 'invalid-token'})
+        self.assertEqual(self.client.post('/api/admin/resend-all-pending', json={}, headers=invalid).status_code, 403)
+        valid = dict(self.headers, **{'X-CSRF-Token': token.value})
+        self.assertEqual(self.client.post('/api/admin/resend-all-pending', json={'mode': 'remaining'}, headers=valid).status_code, 400)
 
     def test_safe_bounded_retry_after(self):
         with patch('emails.requests.post', return_value=response(429, {'name':'rate_limit_exceeded','message':'Slow down'}, {'retry-after':'30'})) as post, patch('time.sleep') as sleep:

@@ -3,6 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="csrf-token" content="{{ csrf_token }}">
+<script src="/static/admin_csrf.js"></script>
 <title>All Sources — Admin — Halal Tech Daily</title>
 <script>(function(){try{var t=localStorage.getItem('htd-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();</script>
 <link rel="stylesheet" href="/static/style.css?v=42">
@@ -58,6 +60,7 @@
         <span class="form-hint" style="margin:0;">Restore a source to bring it back, or clear it permanently.</span>
         <form method="POST" action="/admin/sources/clear-removed" style="display:inline;"
               onsubmit="return confirm('Permanently delete ALL {{ disabled_count }} removed sources? This cannot be undone.');">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <button type="submit" class="btn btn-reject btn-sm">Clear All Removed</button>
         </form>
     </div>

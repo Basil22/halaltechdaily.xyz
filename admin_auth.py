@@ -3,9 +3,9 @@
 import bcrypt
 import hmac
 from functools import wraps
-from flask import request, Response
+from flask import request, Response, g
 
-from db import get_db
+from db import get_db, rate_limit_check, log_admin_action
 
 # Role hierarchy: higher number = more access
 ROLE_HIERARCHY = {
@@ -106,6 +106,7 @@ def require_role(required_role: str):
                         403,
                         {"WWW-Authenticate": 'Basic realm="Halal Tech Daily Admin"'},
                     )
+                g.current_admin = admin
                 return f(*args, **kwargs)
 
             # No valid admin user — check legacy env-var credentials (one-time migration only)
@@ -123,11 +124,24 @@ def require_role(required_role: str):
                 conn.close()
                 if admin_count == 0:
                     _maybe_seed_admin(auth.username, auth.password)
+                    g.current_admin = {"id": None, "username": auth.username, "role": "admin", "is_active": 1}
                     return f(*args, **kwargs)
+
+            auth_username = auth.username if auth and auth.username else "unknown"
+            client_ip = request.remote_addr or "unknown"
+            blocked = (
+                rate_limit_check(f"admin-login-ip:{client_ip}", 10, 900)
+                or rate_limit_check(f"admin-login-user:{auth_username}", 10, 900)
+            )
+            log_admin_action(
+                None, auth_username, "login_failed", "auth", None,
+                {"ip": client_ip, "path": request.path, "rate_limited": bool(blocked)},
+            )
+            if blocked:
                 return Response(
-                    "<h1>401 — Unauthorized</h1>",
-                    401,
-                    {"WWW-Authenticate": 'Basic realm="Halal Tech Daily Admin"'},
+                    "<h1>429 — Too Many Requests</h1><p>Try again later.</p>",
+                    429,
+                    {"Retry-After": "900"},
                 )
 
             # Nothing valid — return 401

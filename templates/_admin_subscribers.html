@@ -18,7 +18,6 @@
         </div>
         <button type="submit" class="btn btn-secondary btn-sm">Apply</button>
     </form>
-    {% if role == 'admin' %}<button type="button" class="btn btn-secondary btn-sm" id="email-toggle">Show emails</button>{% endif %}
 </div>
 {% endif %}
 {% if pagination.status == 'pending' and role != 'viewer' %}
@@ -39,7 +38,7 @@
     {% for r in confirmed_rows + pending_rows %}
     <tr>
         <td>{{ r.serial }}</td>
-        <td class="email-cell" data-masked="{{ r.redacted }}" {% if role == 'admin' %}data-email="{{ r.email }}"{% endif %}>{{ r.redacted }}</td>
+        <td class="email-cell" data-masked="{{ r.redacted }}">{{ r.redacted }}</td>
         <td>{{ r.region }}</td><td>{{ r.frequency.replace('_', ' ') }}</td>
         <td><span class="pill {% if r.pref_status == 'Default' %}pill-default{% else %}pill-custom{% endif %}">{{ r.pref_status }}</span></td>
         <td>{{ r.created }}</td>
