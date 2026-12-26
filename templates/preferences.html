@@ -242,18 +242,18 @@ async function loadSavedPrefs() {
     try {
         const resp = await fetch('/api/preferences?token=' + encodeURIComponent(TOKEN) + '&email=' + encodeURIComponent(EMAIL));
         const data = await resp.json();
-        if (data.region) {
+        if (data.preferences && data.preferences.region) {
             const regionSelect = document.getElementById('region-select');
             if (regionSelect) {
-                regionSelect.value = data.region;
-                initialRegion = data.region;
+                regionSelect.value = data.preferences.region;
+                initialRegion = data.preferences.region;
             }
         }
-        if (data.frequency) {
+        if (data.preferences && data.preferences.frequency) {
             const freqSelect = document.getElementById('frequency-select');
             if (freqSelect) {
-                freqSelect.value = data.frequency;
-                initialFrequency = data.frequency;
+                freqSelect.value = data.preferences.frequency;
+                initialFrequency = data.preferences.frequency;
             }
         }
     } catch(e) {
